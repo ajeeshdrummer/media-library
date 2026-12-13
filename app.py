@@ -1162,6 +1162,10 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-tone-scale,.aj-tone-sweep{background:#101820;color:#fff;border-color:#4DA3FF}
 .aj-tone-scale{margin-top:12px}
 .aj-tone-sweep{margin-top:12px}
+.aj-songs-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0 6px}
+.aj-songs-choices label{display:block;font-weight:700;margin:0 0 6px;color:#f5f6f9}
+.aj-songs-choices select{min-width:0;font-size:1rem}
+@media(max-width:520px){.aj-songs-choices{grid-template-columns:1fr}}
 .aj-metro .aj-metro-switch{display:flex;align-items:center;gap:10px;min-height:52px;margin:10px 0 0}
 .aj-metro .aj-metro-switch label{margin:0;font-weight:600}
 .aj-metro-switch input{width:26px;height:26px;flex:0 0 auto;accent-color:#45E08A}
@@ -1348,7 +1352,7 @@ def _head(title):
 
 def _nav(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
-            ('music', '/music', 'Music'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'), ('download', '/download', 'Download'), ('metronome', '/metronome', 'Metronome'), ('tone', '/tone', 'Tone'), ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
+            ('music', '/music', 'Music'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'), ('songs', '/songs', 'Songs'), ('download', '/download', 'Download'), ('metronome', '/metronome', 'Metronome'), ('tone', '/tone', 'Tone'), ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
     return '<nav class="aj-nav" aria-label="Main"><ul>' + ''.join(
         '<li><a href="' + href + '"' + (' aria-current="page"' if here == key else '') + '>' + name + '</a></li>'
         for key, href, name in tabs if key != 'projects' or settings['show_projects']) + '</ul></nav>'
@@ -1382,7 +1386,7 @@ NAV_PREFETCH_JS = """
 def _prefetch_paths(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
             ('music', '/music', 'Music'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'),
-            ('download', '/download', 'Download'), ('metronome', '/metronome', 'Metronome'),
+            ('songs', '/songs', 'Songs'), ('download', '/download', 'Download'), ('metronome', '/metronome', 'Metronome'),
             ('tone', '/tone', 'Tone'), ('projects', '/projects', 'My Projects'),
             ('developer', '/developer', 'Developer')]
     return [href for key, href, _ in tabs if key != here and (key != 'projects' or settings['show_projects'])]
@@ -2403,6 +2407,380 @@ def books_page(settings):
     page.append('<noscript><p class="aj-note">The book catalogue needs JavaScript to load. Turn JavaScript on to browse and play books.</p></noscript>')
     page.append('<audio id="book-player" hidden preload="none"></audio>')
     return ''.join(page) + finish_page(BOOKS_JS)
+
+# Malayalam Christian songs. The catalogue is queried from the Internet Archive search
+# API on every page load and every scroll batch, so new uploads appear with no file edit.
+# Tracks stream straight from archive.org; nothing is copied or re-hosted here.
+SONGS_QUERY = ('title:(malayalam) AND mediatype:audio AND '
+               '(christian OR gospel OR hymn OR keerthana OR devotional)')
+# The word "devotional" also matches a few Hindu items; this tab is for Christian songs.
+SONGS_SKIP_WORDS = ('narayaneeyam', 'kirtan', 'bhajan', 'bhajans', 'hindu', 'temple',
+                    'ayyappa', 'guruvayoor', 'navakabhishekam', 'ganesha', 'krishna',
+                    'ramayana', 'bhagavad', 'quran', 'islam', 'buddha',
+                    'iptv', 'seminary', 'audiobook', 'discourse', 'lecture')
+SONGS_PER_BATCH = 12
+SONGS_MAX_BATCHES = 200
+SONGS_WAIT = 8.0
+SONGS_BUDGET = {'search': 10.0, 'item': 6.0, 'total': 16.0}
+SONGS_SEARCH_TTL = 1800
+SONGS_ITEM_TTL = 6 * 3600
+SONGS_MISS_TTL = 1800
+SONGS_ITEM_MAX = 200
+SONGS_PLAY_MAX = 4000
+SONGS_LEAD = 'Malayalam Christian songs from community collections on the Internet Archive.'
+_SONG_SLOTS = threading.BoundedSemaphore(24)
+_SONG_ITEMS = {}
+_SONG_ITEMS_LOCK = threading.Lock()
+_SONG_TRACKS = {}
+_SONG_TRACKS_LOCK = threading.Lock()
+_SONG_PLAY = {}
+_SONG_PLAY_LOCK = threading.Lock()
+_SONG_INFLIGHT = {}
+_SONG_INFLIGHT_LOCK = threading.Lock()
+
+
+class SongArchiveRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        u = urllib.parse.urlsplit(newurl)
+        if u.scheme != 'https' or not u.hostname or not (u.hostname == 'archive.org' or u.hostname.endswith('.archive.org')) or u.username or u.password:
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _song_get(url, accept, maximum, deadline, extra=None):
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise TimeoutError
+    opener = urllib.request.build_opener(SongArchiveRedirect())
+    req = urllib.request.Request(url, headers={'Accept': accept, 'User-Agent': 'AJ-Library/1.0', **(extra or {})})
+    with opener.open(req, timeout=left) as response:
+        return response.headers.get_content_type(), response.read(maximum)
+
+
+def _song_text(value):
+    if isinstance(value, list):
+        value = ', '.join(str(item) for item in value if isinstance(item, (str, int, float)) and str(item).strip())
+    return value.strip() if isinstance(value, str) else ''
+
+
+def _song_title(value):
+    title = re.sub(r'\.(mp3|m4a|ogg)$', '', _song_text(value), flags=re.I)
+    title = re.sub(r'^track[\s_-]*\d{1,3}[\s_-]*', '', title, flags=re.I)
+    title = title.replace('_', ' ')
+    title = re.sub(r'\s+', ' ', title).strip(' -_.')
+    return title[:200]
+
+
+def songs_items(deadline):
+    now = time.time()
+    with _SONG_ITEMS_LOCK:
+        entry = _SONG_ITEMS.get('all')
+        if entry and entry[0] > now:
+            return entry[1]
+    params = urllib.parse.urlencode([
+        ('q', SONGS_QUERY), ('fl[]', 'identifier'), ('fl[]', 'title'), ('fl[]', 'creator'),
+        ('rows', '60'), ('page', '1'), ('output', 'json'), ('sort[]', 'downloads desc')])
+    _, raw = _song_get('https://archive.org/advancedsearch.php?' + params, 'application/json', 600001, deadline)
+    if len(raw) > 600000:
+        raise ValueError('Song search response too large')
+    docs = json.loads(raw)['response']['docs']
+    items = []
+    for doc in docs:
+        ident = doc.get('identifier')
+        if not isinstance(ident, str) or not re.fullmatch(r'[\w.-]{1,120}', ident):
+            continue
+        title = _song_text(doc.get('title'))
+        haystack = (title + ' ' + ident).casefold()
+        if any(word in haystack for word in SONGS_SKIP_WORDS):
+            continue
+        items.append({'id': ident, 'album': title[:200] or ident})
+    with _SONG_ITEMS_LOCK:
+        _SONG_ITEMS['all'] = (now + SONGS_SEARCH_TTL, items)
+    return items
+
+
+def song_tracks(item, deadline):
+    """Flatten one archive.org item to its playable MP3 tracks, in track order."""
+    now = time.time()
+    with _SONG_TRACKS_LOCK:
+        entry = _SONG_TRACKS.get(item['id'])
+        if entry and entry[0] > now:
+            return entry[1]
+    _, raw = _song_get('https://archive.org/metadata/' + item['id'], 'application/json', 2000001, deadline)
+    if len(raw) > 2000000:
+        return []
+    catalog = json.loads(raw)
+    files = catalog.get('files', [])
+    album = _song_text(catalog.get('metadata', {}).get('title')) or item['album']
+    art = ('https://archive.org/download/' + item['id'] + '/__ia_thumb.jpg'
+           if any(row.get('name') == '__ia_thumb.jpg' for row in files) else '')
+    found = []
+    for row in files:
+        name = row.get('name', '')
+        if not isinstance(name, str) or not re.search(r'\.mp3$', name, re.I):
+            continue
+        if not re.fullmatch(r'[\w .,()\[\]\'&!#+-]{1,180}\.mp3', name, re.I):
+            continue
+        track = str(row.get('track') or '').strip()
+        numbered = re.fullmatch(r'(\d{1,3})(?:/\d{1,3})?', track)
+        title = _song_title(row.get('title') or name)
+        if not title:
+            continue
+        found.append(((0, int(numbered.group(1)), name.casefold()) if numbered else (1, 0, name.casefold()),
+                      {'id': item['id'] + '/' + name, 'title': title, 'album': album[:160], 'art': art,
+                       'url': 'https://archive.org/download/' + item['id'] + '/' + urllib.parse.quote(name)}))
+    found.sort(key=lambda pair: pair[0])
+    tracks = [track for _, track in found]
+    with _SONG_TRACKS_LOCK:
+        if len(_SONG_TRACKS) >= SONGS_ITEM_MAX:
+            for key in list(_SONG_TRACKS)[:SONGS_ITEM_MAX // 4]:
+                _SONG_TRACKS.pop(key, None)
+        _SONG_TRACKS[item['id']] = (now + (SONGS_ITEM_TTL if tracks else SONGS_MISS_TTL), tracks)
+    return tracks
+
+
+def _song_play_cache(url):
+    with _SONG_PLAY_LOCK:
+        entry = _SONG_PLAY.get(url)
+        if entry and entry[0] > time.time():
+            return True, entry[1]
+    return False, None
+
+
+def _song_play_store(url, ok):
+    with _SONG_PLAY_LOCK:
+        if len(_SONG_PLAY) >= SONGS_PLAY_MAX:
+            for key in list(_SONG_PLAY)[:SONGS_PLAY_MAX // 4]:
+                _SONG_PLAY.pop(key, None)
+        _SONG_PLAY[url] = (time.time() + (SONGS_ITEM_TTL if ok else SONGS_MISS_TTL), ok)
+
+
+def song_answers(url, deadline):
+    cached, value = _song_play_cache(url)
+    if cached:
+        return value
+    kind, sample = _song_get(url, 'audio/mpeg', 1024, deadline, {'Range': 'bytes=0-1023'})
+    ok = kind in ('audio/mpeg', 'audio/mp3') and bool(sample)
+    _song_play_store(url, ok)
+    return ok
+
+
+def _song_cursor(value):
+    match = re.fullmatch(r'(\d{1,4}):(\d{1,4})', value or '')
+    if not match:
+        return None
+    return int(match.group(1)), int(match.group(2))
+
+
+def song_batch(cursor, want=SONGS_PER_BATCH):
+    """Return (tracks, next_cursor, note) starting at a position in the flattened list."""
+    position = _song_cursor(cursor)
+    if position is None:
+        return [], '', ''
+    started = time.monotonic()
+    deadline = started + SONGS_BUDGET['total']
+    try:
+        items = songs_items(min(deadline, started + SONGS_BUDGET['search']))
+    except Exception:
+        return [], '', 'The song catalogue is loading slowly right now.'
+    index, offset = position
+    chosen = []
+    while len(chosen) < want and index < len(items):
+        try:
+            tracks = song_tracks(items[index], min(deadline, time.monotonic() + SONGS_BUDGET['item']))
+        except Exception:
+            tracks = []
+        take = tracks[offset:offset + (want - len(chosen))]
+        chosen.extend(take)
+        if offset + len(take) >= len(tracks):
+            index += 1
+            offset = 0
+        else:
+            offset += len(take)
+    following = '%d:%d' % (index, offset) if index < len(items) else ''
+    # Only rows whose file actually answers may appear.
+    playable, results, active = {}, queue.Queue(), 0
+
+    def check(track):
+        ok = False
+        try:
+            ok = song_answers(track['url'], min(deadline, time.monotonic() + 5.0))
+        except Exception:
+            ok = False
+        finally:
+            _SONG_SLOTS.release()
+        results.put((track['id'], ok))
+
+    for track in chosen:
+        cached, ok = _song_play_cache(track['url'])
+        if cached:
+            if ok:
+                playable[track['id']] = track
+            continue
+        if not _SONG_SLOTS.acquire(blocking=False):
+            continue
+        try:
+            threading.Thread(target=check, args=(track,), daemon=True).start()
+            active += 1
+        except RuntimeError:
+            _SONG_SLOTS.release()
+    by_id = {track['id']: track for track in chosen}
+    for _ in range(active):
+        try:
+            key, ok = results.get(timeout=max(0, deadline - time.monotonic()))
+        except queue.Empty:
+            break
+        if ok:
+            playable[key] = by_id[key]
+    rows = [track for track in chosen if track['id'] in playable]
+    if not rows and not following:
+        return [], '', 'No songs could be loaded right now. Scroll again to retry.'
+    return rows, following, ''
+
+
+def song_rows(tracks):
+    output = []
+    for track in tracks:
+        title = esc(track['title'])
+        art = ('<div class="aj-music-art" aria-hidden="true"><span>&#9835;</span>'
+               + ('<img src="' + esc(track['art']) + '" alt="" width="44" height="44" loading="lazy" referrerpolicy="no-referrer">'
+                  if track['art'] else '') + '</div>')
+        output.append('<li class="aj-music-row aj-radio-row aj-song-row" data-song-id="' + esc(track['id']) + '">' + art
+                      + '<div class="aj-music-meta"><h3>' + title + '</h3><p>' + esc(track['album']) + '</p></div>'
+                      + '<button class="aj-btn aj-play" type="button" aria-label="Play ' + title + '" data-song="' + title
+                      + '" data-song-url="' + esc(track['url']) + '">Play</button></li>')
+    return ''.join(output)
+
+
+SONGS_JS = """
+(function(){
+  const list=document.getElementById('song-list'), audio=document.getElementById('song-player');
+  const status=document.getElementById('song-status'), sentinel=document.getElementById('song-next');
+  const progress=document.getElementById('song-progress'), end=document.getElementById('song-end');
+  const notes=document.getElementById('song-source-notes');
+  if(!list||!audio) return;
+  let active=null, turn=0, timer=null;
+  function label(button,playing){
+    button.textContent=playing?'Stop':'Play';
+    button.setAttribute('aria-label',(playing?'Stop ':'Play ')+button.dataset.song);
+  }
+  function clearActive(){
+    if(active){label(active,false);active.closest('li').classList.remove('aj-book-active');}
+    active=null;
+  }
+  function stop(){
+    turn++;clearTimeout(timer);
+    clearActive();
+    audio.pause();audio.removeAttribute('src');
+  }
+  function failed(button){stop();status.textContent=button.dataset.song+' could not play. Try another song.';}
+  async function play(button){
+    if(!button) return;
+    const id=++turn;
+    clearActive();active=button;label(button,true);button.closest('li').classList.add('aj-book-active');
+    audio.src=button.dataset.songUrl;
+    status.textContent='Loading '+button.dataset.song+'.';
+    clearTimeout(timer);
+    timer=setTimeout(function(){if(id===turn)failed(button);},15000);
+    try{
+      await audio.play();
+      if(id!==turn) return;
+      clearTimeout(timer);
+      status.textContent='Playing '+button.dataset.song+'.';
+    }catch(e){
+      if(id!==turn) return;
+      // A pending stop can abort the first attempt; try once more before giving up.
+      try{
+        await audio.play();
+        if(id!==turn) return;
+        clearTimeout(timer);
+        status.textContent='Playing '+button.dataset.song+'.';
+      }catch(again){if(id===turn)failed(button);}
+    }
+  }
+  function nextRow(row){
+    let node=row.nextElementSibling;
+    while(node&&!node.querySelector('[data-song-url]')) node=node.nextElementSibling;
+    return node?node.querySelector('[data-song-url]'):null;
+  }
+  list.addEventListener('click',function(event){
+    const button=event.target.closest('[data-song-url]');
+    if(!button) return;
+    if(active===button){stop();status.textContent='Stopped '+button.dataset.song+'.';return;}
+    play(button);
+  });
+  audio.addEventListener('ended',function(){
+    if(!active) return;
+    const following=nextRow(active.closest('li'));
+    if(following){play(following);return;}
+    const finished=active.dataset.song;
+    stop();status.textContent='Finished '+finished+'.';
+  });
+  audio.addEventListener('error',function(){if(active&&audio.error)failed(active);});
+  list.addEventListener('error',function(event){if(event.target.tagName==='IMG')event.target.hidden=true;},true);
+  const seen=new Set(Array.from(list.children,function(li){return li.dataset.songId;}));
+  let cursor=sentinel?sentinel.dataset.cursor:'', busy=false;
+  function showEnd(text){if(end){end.hidden=false;end.textContent=text;}progress.textContent=text;}
+  const observer=new IntersectionObserver(function(entries){if(entries.some(function(e){return e.isIntersecting;})) next();});
+  async function load(value){
+    const cancel=new AbortController(), limit=setTimeout(function(){cancel.abort();},25000);
+    try{
+      const response=await fetch('/api/songs/batch?cursor='+encodeURIComponent(value),{signal:cancel.signal});
+      if(!response.ok) throw Error('bad status');
+      return await response.json();
+    }finally{clearTimeout(limit);}
+  }
+  async function next(){
+    if(busy||!cursor) return;
+    busy=true;observer.unobserve(sentinel);
+    const wasEmpty=!list.children.length;
+    let added=0, attempts=0, note='';
+    while(cursor&&attempts<3&&!added){
+      attempts++;
+      let data=null;
+      try{data=await load(cursor);}catch(e){data=null;}
+      if(!data){await new Promise(function(resolve){setTimeout(resolve,1200);});continue;}
+      note=data.note||note;
+      const batch=document.createElement('template');batch.innerHTML=data.rows||'';
+      for(const row of Array.from(batch.content.children)){
+        if(!seen.has(row.dataset.songId)){seen.add(row.dataset.songId);list.append(row);added++;}
+      }
+      if(added&&notes) notes.textContent='';
+      cursor=data.next||'';
+    }
+    busy=false;
+    if(added) progress.textContent=wasEmpty?(added===1?'1 song loaded.':added+' songs loaded.'):(added===1?'1 more song loaded.':added+' more songs loaded.');
+    if(!cursor) showEnd(added?'End of the song list.':(note||'No more songs could be loaded right now. Scroll again to retry.'));
+    else if(added) observer.observe(sentinel);
+    else setTimeout(function(){if(cursor) observer.observe(sentinel);},5000);
+  }
+  if(cursor){progress.textContent='Loading songs.';observer.observe(sentinel);}
+  list.addEventListener('focusin',function(event){
+    const row=event.target.closest('.aj-music-row');
+    if(row&&row===list.lastElementChild) next();
+  });
+})();
+"""
+
+
+def songs_page(settings):
+    # The shell answers immediately; the browser asks /api/songs/batch for the first batch.
+    page = [start_page(settings, 'songs', 'Songs'), '<h2>Songs</h2><p class="aj-lead">' + esc(SONGS_LEAD) + '</p>']
+    page.append('<div class="aj-songs-choices">'
+                '<div><label for="songs-religion">Select Religion</label>'
+                '<select id="songs-religion"><option value="christian">Christian Songs</option></select></div>'
+                '<div><label for="songs-language">Language</label>'
+                '<select id="songs-language"><option value="malayalam">Malayalam</option></select></div>'
+                '</div>')
+    page.append('<p id="song-source-notes" class="aj-note aj-music-empty"></p>')
+    page.append('<p class="aj-note aj-music-status" id="song-status" role="status" aria-live="polite" aria-atomic="true"></p>')
+    page.append('<ul id="song-list" class="aj-music-list" role="list" aria-label="Malayalam Christian songs"></ul>')
+    page.append('<p id="song-progress" class="aj-visually-hidden" role="status" aria-live="polite" aria-atomic="true"></p>')
+    page.append('<div id="song-next" aria-hidden="true" data-cursor="0:0"></div>')
+    page.append('<p id="song-end" class="aj-note" hidden>End of the song list.</p>')
+    page.append('<noscript><p class="aj-note">The song list needs JavaScript to load. Turn JavaScript on to listen.</p></noscript>')
+    page.append('<audio id="song-player" hidden preload="none"></audio>')
+    return ''.join(page) + finish_page(SONGS_JS)
 
 # Placeholder download page. It does not download anything yet: the Download button
 # only shows an inline notice, and the maintenance line says so on the page.
@@ -3434,6 +3812,19 @@ def music_batch():
 @app.route("/metronome")
 def metronome():
     return view_page(metronome_page)
+
+
+@app.route("/songs")
+def songs():
+    return view_page(songs_page)
+
+
+@app.route('/api/songs/batch')
+def songs_batch():
+    if not load_settings()['site_open']:
+        return _json({'ok': False}, 503)
+    rows, following, note = song_batch(request.args.get('cursor', '0:0'))
+    return _json({'rows': song_rows(rows), 'next': following, 'note': note})
 
 
 @app.route("/tone")

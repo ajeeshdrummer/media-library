@@ -1098,6 +1098,7 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-nav ul{display:flex;flex-wrap:wrap;gap:5px}
 .aj-nav a{justify-content:center;border-color:transparent;text-align:center;padding:5px 7px;color:#e0e4eb;font-size:clamp(.73rem,2.8vw,.87rem);line-height:1.25;white-space:nowrap}
 .aj-nav a[aria-current=page]{background:#171b24;border-color:#6389bd;color:#fff;text-decoration:underline;text-underline-offset:4px}
+@media(max-width:360px){.aj-nav ul{column-gap:3px}.aj-nav a{padding-inline:5px;font-size:.70rem}}
 .aj-brand h1{color:#f6f8fc;letter-spacing:-.04em}
 .aj-byline{color:#aab6c7;margin:5px 0 0;font-size:.97rem}
 [hidden]{display:none!important}
@@ -1130,8 +1131,18 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-music-status:not(:empty){background:#111a28;padding:8px;color:#f0f6ff}
 @media(max-width:350px){.aj-wrap{padding-inline:12px}.aj-music-row{grid-template-columns:36px minmax(0,1fr) 138px;gap:6px}.aj-music-art,.aj-music-art img{width:36px;height:36px}.aj-music-actions .aj-btn{font-size:.7rem}}
 .aj-music-row.aj-radio-row{grid-template-columns:44px minmax(0,1fr) 70px;align-items:center}
+.aj-book-active{background:#111a28}
 .aj-radio-row .aj-btn{padding:6px;font-size:.8rem;min-height:52px}
 @media(max-width:350px){.aj-music-row.aj-radio-row{grid-template-columns:36px minmax(0,1fr) 70px}}
+.aj-download-format{margin:18px 0 0}
+.aj-download-format .aj-btn{background:#101820;color:#fff;border-color:#4DA3FF;font-size:1.05rem}
+.aj-download-format .aj-btn[aria-pressed=true]{background:#FFD400;color:#000;border-color:#FFD400}
+.aj-download-linkrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:stretch}
+.aj-download-paste{width:auto;min-width:104px;margin:0;padding:10px 14px;background:#101820;color:#fff;border-color:#4DA3FF;font-size:1.05rem}
+.aj-download-paste-status:empty{margin:0;min-height:0}
+.aj-download-start{margin-top:14px}
+.aj-download-message:empty{margin:0;min-height:0}
+.aj-download-maintenance{color:#A9BCD0;font-size:.9rem;margin:14px 0 0}
 @media (min-width:700px){.aj-wrap{padding:30px 24px 70px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 """
@@ -1310,7 +1321,7 @@ def _head(title):
 
 def _nav(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
-            ('music', '/music', 'Music'), ('radio', '/radio', 'Radio'), ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
+            ('music', '/music', 'Music'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'), ('download', '/download', 'Download'), ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
     return '<nav class="aj-nav" aria-label="Main"><ul>' + ''.join(
         '<li><a href="' + href + '"' + (' aria-current="page"' if here == key else '') + '>' + name + '</a></li>'
         for key, href, name in tabs if key != 'projects' or settings['show_projects']) + '</ul></nav>'
@@ -1997,6 +2008,399 @@ def radio_page(settings):
     output.append('<audio id="radio-player" hidden preload="none"></audio>')
     return ''.join(output) + finish_page(RADIO_JS)
 
+# Live LibriVox catalogue. The list is queried from the Internet Archive search API on
+# every page and every scroll batch, so recordings added to the collection later appear
+# on the site without any file edit. Audio streams from the Internet Archive.
+BOOKS_QUERY = 'collection:librivoxaudio AND mediatype:audio AND licenseurl:*publicdomain*'
+BOOKS_ROWS = 14            # candidates checked per batch
+BOOKS_WAIT = 8.0           # how long a batch waits for another worker already checking it
+BOOKS_DEEP_LIMIT = 10000   # the search API stops paging past 10,000 results
+BOOKS_MAX_PAGE = BOOKS_DEEP_LIMIT // BOOKS_ROWS
+# The page render gets a short budget; the browser then loads batches itself with more time.
+BOOKS_SSR_BUDGET = {'search': 4.0, 'item': 4.0, 'total': 7.0}
+BOOKS_API_BUDGET = {'search': 10.0, 'item': 6.0, 'total': 16.0}
+BOOKS_CACHE_TTL = 6 * 3600
+BOOKS_CACHE_MISS_TTL = 1800
+BOOKS_CACHE_MAX = 6000
+BOOKS_SEARCH_TTL = 1800
+BOOKS_SEARCH_MAX = 200
+BOOKS_LEAD = 'Listen to free public-domain audiobooks read by LibriVox volunteers. The list updates itself as new recordings are published.'
+_BOOK_SLOTS = threading.BoundedSemaphore(24)
+_BOOK_CACHE = {}
+_BOOK_CACHE_LOCK = threading.Lock()
+_BOOK_INFLIGHT = {}
+_BOOK_INFLIGHT_LOCK = threading.Lock()
+_BOOK_SEARCH_CACHE = {}
+_BOOK_SEARCH_LOCK = threading.Lock()
+
+
+class BookArchiveRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        u = urllib.parse.urlsplit(newurl)
+        if u.scheme != 'https' or not u.hostname or not (u.hostname == 'archive.org' or u.hostname.endswith('.archive.org')) or u.username or u.password:
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _book_get(url, accept, maximum, deadline, extra=None):
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise TimeoutError
+    opener = urllib.request.build_opener(BookArchiveRedirect())
+    req = urllib.request.Request(url, headers={'Accept': accept, 'User-Agent': 'AJ-Library/1.0', **(extra or {})})
+    with opener.open(req, timeout=left) as response:
+        return response.headers.get_content_type(), response.read(maximum)
+
+
+def _book_cache_read(book_id):
+    with _BOOK_CACHE_LOCK:
+        entry = _BOOK_CACHE.get(book_id)
+        if not entry:
+            return False, None
+        expires, book = entry
+        if expires < time.time():
+            _BOOK_CACHE.pop(book_id, None)
+            return False, None
+        return True, book
+
+
+def _book_cache_write(book_id, book):
+    now = time.time()
+    with _BOOK_CACHE_LOCK:
+        if len(_BOOK_CACHE) >= BOOKS_CACHE_MAX:
+            for key in sorted(_BOOK_CACHE, key=lambda k: _BOOK_CACHE[k][0])[:BOOKS_CACHE_MAX // 4]:
+                _BOOK_CACHE.pop(key, None)
+        _BOOK_CACHE[book_id] = (now + (BOOKS_CACHE_TTL if book else BOOKS_CACHE_MISS_TTL), book)
+
+
+def _book_text(value):
+    if isinstance(value, list):
+        value = ', '.join(str(item) for item in value if isinstance(item, (str, int, float)) and str(item).strip())
+    return value.strip() if isinstance(value, str) else ''
+
+
+def _book_title(value):
+    title = _book_text(value)[:240]
+    # LibriVox titles often repeat the author: "Alice's Adventures in Wonderland, by Lewis Carroll".
+    cleaned = re.sub(r',?\s+by\s+[^,]{1,80}$', '', title).strip()
+    return cleaned or title
+
+
+def book_search(page, deadline):
+    now = time.time()
+    with _BOOK_SEARCH_LOCK:
+        entry = _BOOK_SEARCH_CACHE.get(page)
+        if entry and entry[0] > now:
+            return entry[1]
+    params = urllib.parse.urlencode([
+        ('q', BOOKS_QUERY), ('fl[]', 'identifier'), ('fl[]', 'title'), ('fl[]', 'creator'),
+        ('rows', str(BOOKS_ROWS)), ('page', str(page)), ('output', 'json'), ('sort[]', 'downloads desc')])
+    _, raw = _book_get('https://archive.org/advancedsearch.php?' + params, 'application/json', 600001, deadline)
+    if len(raw) > 600000:
+        raise ValueError('Book search response too large')
+    docs = json.loads(raw)['response']['docs']
+    docs = [doc for doc in docs if isinstance(doc.get('identifier'), str) and re.fullmatch(r'[\w.-]{1,120}', doc['identifier'])]
+    with _BOOK_SEARCH_LOCK:
+        if len(_BOOK_SEARCH_CACHE) >= BOOKS_SEARCH_MAX:
+            for key in sorted(_BOOK_SEARCH_CACHE, key=lambda k: _BOOK_SEARCH_CACHE[k][0])[:BOOKS_SEARCH_MAX // 4]:
+                _BOOK_SEARCH_CACHE.pop(key, None)
+        _BOOK_SEARCH_CACHE[page] = (now + BOOKS_SEARCH_TTL, docs)
+    return docs
+
+
+def checked_book(book_id, deadline):
+    _, raw = _book_get('https://archive.org/metadata/' + book_id, 'application/json', 1500001, deadline)
+    if len(raw) > 1500000:
+        return None
+    catalog = json.loads(raw)
+    meta = catalog.get('metadata', {})
+    collection = meta.get('collection', [])
+    collection = [collection] if isinstance(collection, str) else collection
+    if 'librivoxaudio' not in [str(name) for name in collection if isinstance(name, str)]:
+        return None
+    if not re.fullmatch(r'https?://creativecommons\.org/(?:licenses/publicdomain|publicdomain/(?:mark|zero)/1\.0)/?', str(meta.get('licenseurl', '')).strip()):
+        return None
+    title, author = _book_title(meta.get('title')), _book_text(meta.get('creator'))
+    if not title or not author:
+        return None
+    files = catalog.get('files', [])
+    tracks = {}
+    for row in files:
+        filename, track = row.get('name', ''), str(row.get('track', '')).strip()
+        if row.get('format') not in ('VBR MP3', '128Kbps MP3', '64Kbps MP3') or not re.fullmatch(r'[\w .()-]{1,160}\.mp3', filename):
+            continue
+        numbered = re.fullmatch(r'(\d{1,3})(?:/\d{1,3})?', track)
+        if not numbered:
+            continue
+        index = int(numbered.group(1))
+        tracks.setdefault(index, 'https://archive.org/download/' + book_id + '/' + urllib.parse.quote(filename))
+    if not tracks:
+        return None
+    sections = [url for _, url in sorted(tracks.items())][:120]
+    kind, sample = _book_get(sections[0], 'audio/mpeg', 1024, deadline, {'Range': 'bytes=0-1023'})
+    if kind not in ('audio/mpeg', 'audio/mp3') or not sample:
+        return None
+    cover = 'https://archive.org/download/' + book_id + '/__ia_thumb.jpg' if any(row.get('name') == '__ia_thumb.jpg' for row in files) else ''
+    return {'id': book_id, 'title': title, 'author': author[:160], 'sections': sections, 'cover': cover}
+
+
+def book_prefetch(page):
+    def run():
+        try:
+            book_window(page, prefetch=False)
+        except Exception:
+            pass
+    try:
+        threading.Thread(target=run, daemon=True).start()
+    except RuntimeError:
+        pass
+
+
+def book_window(page=1, prefetch=True, ssr=False):
+    """Return (books, next_page, note) for one batch of the live catalogue."""
+    with _BOOK_INFLIGHT_LOCK:
+        running = _BOOK_INFLIGHT.get(page)
+        mine = running is None
+        if mine:
+            running = threading.Event()
+            _BOOK_INFLIGHT[page] = running
+    try:
+        if not mine:
+            # A prefetch or another request is already checking this batch; wait for it,
+            # then the loop below is served from the cache.
+            running.wait(timeout=BOOKS_WAIT)
+        return _book_window(page, prefetch, BOOKS_SSR_BUDGET if ssr else BOOKS_API_BUDGET)
+    finally:
+        if mine:
+            with _BOOK_INFLIGHT_LOCK:
+                _BOOK_INFLIGHT.pop(page, None)
+            running.set()
+
+
+def _book_window(page, prefetch, budget):
+    if page * BOOKS_ROWS >= BOOKS_DEEP_LIMIT:
+        return [], 0, ''
+    started = time.monotonic()
+    try:
+        candidates = book_search(page, started + budget['search'])
+    except Exception:
+        return [], 0, 'The book catalogue is loading slowly right now.'
+    if not candidates:
+        return [], 0, ''
+    deadline = started + budget['total']
+    item_deadline = min(deadline, time.monotonic() + budget['item'])
+    books, results, active = {}, queue.Queue(), 0
+
+    def check(index, book_id):
+        book = None
+        try:
+            book = checked_book(book_id, item_deadline)
+        except Exception:
+            book = None
+        finally:
+            _BOOK_SLOTS.release()
+        results.put((index, book))
+
+    for index, doc in enumerate(candidates):
+        book_id = doc['identifier']
+        cached, book = _book_cache_read(book_id)
+        if cached:
+            if book:
+                books[index] = book
+            continue
+        if not _BOOK_SLOTS.acquire(blocking=False):
+            continue
+        try:
+            threading.Thread(target=check, args=(index, book_id), daemon=True).start()
+            active += 1
+        except RuntimeError:
+            _BOOK_SLOTS.release()
+    for _ in range(active):
+        try:
+            index, book = results.get(timeout=max(0, deadline - time.monotonic()))
+        except queue.Empty:
+            break
+        _book_cache_write(candidates[index]['identifier'], book)
+        if book:
+            books[index] = book
+    rows = [books[index] for index in sorted(books)]
+    following = page + 1 if rows and page * BOOKS_ROWS < BOOKS_DEEP_LIMIT else 0
+    if following and prefetch:
+        book_prefetch(following)
+    return rows, following, ''
+
+
+def book_rows(books):
+    output = []
+    for book in books:
+        title = esc(book['title'])
+        image = ('<img src="' + esc(book['cover']) + '" alt="" width="44" height="44" loading="lazy" referrerpolicy="no-referrer">'
+                 if book['cover'] else '')
+        output.append('<li class="aj-music-row aj-radio-row aj-book-row" data-book-id="' + esc(book['id']) + '">'
+                      + '<div class="aj-music-art" aria-hidden="true"><span>&#9835;</span>' + image + '</div>'
+                      + '<div class="aj-music-meta"><h3>' + title + '</h3><p>' + esc(book['author']) + '</p></div>'
+                      + '<button class="aj-btn aj-play" type="button" aria-label="Play ' + title + '" data-book="' + title
+                      + '" data-sections="' + esc(json.dumps(book['sections'])) + '">Play</button></li>')
+    return ''.join(output)
+
+
+BOOKS_JS = """
+(function(){
+  const list=document.getElementById('book-list'), audio=document.getElementById('book-player');
+  const status=document.getElementById('book-status'), sentinel=document.getElementById('book-next');
+  const progress=document.getElementById('book-progress'), end=document.getElementById('book-end');
+  const notes=document.getElementById('book-source-notes');
+  if(!list||!audio) return;
+  let active=null, sections=[], section=0, generation=0, timer;
+  function stop(){
+    generation++;clearTimeout(timer);
+    if(active){active.textContent='Play';active.setAttribute('aria-label','Play '+active.dataset.book);active.closest('li').classList.remove('aj-book-active');}
+    active=null;audio.pause();audio.removeAttribute('src');audio.load();
+  }
+  function fail(button){stop();status.textContent='This section of '+button.dataset.book+' could not play. Try another book.';}
+  async function playSection(){
+    const button=active, id=++generation;
+    clearTimeout(timer);audio.src=sections[section];
+    status.textContent='Loading '+button.dataset.book+', section '+(section+1)+'.';
+    timer=setTimeout(()=>{if(id===generation)fail(button);},15000);
+    try{await audio.play();if(id===generation){clearTimeout(timer);status.textContent='Playing '+button.dataset.book+', section '+(section+1)+' of '+sections.length+'.';}}
+    catch(e){if(id===generation)fail(button);}
+  }
+  list.addEventListener('click',event=>{
+    const button=event.target.closest('[data-book]');if(!button)return;
+    if(active===button){stop();status.textContent='Stopped '+button.dataset.book+'.';return;}
+    let parts=null;
+    try{parts=JSON.parse(button.dataset.sections||'[]');}catch(e){parts=null;}
+    if(!Array.isArray(parts)||!parts.length){status.textContent='This book has no playable sections right now. Try another book.';return;}
+    stop();active=button;sections=parts;section=0;
+    button.textContent='Stop';button.setAttribute('aria-label','Stop '+button.dataset.book);button.closest('li').classList.add('aj-book-active');
+    playSection();
+  });
+  audio.addEventListener('ended',()=>{if(!active)return;if(++section<sections.length)playSection();else{const title=active.dataset.book;stop();status.textContent='Finished '+title+'.';}});
+  audio.addEventListener('error',()=>{if(active&&audio.error)fail(active);});
+  list.addEventListener('error',event=>{if(event.target.tagName==='IMG')event.target.hidden=true;},true);
+  const seen=new Set(Array.from(list.children,li=>li.dataset.bookId));
+  let page=Number(sentinel&&sentinel.dataset.page)||0, busy=false;
+  function showEnd(text){if(end){end.hidden=false;end.textContent=text;}progress.textContent=text;}
+  const observer=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting)) next();});
+  async function load(batchPage){
+    const cancel=new AbortController(), limit=setTimeout(()=>cancel.abort(),25000);
+    try{
+      const response=await fetch('/api/books/batch?page='+batchPage,{signal:cancel.signal});
+      if(!response.ok) throw Error('bad status');
+      return await response.json();
+    }finally{clearTimeout(limit);}
+  }
+  async function next(){
+    if(busy||!page) return;
+    busy=true;observer.unobserve(sentinel);
+    let added=0, attempts=0, note='';
+    while(page&&attempts<3&&!added){
+      attempts++;
+      let data=null;
+      try{data=await load(page);}catch(e){data=null;}
+      if(!data){await new Promise(resolve=>setTimeout(resolve,1200));continue;}
+      note=data.note||note;
+      const batch=document.createElement('template');batch.innerHTML=data.rows||'';
+      for(const row of Array.from(batch.content.children)){
+        if(!seen.has(row.dataset.bookId)){seen.add(row.dataset.bookId);list.append(row);added++;}
+      }
+      if(added&&notes) notes.textContent='';
+      page=Number(data.next)||0;
+    }
+    busy=false;
+    if(added) progress.textContent=added===1?'1 more book loaded.':added+' more books loaded.';
+    if(!page) showEnd(added?'End of the book list.':(note||'No more books could be loaded right now. Scroll again to retry.'));
+    else if(added) observer.observe(sentinel);
+    else setTimeout(()=>{if(page) observer.observe(sentinel);},5000);
+  }
+  if(page) observer.observe(sentinel);
+  list.addEventListener('focusin',event=>{
+    const row=event.target.closest('.aj-music-row');
+    if(row&&row===list.lastElementChild) next();
+  });
+})();
+"""
+
+
+def books_page(settings):
+    books, following, note = book_window(1, ssr=True)
+    page = [start_page(settings, 'books', 'Books'), '<h2>Books</h2><p class="aj-lead">' + esc(BOOKS_LEAD) + '</p>']
+    if not books:
+        # The source answered slowly or not at all during this render. Let the browser ask
+        # for the first batch itself, with a longer budget and retries.
+        following = 1
+        note = note or 'Loading books.'
+    page.append('<p id="book-source-notes" class="aj-note aj-music-empty">' + esc(note) + '</p>')
+    page.append('<p class="aj-note aj-music-status" id="book-status" role="status" aria-live="polite" aria-atomic="true"></p>')
+    page.append('<ul id="book-list" class="aj-music-list" role="list" aria-label="Audiobooks">' + book_rows(books) + '</ul>')
+    page.append('<p id="book-progress" class="aj-visually-hidden" role="status" aria-live="polite" aria-atomic="true"></p>')
+    page.append('<div id="book-next" aria-hidden="true" data-page="' + str(following) + '"></div>')
+    page.append('<p id="book-end" class="aj-note"' + (' hidden' if following else '') + '>End of the book list.</p>')
+    page.append('<audio id="book-player" hidden preload="none"></audio>')
+    return ''.join(page) + finish_page(BOOKS_JS)
+
+# Placeholder download page. It does not download anything yet: the Download button
+# only shows an inline notice, and the maintenance line says so on the page.
+DOWNLOAD_PLATFORMS = (
+    ('Social media', ('YouTube', 'Facebook', 'Instagram', 'X (Twitter)', 'TikTok', 'Reddit', 'Telegram', 'Vimeo', 'Dailymotion')),
+    ('Music', ('Spotify', 'JioSaavn', 'Gaana', 'Wynk Music', 'Amazon Prime Music', 'Apple Music', 'SoundCloud')),
+)
+
+DOWNLOAD_JS = """
+(function(){
+  const link=document.getElementById('download-link');
+  const paste=document.getElementById('download-paste'), pasteStatus=document.getElementById('download-paste-status');
+  if(paste&&pasteStatus&&link){
+    paste.addEventListener('click',async()=>{
+      try{
+        const text=((await navigator.clipboard.readText())||'').trim();
+        if(!text) throw new Error('empty clipboard');
+        link.value=text;
+        pasteStatus.textContent='Link pasted.';
+      }catch(e){
+        link.focus();
+        pasteStatus.textContent='This browser would not let the page read the clipboard. Focus the link box and press Control and V, or Command and V on a Mac, to paste.';
+      }
+    });
+  }
+  const group=document.getElementById('download-format');
+  if(group){
+    group.addEventListener('click',event=>{
+      const button=event.target.closest('[data-format]');
+      if(!button) return;
+      for(const other of group.querySelectorAll('[data-format]')) other.setAttribute('aria-pressed',String(other===button));
+    });
+  }
+  const start=document.getElementById('download-start'), message=document.getElementById('download-message');
+  if(start&&message) start.addEventListener('click',()=>{
+    message.textContent='Downloads are not available yet. This feature is under maintenance.';
+  });
+})();
+"""
+
+
+def download_page(settings):
+    options = []
+    for label, names in DOWNLOAD_PLATFORMS:
+        options.append('<optgroup label="' + esc(label) + '">'
+                       + ''.join('<option>' + esc(name) + '</option>' for name in names) + '</optgroup>')
+    page = [start_page(settings, 'download', 'Download'),
+            '<h2>Download</h2>',
+            '<label for="download-link">Paste a link</label>',
+            '<div class="aj-download-linkrow"><input id="download-link" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://">'
+            '<button class="aj-btn aj-download-paste" id="download-paste" type="button" aria-label="Paste link from clipboard">Paste</button></div>',
+            '<p class="aj-note aj-download-paste-status" id="download-paste-status" role="status" aria-live="polite" aria-atomic="true"></p>',
+            '<label for="download-platform">Select Platform</label>',
+            '<select id="download-platform"><option value="">Select Platform</option>' + ''.join(options) + '</select>',
+            '<div class="aj-two aj-download-format" id="download-format" role="group" aria-label="Format">'
+            '<button class="aj-btn" type="button" data-format="video" aria-pressed="true">Video</button>'
+            '<button class="aj-btn" type="button" data-format="audio" aria-pressed="false">Audio</button></div>',
+            '<button class="aj-btn aj-play aj-download-start" id="download-start" type="button">Download</button>',
+            '<p class="aj-note aj-download-message" id="download-message" role="status" aria-live="polite" aria-atomic="true"></p>',
+            '<p class="aj-download-maintenance">This feature is under maintenance.</p>']
+    return ''.join(page) + finish_page(DOWNLOAD_JS)
+
 
 ADMIN_JS = """
 (function(){
@@ -2390,6 +2794,11 @@ def music_batch():
     return _json({'rows': music_rows(tracks), 'notes': notes, 'next': following})
 
 
+@app.route("/download")
+def download():
+    return view_page(download_page)
+
+
 @app.route("/radio")
 def radio():
     return view_page(radio_page)
@@ -2406,6 +2815,22 @@ def radio_batch():
     response = _json({'rows': radio_rows(stations), 'count': len(stations), 'note': note})
     response.headers['Cache-Control'] = 'no-store'
     return response
+
+
+@app.route("/books")
+def books():
+    return view_page(books_page)
+
+
+@app.route('/api/books/batch')
+def books_batch():
+    if not load_settings()['site_open']:
+        return _json({'ok': False}, 503)
+    page = request.args.get('page', type=int)
+    if page is None or not 1 <= page <= BOOKS_MAX_PAGE + 1:
+        return _json({'ok': False}, 400)
+    books, following, note = book_window(page)
+    return _json({'rows': book_rows(books), 'next': following, 'note': note})
 
 
 @app.route("/projects")

@@ -1162,10 +1162,10 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-tone-scale,.aj-tone-sweep{background:#101820;color:#fff;border-color:#4DA3FF}
 .aj-tone-scale{margin-top:12px}
 .aj-tone-sweep{margin-top:12px}
-.aj-songs-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0 6px}
-.aj-songs-choices label{display:block;font-weight:700;margin:0 0 6px;color:#f5f6f9}
-.aj-songs-choices select{min-width:0;font-size:1rem}
-@media(max-width:520px){.aj-songs-choices{grid-template-columns:1fr}}
+.aj-songs-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0 6px}
+.aj-songs-choices label{display:block;font-weight:700;margin:0 0 6px;color:#f5f6f9;font-size:.95rem;line-height:1.2}
+.aj-songs-choices select{width:100%;min-width:0;font-size:.95rem;padding:10px 8px;text-overflow:ellipsis}
+@media(max-width:350px){.aj-songs-choices{gap:8px}.aj-songs-choices select{font-size:.85rem;padding:8px 6px}.aj-songs-choices label{font-size:.85rem}}
 .aj-metro .aj-metro-switch{display:flex;align-items:center;gap:10px;min-height:52px;margin:10px 0 0}
 .aj-metro .aj-metro-switch label{margin:0;font-weight:600}
 .aj-metro-switch input{width:26px;height:26px;flex:0 0 auto;accent-color:#45E08A}
@@ -2413,7 +2413,13 @@ def books_page(settings):
 # Tracks stream straight from archive.org; nothing is copied or re-hosted here.
 SONGS_QUERY = 'title:({language}) AND mediatype:audio AND (christian OR gospel OR hymn OR keerthana OR devotional)'
 SONGS_LANGUAGES = (('malayalam', 'Malayalam'), ('tamil', 'Tamil'), ('hindi', 'Hindi'),
-                   ('telugu', 'Telugu'), ('kannada', 'Kannada'), ('english', 'English'))
+                   ('telugu', 'Telugu'), ('kannada', 'Kannada'), ('english', 'English'),
+                   ('arabic', 'Arabic'), ('russian', 'Russian'), ('chinese', 'Chinese'),
+                   ('french', 'French'), ('german', 'German'), ('spanish', 'Spanish'),
+                   ('tagalog', 'Tagalog'), ('japanese', 'Japanese'), ('urdu', 'Urdu'),
+                   ('korean', 'Korean'), ('portuguese', 'Portuguese'), ('swahili', 'Swahili'),
+                   ('odia', 'Odia'), ('sinhala', 'Sinhala'), ('konkani', 'Konkani'),
+                   ('nepali', 'Nepali'), ('indonesian', 'Indonesian'))
 SONGS_LANGUAGE_NAMES = dict(SONGS_LANGUAGES)
 # The word "devotional" also matches Hindu, Islamic and other uploads, so an item is only
 # shown when its own metadata carries a Christian marker and none of the other ones.
@@ -2441,7 +2447,6 @@ SONGS_ITEM_TTL = 6 * 3600
 SONGS_MISS_TTL = 1800
 SONGS_ITEM_MAX = 200
 SONGS_PLAY_MAX = 4000
-SONGS_LEAD = 'Malayalam Christian songs from community collections on the Internet Archive.'
 _SONG_SLOTS = threading.BoundedSemaphore(24)
 _SONG_ITEMS = {}
 _SONG_ITEMS_LOCK = threading.Lock()

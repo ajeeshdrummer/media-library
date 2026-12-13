@@ -119,6 +119,7 @@ DEFAULT_SETTINGS = {
     "instagram": "",
     "telegram": "",
     "feedback_number": "",
+    "jamendo_client_id": "",
     "mail": "ajeshdrummer@gmail.com",
     "donate_label": "Donate",
     "donate_note": "If this app helps you, you can support it here.",
@@ -197,6 +198,7 @@ TEXT_FIELDS = [
     ("azure_region", "Azure Speech region", "For example: centralindia. Use the region of your Speech resource."),
     ("eleven_model", "ElevenLabs model", "eleven_multilingual_v2 or eleven_turbo_v2_5"),
     ("eleven_voice", "ElevenLabs voice ID", "The voice ID from your ElevenLabs account"),
+    ("jamendo_client_id", "Jamendo client ID", "Leave blank to hide Jamendo. Openverse does not need a client ID."),
     ("feedback_number", "Feedback WhatsApp number", "Public destination. Enter the number with country code only after approving its publication."),
     ("donate_label", "Donate button text", "Text on the donate button"),
     ("donate_note", "Donate note", "One line shown above the donate button"),
@@ -1093,8 +1095,8 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-project-edit legend{font-weight:800;padding:0 6px;color:#8FD4FF}
 .aj-inline-form{margin:0 0 10px}
 .aj-nav{border-bottom:1px solid #30333b;padding-bottom:8px;margin-bottom:26px}
-.aj-nav ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
-.aj-nav a{width:100%;justify-content:center;border-color:transparent;text-align:center;padding:6px 3px;color:#e0e4eb;font-size:clamp(.79rem,3.2vw,1rem);line-height:1.25}
+.aj-nav ul{display:flex;flex-wrap:wrap;gap:5px}
+.aj-nav a{justify-content:center;border-color:transparent;text-align:center;padding:5px 7px;color:#e0e4eb;font-size:clamp(.73rem,2.8vw,.87rem);line-height:1.25;white-space:nowrap}
 .aj-nav a[aria-current=page]{background:#171b24;border-color:#6389bd;color:#fff;text-decoration:underline;text-underline-offset:4px}
 .aj-brand h1{color:#f6f8fc;letter-spacing:-.04em}
 .aj-byline{color:#aab6c7;margin:5px 0 0;font-size:.97rem}
@@ -1110,6 +1112,22 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-wrap input[type=tel]{width:100%;min-height:56px;padding:14px;background:#000;color:#fff;border:3px solid #3c4a5a;border-radius:14px;font:inherit}
 .aj-switch label{flex:1;min-height:52px;display:flex;align-items:center}
 .aj-project-edit{min-width:0}
+.aj-music-list{list-style:none;margin:18px 0 0;padding:0}
+.aj-music-row{display:grid;grid-template-columns:44px minmax(0,1fr) 148px;gap:8px;align-items:start;padding:14px 0;border-top:1px solid #30333b}
+.aj-music-art{width:44px;height:44px;position:relative;display:grid;place-items:center;background:#172134;color:#b8d6ff;border-radius:6px;overflow:hidden}
+.aj-music-art img{position:absolute;inset:0;object-fit:cover}
+.aj-music-meta{min-width:0;overflow-wrap:anywhere}
+.aj-music-meta h3{color:#f5f6f9;font-size:1rem;line-height:1.3;margin:0}
+.aj-music-meta p{color:#aab6c7;font-size:.85rem;line-height:1.35;margin:4px 0}
+.aj-music-credit{display:flex;gap:2px 5px;flex-wrap:wrap;font-size:.68rem;line-height:1.2}
+.aj-music-credit a{display:inline-flex;align-items:center;min-height:50px}
+.aj-music-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.aj-music-actions .aj-btn{min-height:52px;min-width:0;padding:2px;margin:0;font-size:.75rem;border-width:1px}
+.aj-music-actions .aj-download{color:#000}
+.aj-music-empty:empty{margin:0}
+#music-next{min-height:2px}
+.aj-music-status:not(:empty){background:#111a28;padding:8px;color:#f0f6ff}
+@media(max-width:350px){.aj-wrap{padding-inline:12px}.aj-music-row{grid-template-columns:36px minmax(0,1fr) 138px;gap:6px}.aj-music-art,.aj-music-art img{width:36px;height:36px}.aj-music-actions .aj-btn{font-size:.7rem}}
 @media (min-width:700px){.aj-wrap{padding:30px 24px 70px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 """
@@ -1288,7 +1306,7 @@ def _head(title):
 
 def _nav(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
-            ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
+            ('music', '/music', 'Music'), ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
     return '<nav class="aj-nav" aria-label="Main"><ul>' + ''.join(
         '<li><a href="' + href + '"' + (' aria-current="page"' if here == key else '') + '>' + name + '</a></li>'
         for key, href, name in tabs if key != 'projects' or settings['show_projects']) + '</ul></nav>'
@@ -1424,6 +1442,268 @@ def public_page(settings):
                  '<div class="aj-status" id="aj-status" role="status" aria-live="polite" aria-atomic="true"></div>'
                  '<audio id="aj-audio" controls hidden preload="none" aria-label="Speech audio player"></audio></form></section>')
     return ''.join(parts) + finish_page(PUBLIC_JS)
+
+
+# Read-only music sources. Audio goes directly from the source to the browser.
+MUSIC_TIMEOUT = 4.0
+MUSIC_MAX_PAGES = 12
+_MUSIC_SLOTS = threading.BoundedSemaphore(24)
+OPEN_LICENSES = {'by': 'CC BY', 'by-sa': 'CC BY-SA', 'by-nd': 'CC BY-ND', 'cc0': 'CC0', 'pdm': 'Public Domain Mark'}
+
+
+def music_link(value):
+    value = value.strip() if isinstance(value, str) else ''
+    return project_url(value) if value.startswith('https://') and len(value) <= 8192 else ''
+
+
+def music_license(value, version=''):
+    if not isinstance(value, str):
+        return None
+    value = value.strip().lower()
+    match = re.fullmatch(r'https?://(?:www\.)?creativecommons\.org/(licenses|publicdomain)/([a-z0-9-]+)(?:/([1-4]\.0|2\.5))?/?', value)
+    if match:
+        section, code, version = match.groups()
+        if section == 'publicdomain':
+            code = {'zero': 'cc0', 'mark': 'pdm'}.get(code, '')
+        elif code in ('cc0', 'pdm'):
+            return None
+    else:
+        # Require explicit versioned metadata, not a title or an inferred license.
+        code = value
+    if code not in OPEN_LICENSES or version not in ('1.0', '2.0', '2.5', '3.0', '4.0'):
+        return None
+    if code in ('cc0', 'pdm') and version != '1.0':
+        return None
+    path = {'cc0': 'publicdomain/zero', 'pdm': 'publicdomain/mark'}.get(code, 'licenses/' + code)
+    return OPEN_LICENSES[code] + ' ' + version, 'https://creativecommons.org/' + path + '/' + version + '/'
+
+
+def music_get(base, params, deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError
+    url = base + '?' + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers={'Accept': 'application/json', 'User-Agent': 'AJ-Library/1.0'})
+    with urllib.request.urlopen(req, timeout=min(2.6, remaining)) as response:
+        raw = response.read(1500001)
+    if len(raw) > 1500000:
+        raise ValueError('Music catalog response too large')
+    return json.loads(raw)
+
+
+def music_track(title, artist, art, audio, download, license_, source, original='', attribution=''):
+    if not isinstance(title, str) or not title.strip() or not isinstance(artist, str) or not artist.strip() or not audio or not license_:
+        return None
+    return {'title': title.strip()[:240], 'artist': artist.strip()[:160], 'art': art, 'audio': audio, 'download': download,
+            'license': license_, 'source': source, 'original': original, 'attribution': attribution[:1500] if isinstance(attribution, str) else ''}
+
+
+def jamendo_tracks(settings, deadline, page):
+    params = {'limit': 24, 'offset': 24 * (page - 1), 'order': 'id_asc', 'format': 'json', 'include': 'licenses', 'ccnc': 'false', 'audioformat': 'mp32'}
+    client = (settings.get('jamendo_client_id') or os.environ.get('JAMENDO_CLIENT_ID', '')).strip()
+    if client:
+        params['client_id'] = client
+    result = music_get('https://api.jamendo.com/v3.0/tracks/', params, deadline)
+    if result.get('headers', {}).get('status') != 'success':
+        return [], ('Jamendo needs a valid client ID.' if not client else 'Jamendo is unavailable right now.'), False
+    rows = []
+    for item in result.get('results', []):
+        license_ = music_license(item.get('license_ccurl'))
+        allowed = item.get('audiodownload_allowed') is True
+        row = music_track(item.get('name'), item.get('artist_name'), music_link(item.get('image')), music_link(item.get('audio')),
+                          music_link(item.get('audiodownload')) if allowed else '', license_, 'Jamendo', music_link(item.get('shareurl')))
+        if row:
+            rows.append(row)
+    return rows, '', len(result.get('results', [])) == 24
+
+
+def openverse_tracks(settings, deadline, page):
+    result = music_get('https://api.openverse.org/v1/audio/', {'license_type': 'commercial', 'q': 'piano music', 'source': 'freesound', 'page_size': 16, 'page': page}, deadline)
+    rows = []
+    for item in result.get('results', []):
+        license_ = music_license(item.get('license_url'))
+        audio = music_link(item.get('url'))
+        # Freesound's indexed URL is its MP3 listening copy, not the original upload.
+        # Offer that copy only under the recorded license and retain attribution.
+        if (item.get('mature') or item.get('source') != 'freesound' or (item.get('duration') or 0) < 30000
+                or urllib.parse.urlsplit(audio).hostname != 'cdn.freesound.org' or not urllib.parse.urlsplit(audio).path.endswith('.mp3')):
+            continue
+        row = music_track(item.get('title'), item.get('creator'), music_link(item.get('thumbnail')), audio, audio, license_, 'Openverse',
+                          music_link(item.get('foreign_landing_url')), item.get('attribution'))
+        if row:
+            rows.append(row)
+    return rows, '', page < int(result.get('page_count') or 0)
+
+
+def load_music(settings, page=1, sources=('Openverse', 'Jamendo')):
+    providers = [('Openverse', openverse_tracks)] if 'Openverse' in sources else []
+    if 'Jamendo' in sources and (settings.get('jamendo_client_id') or os.environ.get('JAMENDO_CLIENT_ID', '')).strip():
+        providers.insert(0, ('Jamendo', jamendo_tracks))
+    results = queue.Queue(maxsize=len(providers))
+    deadline = time.monotonic() + MUSIC_TIMEOUT
+
+    def load(name, reader):
+        try:
+            rows, note, more = reader(settings, deadline, page)
+        except Exception:
+            rows, note, more = [], name + ' is unavailable right now.', False
+        finally:
+            _MUSIC_SLOTS.release()
+        results.put_nowait((name, rows, note, more))
+
+    for name, reader in providers:
+        if _MUSIC_SLOTS.acquire(blocking=False):
+            try:
+                threading.Thread(target=load, args=(name, reader), daemon=True).start()
+            except RuntimeError:
+                _MUSIC_SLOTS.release()
+                results.put_nowait((name, [], name + " is unavailable right now.", False))
+        else:
+            results.put_nowait((name, [], name + ' is unavailable right now.', False))
+    completed = {}
+    for _ in providers:
+        try:
+            name, rows, note, more = results.get(timeout=max(0, deadline - time.monotonic()))
+        except queue.Empty:
+            break
+        completed[name] = rows, note, more
+    music, notes, next_sources, seen = [], [], [], set()
+    for name, _ in providers:
+        rows, note, more = completed.get(name, ([], name + ' is unavailable right now.', False))
+        if note:
+            notes.append(note)
+        if more and page < MUSIC_MAX_PAGES:
+            next_sources.append(name)
+        for row in rows:
+            key = row['title'].casefold(), row['artist'].casefold()
+            if key not in seen:
+                music.append(row)
+                seen.add(key)
+    return music, notes, next_sources
+
+
+MUSIC_JS = """
+(function(){
+  const audio=document.getElementById('music-player'), status=document.getElementById('music-status');
+  if(!audio) return;
+  let current=null, sequence=0;
+  function label(btn,playing){
+    btn.textContent=playing?'Pause':'Play';
+    btn.setAttribute('aria-label',btn.textContent+' '+btn.dataset.title);
+  }
+  const list=document.getElementById('music-list');
+  list.addEventListener('click',async event=>{
+    const btn=event.target.closest('[data-music-play]');
+    if(!btn) return;
+    if(current===btn && !audio.paused){audio.pause();label(btn,false);status.textContent='Paused '+btn.dataset.title+'.';return;}
+    if(current) label(current,false);
+    const changed=current!==btn;
+    current=btn;
+    const issued=++sequence;
+    if(changed || audio.error || audio.ended) audio.src=btn.dataset.musicPlay;
+    status.textContent='Loading '+btn.dataset.title+'.';
+    try{await audio.play();if(issued===sequence){label(btn,true);status.textContent='Playing '+btn.dataset.title+'.';}}
+    catch(e){if(issued===sequence){label(btn,false);status.textContent='This track could not play. Try another track.';}}
+  });
+  audio.addEventListener('ended',()=>{if(current){label(current,false);status.textContent='Finished '+current.dataset.title+'.';}});
+  list.addEventListener('click',async event=>{
+    const btn=event.target.closest('[data-music-file]');
+    if(!btn) return;
+    if(btn.getAttribute('aria-disabled')==='true') return;
+    btn.setAttribute('aria-disabled','true');
+    status.textContent='Downloading the MP3 for '+btn.dataset.title+'.';
+    const cancel=new AbortController(); const timer=setTimeout(()=>cancel.abort(),90000);
+    try {
+      const response=await fetch(btn.dataset.musicFile,{signal:cancel.signal,credentials:'omit'});
+      if(!response.ok || !/^audio\\//i.test(response.headers.get('Content-Type')||'')) throw Error();
+      const file=await response.blob(); if(!file.size || file.size>25000000) throw Error();
+      const url=URL.createObjectURL(file), link=document.createElement('a');
+      link.href=url;link.download=(btn.dataset.title.replace(/[^a-z0-9 ._-]/gi,'').trim().replace(/\\.(aiff?|wav|mp3|ogg|flac)$/i,'').slice(0,75)||'track')+'.mp3';
+      document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+      status.textContent='Download started for '+btn.dataset.title+'.';
+    }catch(e){status.textContent='This MP3 could not download. Try the source link or another track.';}
+    finally{clearTimeout(timer);btn.removeAttribute('aria-disabled');}
+  });
+  const sentinel=document.getElementById('music-next'), progress=document.getElementById('music-progress');
+  const notes=document.getElementById('music-source-notes'), end=document.getElementById('music-end');
+  const seen=new Set(Array.from(list.children,li=>li.dataset.track));
+  let page=2, sources=sentinel.dataset.sources, busy=false;
+  function revealEnd(text){end.hidden=false;end.textContent=text;}
+  const observer=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting)) next();});
+  async function next(){
+    if(busy || !sources) return;
+    busy=true;observer.unobserve(sentinel);
+    const cancel=new AbortController(), timer=setTimeout(()=>cancel.abort(),8000);
+    try {
+      const response=await fetch('/api/music/batch?'+new URLSearchParams({page:String(page),sources:sources}),{signal:cancel.signal});
+      if(!response.ok) throw Error();
+      const data=await response.json();
+      const batch=document.createElement('template');batch.innerHTML=data.rows;
+      let count=0;
+      for(const row of Array.from(batch.content.children)){
+        if(!seen.has(row.dataset.track)){seen.add(row.dataset.track);list.append(row);count++;}
+      }
+      if(data.notes.length){
+        for(const note of data.notes){if(!notes.textContent.includes(note)) notes.append(document.createTextNode((notes.textContent?' ':'')+note));}
+      }
+      sources=data.next.join(',');page++;
+      if(count || !sources || data.notes.length){
+        let message=count===1?'1 more track loaded.':count?count+' more tracks loaded.':'';
+        if(data.notes.length) message+=(message?' ':'')+data.notes.join(' ');
+        if(!sources){const last=data.notes.length?'No more tracks are available right now.':'End of the music list.';revealEnd(last);message+=(message?' ':'')+last;}
+        progress.textContent=message;
+      }
+    } catch(e) {
+      sources='';revealEnd('More tracks could not load. Refresh the page to try again.');progress.textContent=end.textContent;
+    } finally {clearTimeout(timer);busy=false;if(sources) observer.observe(sentinel);}
+  }
+  if(sources) observer.observe(sentinel);
+  list.addEventListener('focusin',event=>{
+    const row=event.target.closest('.aj-music-row');
+    if(row && row===list.lastElementChild) next();
+  });
+})();
+"""
+
+
+def music_rows(tracks):
+    output = []
+    for track in tracks:
+        title = esc(track['title'])
+        license_name, license_url = track['license']
+        art = ('<div class="aj-music-art" aria-hidden="true"><span>&#9835;</span>'
+               + ('<img src="' + esc(track['art']) + '" alt="" width="44" height="44" loading="lazy" referrerpolicy="no-referrer">' if track['art'] else '') + '</div>')
+        credit = ('<div class="aj-music-credit"><a href="' + esc(license_url) + '" aria-label="' + esc(license_name) + ' license for ' + title + '">' + esc(license_name) + '</a>'
+                  + (' <a href="' + esc(track['original']) + '" aria-label="Source for ' + title + '">Source</a>' if track['original'] else '') + '</div>')
+        if track['attribution']:
+            credit += '<span class="aj-visually-hidden">' + esc(track['attribution']) + '</span>'
+        key = hashlib.sha256(json.dumps([track['title'].casefold(), track['artist'].casefold()]).encode()).hexdigest()[:24]
+        output.append('<li class="aj-music-row" data-track="' + key + '">' + art + '<div class="aj-music-meta"><h3>' + title + '</h3><p>' + esc(track['artist']) + '</p>' + credit + '</div>')
+        output.append('<div class="aj-music-actions"><button class="aj-btn aj-play" type="button" aria-label="Play ' + title + '" data-title="' + title
+                      + '" data-music-play="' + esc(track['audio']) + '">Play</button>')
+        if track['download']:
+            if track['source'] == 'Openverse':
+                output.append('<button class="aj-btn aj-download" type="button" aria-label="Download ' + title + ' as MP3" data-title="' + title
+                              + '" data-music-file="' + esc(track['download']) + '">Download</button>')
+            else:
+                output.append('<a class="aj-btn aj-download" download aria-label="Download ' + title + '" href="' + esc(track['download']) + '">Download</a>')
+        output.append('</div></li>')
+    return ''.join(output)
+
+
+def music_page(settings):
+    tracks, notes, next_sources = load_music(settings)
+    output = [start_page(settings, 'music', 'Music'), '<h2>Music</h2><p class="aj-lead">Play free, openly licensed music and download it where available.</p>']
+    output.append('<p id="music-source-notes" class="aj-note aj-music-empty">' + ' '.join(esc(note) for note in notes) + '</p>')
+    output.append('<p class="aj-note aj-music-status" id="music-status" role="status" aria-live="polite" aria-atomic="true"></p>')
+    if not tracks and not next_sources:
+        return ''.join(output) + '<p>No tracks are available right now. Try again later.</p>' + finish_page()
+    output.append('<ul class="aj-music-list" id="music-list" role="list">' + music_rows(tracks) + '</ul>')
+    output.append('<p id="music-progress" class="aj-visually-hidden" role="status" aria-live="polite" aria-atomic="true"></p>')
+    output.append('<div id="music-next" aria-hidden="true" data-sources="' + esc(','.join(next_sources)) + '"></div>')
+    output.append('<p id="music-end" class="aj-note"' + (' hidden' if next_sources else '') + '>End of the music list.</p>')
+    output.append('<audio id="music-player" hidden preload="none"></audio>')
+    return ''.join(output) + finish_page(MUSIC_JS)
 
 
 ADMIN_JS = """
@@ -1638,6 +1918,8 @@ def admin_settings_page(settings, saved=False, write_ok=True):
         parts.append(_text_field(key, settings, "number"))
     parts.append("</div>\n")
 
+    parts.append('<div class="aj-card"><h2>Music sources</h2>' + _text_field("jamendo_client_id", settings) + '</div>')
+
     # Contact
     parts.append('<div class="aj-card">\n<h2>Feature suggestions</h2>\n')
     for key in CONTACT_FIELDS:
@@ -1796,6 +2078,24 @@ def home():
 @app.route("/tts")
 def speech_page():
     return view_page(public_page)
+
+
+@app.route("/music")
+def music():
+    return view_page(music_page)
+
+
+@app.route('/api/music/batch')
+def music_batch():
+    settings = load_settings()
+    if not settings['site_open']:
+        return _json({'ok': False}, 503)
+    page = request.args.get('page', type=int)
+    sources = set(request.args.get('sources', '').split(','))
+    if page is None or not 2 <= page <= MUSIC_MAX_PAGES or not sources or sources - {'Openverse', 'Jamendo'}:
+        return _json({'ok': False}, 400)
+    tracks, notes, following = load_music(settings, page, sources)
+    return _json({'rows': music_rows(tracks), 'notes': notes, 'next': following})
 
 
 @app.route("/projects")

@@ -715,7 +715,66 @@ def _left(deadline, want):
     return max(0.001, min(want, deadline - time.time()))
 
 
-def translate_text(text, language_name, language_code, trace, deadline):
+FREE_TRANSLATE = "https://clients5.google.com/translate_a/t"
+FREE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"
+FREE_TRANSLATE_CHUNK = 400
+
+# When a provider says its free quota is gone, stop asking for a while, so the next
+# visitor gets audio straight away instead of waiting through the same refusal.
+_QUOTA_REST = {"tts": 0.0, "text": 0.0}
+QUOTA_REST_SECONDS = 600
+
+
+def _resting(name):
+    return _QUOTA_REST.get(name, 0.0) > time.time()
+
+
+def _rest(name):
+    _QUOTA_REST[name] = time.time() + QUOTA_REST_SECONDS
+
+
+def free_translate(text, language_code, trace, deadline):
+    """Translate with no key at all, used when the text model is out of quota."""
+    pieces = _chunks(text, FREE_TRANSLATE_CHUNK)
+    done = []
+    for piece in pieces:
+        remaining = deadline - time.time()
+        if remaining < 2:
+            break
+        query = urllib.parse.urlencode(
+            {"client": "dict-chrome-ex", "sl": "auto", "tl": language_code.split("-")[0], "q": piece}
+        )
+        request_obj = urllib.request.Request(
+            FREE_TRANSLATE + "?" + query, headers={"User-Agent": FREE_UA, "Accept": "application/json"}
+        )
+        try:
+            with urllib.request.urlopen(request_obj, timeout=min(8.0, remaining)) as response:
+                raw = response.read().decode("utf-8", "replace")
+            trace.append({"try": "free:translate", "status": 200})
+        except Exception as exc:
+            trace.append({"try": "free:translate", "status": 0, "body": str(exc)[:200]})
+            return None
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return None
+        parts = []
+        if isinstance(data, list):
+            for row in data:
+                if isinstance(row, list) and row and isinstance(row[0], str):
+                    parts.append(row[0])
+                elif isinstance(row, str):
+                    parts.append(row)
+        piece_out = " ".join(part.strip() for part in parts if part.strip()).strip()
+        if not piece_out:
+            return None
+        done.append(piece_out)
+    if len(done) != len(pieces):
+        return None
+    return " ".join(done).strip() or None
+
+
+def _gemini_translate(text, language_name, language_code, trace, deadline):
     """Ask the text model for the text in the chosen language."""
     prompt = "Target language: %s (%s)\n\nText to translate:\n%s" % (language_name, language_code, text)
 
@@ -727,6 +786,7 @@ def translate_text(text, language_name, language_code, trace, deadline):
         if translated:
             return translated, None
     if kind == "http" and code in (429, 403):
+        _rest("text")
         return None, _error_message(kind, code)
 
     for model in (TEXT_MODEL, TEXT_FALLBACK_MODEL):
@@ -744,8 +804,24 @@ def translate_text(text, language_name, language_code, trace, deadline):
             if translated:
                 return translated, None
         if kind == "http" and code in (429, 403):
+            _rest("text")
             return None, _error_message(kind, code)
     return None, MSG["translation"]
+
+
+def translate_text(text, language_name, language_code, trace, deadline):
+    """Translate with the text model, then with the keyless endpoint if that fails."""
+    error = MSG["translation"]
+    if not _resting("text"):
+        translated, error = _gemini_translate(text, language_name, language_code, trace, deadline)
+        if translated:
+            return translated, None
+    else:
+        error = MSG["quota"]
+    spare = free_translate(text, language_code, trace, deadline)
+    if spare:
+        return spare, None
+    return None, error
 
 
 def _wrap_pcm(pcm_bytes, sample_rate):
@@ -854,6 +930,8 @@ def _tts_payloads(text, voice):
 
 def synthesize_speech(text, voice, trace, deadline):
     """Ask Gemini for spoken audio, within the time budget, preserving the deployed payload order."""
+    if _resting("tts"):
+        return None, None, None, 0, MSG["quota"]
     last_error = MSG["speech"]
     for index, (label, url, payload) in enumerate(_tts_payloads(text, voice)):
         remaining = deadline - time.time()
@@ -866,6 +944,7 @@ def synthesize_speech(text, voice, trace, deadline):
             if kind == "network":
                 return None, None, None, 0, MSG["network"]
             if kind == "http" and code in (429, 401, 403):
+                _rest("tts")
                 return None, None, None, 0, _error_message(kind, code)
             if str(code) == "0" and "timed out" in str(trace[-1].get("body", "")).lower():
                 last_error = MSG["timeout"]
@@ -4121,6 +4200,7 @@ def api_speak():
     started = time.time()
     deadline = started + TOTAL_BUDGET
     trace = []
+    spare = []
 
     def generate():
         translated, error = (text, None) if direct else translate_text(text, lang_name, lang_code, trace, deadline)
@@ -4133,10 +4213,20 @@ def api_speak():
         if engine == 'free':
             return free_speech(translated, lang_code, trace, deadline)
         if engine == 'eleven':
-            return eleven_speech(translated, settings, trace, deadline)
-        if engine == 'microsoft':
-            return microsoft_speech(translated, lang_code, voice, settings, trace, deadline)
-        return synthesize_speech(translated, voice, trace, deadline)
+            result = eleven_speech(translated, settings, trace, deadline)
+        elif engine == 'microsoft':
+            result = microsoft_speech(translated, lang_code, voice, settings, trace, deadline)
+        else:
+            result = synthesize_speech(translated, voice, trace, deadline)
+        if result[0] or not settings.get('engine_free', True):
+            return result
+        # The chosen engine could not make audio, usually because its free quota is gone.
+        # The free voices need no key, so use them rather than leaving the tab broken.
+        backup = free_speech(translated, lang_code, trace, deadline)
+        if backup[0]:
+            spare.append(engine)
+            return backup
+        return result
 
     audio, mime, ext, seconds, error = bounded_generate(generate, deadline)
     if error or not audio:
@@ -4148,6 +4238,16 @@ def api_speak():
     if mode == "download":
         record_download(visitor_address())
     filename = "aj-speech-" + lang_code.split("-")[0] + "." + (ext or "mp3")
+    message = "Audio ready. Press the audio player to listen."
+    used_engine = engine
+    used_voice = voice
+    if spare:
+        # Say plainly that a different voice read it, so the page never claims a voice
+        # it did not use.
+        used_engine = "free"
+        used_voice = "Standard voice"
+        message = ("The " + ENGINE_NAMES.get(spare[0], "chosen") + " voice could not be made just now, "
+                   "so this was read with the free standard voice. Press the audio player to listen.")
     return _json(
         {
             "ok": True,
@@ -4155,12 +4255,13 @@ def api_speak():
             "mime": mime,
             "filename": filename,
             "language": lang_name,
-            "engine": engine,
-            "voice": voice,
+            "engine": used_engine,
+            "engine_requested": engine,
+            "voice": used_voice,
             "seconds": seconds,
             "chars": len(text),
             "took": round(time.time() - started, 1),
-            "message": "Audio ready. Press the audio player to listen.",
+            "message": message,
         }
     )
 

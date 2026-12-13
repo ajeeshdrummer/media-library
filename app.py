@@ -1143,6 +1143,23 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-download-start{margin-top:14px}
 .aj-download-message:empty{margin:0;min-height:0}
 .aj-download-maintenance{color:#A9BCD0;font-size:.9rem;margin:14px 0 0}
+.aj-metro{max-width:640px}
+.aj-metro label{display:block;font-weight:700;margin:16px 0 6px;color:#f5f6f9}
+.aj-metro-beat{display:flex;align-items:center;gap:10px;font-size:1.15rem;font-weight:800;color:#f5f6f9;margin:16px 0 4px}
+.aj-metro-dot{width:22px;height:22px;border-radius:50%;background:#2b3444;display:inline-block}
+.aj-metro-dot.flash{background:#FFD400;box-shadow:0 0 0 6px rgba(255,212,0,.22)}
+.aj-metro-toggle{margin-top:8px}
+.aj-metro-bpm-row{display:grid;grid-template-columns:56px minmax(0,1fr) 56px;gap:10px;align-items:stretch}
+.aj-metro-bpm-row .aj-btn{margin:0;min-height:56px;background:#101820;color:#fff;border-color:#4DA3FF;font-size:1.4rem}
+.aj-metro-tap{margin-top:12px;background:#101820;color:#fff;border-color:#4DA3FF}
+.aj-metro .aj-metro-switch{display:flex;align-items:center;gap:10px;min-height:52px;margin:10px 0 0}
+.aj-metro .aj-metro-switch label{margin:0;font-weight:600}
+.aj-metro-switch input{width:26px;height:26px;flex:0 0 auto;accent-color:#45E08A}
+.aj-metro input[type=range]{width:100%;min-height:44px;accent-color:#FFD400}
+.aj-metro-caption{font-weight:700;margin:18px 0 6px;color:#f5f6f9}
+.aj-metro-presets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.aj-metro-presets .aj-btn{margin:0;min-height:52px;background:#101820;color:#fff;border-color:#4DA3FF;font-size:.95rem}
+@media(max-width:350px){.aj-metro-presets{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (min-width:700px){.aj-wrap{padding:30px 24px 70px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 """
@@ -1321,7 +1338,7 @@ def _head(title):
 
 def _nav(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
-            ('music', '/music', 'Music'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'), ('download', '/download', 'Download'), ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
+            ('music', '/music', 'Music'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'), ('download', '/download', 'Download'), ('metronome', '/metronome', 'Metronome'), ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
     return '<nav class="aj-nav" aria-label="Main"><ul>' + ''.join(
         '<li><a href="' + href + '"' + (' aria-current="page"' if here == key else '') + '>' + name + '</a></li>'
         for key, href, name in tabs if key != 'projects' or settings['show_projects']) + '</ul></nav>'
@@ -1355,8 +1372,8 @@ NAV_PREFETCH_JS = """
 def _prefetch_paths(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
             ('music', '/music', 'Music'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'),
-            ('download', '/download', 'Download'), ('projects', '/projects', 'My Projects'),
-            ('developer', '/developer', 'Developer')]
+            ('download', '/download', 'Download'), ('metronome', '/metronome', 'Metronome'),
+            ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
     return [href for key, href, _ in tabs if key != here and (key != 'projects' or settings['show_projects'])]
 
 
@@ -2437,6 +2454,242 @@ def download_page(settings):
             '<p class="aj-download-maintenance">This feature is under maintenance.</p>']
     return ''.join(page) + finish_page(DOWNLOAD_JS)
 
+# Metronome. Everything runs in the browser with the Web Audio API: a lookahead
+# scheduler puts every click on the audio clock, so the tempo does not drift the way
+# a bare setInterval would. No network calls after the page loads.
+METRONOME_MIN_BPM = 20
+METRONOME_MAX_BPM = 300
+METRONOME_PRESETS = (60, 80, 100, 120)
+METRONOME_SUBDIVISIONS = ((1, 'Quarter'), (2, 'Eighth'), (3, 'Triplet'), (4, 'Sixteenth'))
+METRONOME_BEATS = (2, 3, 4, 5, 6, 7)
+
+METRONOME_JS = """
+(function(){
+  const toggle=document.getElementById('metro-toggle');
+  if(!toggle) return;
+  const bpmInput=document.getElementById('metro-bpm');
+  const minus=document.getElementById('metro-minus'), plus=document.getElementById('metro-plus');
+  const tap=document.getElementById('metro-tap');
+  const beatsSel=document.getElementById('metro-beats');
+  const subSel=document.getElementById('metro-sub');
+  const accentBox=document.getElementById('metro-accent');
+  const countBox=document.getElementById('metro-count');
+  const volume=document.getElementById('metro-volume');
+  const status=document.getElementById('metro-status');
+  const beatLabel=document.getElementById('metro-beat');
+  const dot=document.getElementById('metro-dot');
+  const presets=document.getElementById('metro-presets');
+  const MIN=20, MAX=300, LOOKAHEAD=0.12, TICK=25;
+  const reduceMotion=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const state={bpm:100, beats:4, sub:1, accent:true, count:false, volume:0.8, running:false};
+  const log=[], pending=[];
+  let ctx=null, master=null, nextTime=0, beat=0, subIndex=0, timer=null, raf=null, taps=[];
+
+  function clamp(value){return Math.min(MAX,Math.max(MIN,Math.round(value)));}
+  function setStatus(text){status.textContent=text;}
+  function speak(text){
+    if(!('speechSynthesis' in window)) return;
+    try{const u=new SpeechSynthesisUtterance(text);u.rate=1.35;u.volume=Math.max(0.15,state.volume);speechSynthesis.cancel();speechSynthesis.speak(u);}catch(e){}
+  }
+
+  function click(time, accent, sub){
+    const osc=ctx.createOscillator(), gain=ctx.createGain();
+    const freq=sub?430:(accent?1650:1050);
+    const peak=(sub?0.28:(accent?1:0.55));
+    osc.type=sub?'sine':'square';
+    osc.frequency.value=freq;
+    gain.gain.setValueAtTime(0.0001,time);
+    gain.gain.exponentialRampToValueAtTime(peak,time+0.001);
+    gain.gain.exponentialRampToValueAtTime(0.0001,time+0.05);
+    osc.connect(gain);gain.connect(master);
+    osc.start(time);osc.stop(time+0.07);
+    log.push({time:time,beat:beat+1,sub:subIndex,freq:freq,peak:peak});
+    if(log.length>6000) log.splice(0,3000);
+  }
+
+  function advance(){
+    const step=(60/state.bpm)/state.sub;
+    nextTime+=step;
+    subIndex++;
+    if(subIndex>=state.sub){subIndex=0;beat=(beat+1)%state.beats;}
+  }
+
+  function scheduler(){
+    if(!ctx||!state.running) return;
+    while(nextTime<ctx.currentTime+LOOKAHEAD){
+      const beatStart=subIndex===0;
+      const accent=beatStart&&beat===0&&state.accent;
+      click(nextTime,accent,!beatStart);
+      if(beatStart) pending.push({time:nextTime,beat:beat+1});
+      advance();
+    }
+  }
+
+  function showBeat(number){
+    beatLabel.textContent='Beat '+number+' of '+state.beats;
+    if(!reduceMotion&&dot){dot.classList.remove('flash');void dot.offsetWidth;dot.classList.add('flash');}
+    if(state.count&&state.bpm<100) speak(String(number));
+  }
+
+  function paint(){
+    if(!state.running){raf=null;return;}
+    const now=ctx.currentTime;
+    while(pending.length&&pending[0].time<=now) showBeat(pending.shift().beat);
+    raf=requestAnimationFrame(paint);
+  }
+
+  async function start(){
+    if(state.running) return;
+    try{
+      if(!ctx){
+        const Ctor=window.AudioContext||window.webkitAudioContext;
+        if(!Ctor){setStatus('This browser cannot play the metronome.');return;}
+        ctx=new Ctor();master=ctx.createGain();master.gain.value=state.volume;master.connect(ctx.destination);
+      }
+      if(ctx.state==='suspended') await ctx.resume();
+    }catch(e){setStatus('The audio engine could not start in this browser.');return;}
+    state.running=true;beat=0;subIndex=0;pending.length=0;nextTime=ctx.currentTime+0.1;
+    toggle.textContent='Stop';toggle.setAttribute('aria-pressed','true');toggle.setAttribute('aria-label','Stop the metronome');
+    setStatus('Started. Tempo '+state.bpm+', '+state.beats+' beats per bar.');
+    timer=setInterval(scheduler,TICK);
+    scheduler();
+    if(!raf) raf=requestAnimationFrame(paint);
+  }
+
+  function stop(){
+    if(!state.running) return;
+    state.running=false;
+    if(timer){clearInterval(timer);timer=null;}
+    if(raf){cancelAnimationFrame(raf);raf=null;}
+    pending.length=0;
+    toggle.textContent='Start';toggle.setAttribute('aria-pressed','false');toggle.setAttribute('aria-label','Start the metronome');
+    setStatus('Stopped.');
+  }
+
+  function toggleRun(){state.running?stop():start();}
+
+  function setBpm(value, announce){
+    const next=clamp(value);
+    state.bpm=next;
+    if(bpmInput.value!==String(next)) bpmInput.value=String(next);
+    if(announce) setStatus('Tempo '+next);
+  }
+
+  function tapTempo(){
+    const now=performance.now();
+    taps=taps.filter(function(t){return now-t<3000;});
+    taps.push(now);
+    if(taps.length>8) taps=taps.slice(-8);
+    if(taps.length<2){setStatus('Tap again to set the tempo.');return;}
+    const span=(taps[taps.length-1]-taps[0])/(taps.length-1);
+    if(span<150){setStatus('Too fast to read. Tap slower.');return;}
+    setBpm(60000/span,true);
+  }
+
+  function hold(button,delta){
+    let delay=null, repeat=null, repeated=false;
+    button.addEventListener('pointerdown',function(){
+      repeated=false;
+      delay=setTimeout(function(){repeated=true;repeat=setInterval(function(){setBpm(state.bpm+delta,true);},90);},450);
+    });
+    function end(){clearTimeout(delay);clearInterval(repeat);delay=null;repeat=null;}
+    ['pointerup','pointerleave','pointercancel'].forEach(function(name){button.addEventListener(name,end);});
+    button.addEventListener('click',function(event){
+      if(repeated){repeated=false;return;}
+      setBpm(state.bpm+delta*(event.shiftKey?10:1),true);
+    });
+  }
+
+  toggle.addEventListener('click',toggleRun);
+  hold(minus,-1);hold(plus,1);
+  tap.addEventListener('click',tapTempo);
+  bpmInput.addEventListener('change',function(){setBpm(Number(bpmInput.value)||state.bpm,true);});
+  beatsSel.addEventListener('change',function(){
+    state.beats=Number(beatsSel.value)||4;
+    beatLabel.textContent='Beat 1 of '+state.beats;
+    setStatus(state.beats+' beats per bar.');
+  });
+  subSel.addEventListener('change',function(){
+    state.sub=Number(subSel.value)||1;
+    const name=subSel.options[subSel.selectedIndex].text.toLowerCase();
+    setStatus(name+' subdivisions.');
+  });
+  accentBox.addEventListener('change',function(){
+    state.accent=accentBox.checked;
+    setStatus(state.accent?'Accent on beat one.':'Accent off.');
+  });
+  countBox.addEventListener('change',function(){
+    state.count=countBox.checked;
+    setStatus(state.count?'Counting beats aloud below 100 BPM.':'Counting beats aloud off.');
+  });
+  volume.addEventListener('input',function(){
+    state.volume=Number(volume.value)/100;
+    if(master) master.gain.value=state.volume;
+  });
+  presets.addEventListener('click',function(event){
+    const button=event.target.closest('[data-bpm]');
+    if(button) setBpm(Number(button.dataset.bpm),true);
+  });
+
+  document.addEventListener('keydown',function(event){
+    const target=event.target;
+    const tag=(target&&target.tagName||'').toUpperCase();
+    const field=tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||(target&&target.isContentEditable);
+    if(field) return;
+    if(event.key===' '||event.key==='Spacebar'){
+      if(tag==='BUTTON'||tag==='A') return;
+      event.preventDefault();toggleRun();
+    } else if(event.key==='ArrowUp'){
+      event.preventDefault();setBpm(state.bpm+(event.shiftKey?10:1),true);
+    } else if(event.key==='ArrowDown'){
+      event.preventDefault();setBpm(state.bpm-(event.shiftKey?10:1),true);
+    } else if(event.key==='t'||event.key==='T'){
+      event.preventDefault();tapTempo();
+    }
+  });
+
+  state.volume=Number(volume.value)/100;
+  setBpm(Number(bpmInput.value)||100,false);
+  beatLabel.textContent='Beat 1 of '+state.beats;
+  window.ajMetronome={state:state,log:log,setBpm:setBpm,tap:tapTempo,start:start,stop:stop,toggle:toggleRun};
+})();
+"""
+
+
+def metronome_page(settings):
+    beats = ''.join('<option value="%d"%s>%d</option>' % (n, ' selected' if n == 4 else '', n) for n in METRONOME_BEATS)
+    subs = ''.join('<option value="%d">%s</option>' % (value, esc(name)) for value, name in METRONOME_SUBDIVISIONS)
+    presets = ''.join('<button class="aj-btn" type="button" data-bpm="%d" aria-label="Set tempo to %d BPM">%d</button>' % (n, n, n)
+                      for n in METRONOME_PRESETS)
+    page = [start_page(settings, 'metronome', 'Metronome'),
+            '<h2>Metronome</h2>',
+            '<p class="aj-lead">A steady click for practice and for playing live.</p>',
+            '<div class="aj-metro">',
+            '<p class="aj-note aj-music-status" id="metro-status" role="status" aria-live="polite" aria-atomic="true"></p>',
+            '<p class="aj-metro-beat"><span class="aj-metro-dot" id="metro-dot" aria-hidden="true"></span>'
+            '<span id="metro-beat">Beat 1 of 4</span></p>',
+            '<button class="aj-btn aj-play aj-metro-toggle" id="metro-toggle" type="button" aria-pressed="false" aria-label="Start the metronome">Start</button>',
+            '<label for="metro-bpm">Tempo (BPM)</label>',
+            '<div class="aj-metro-bpm-row">',
+            '<button class="aj-btn" id="metro-minus" type="button" aria-label="Decrease tempo by 1">-</button>',
+            '<input id="metro-bpm" type="number" inputmode="numeric" min="20" max="300" step="1" value="100">',
+            '<button class="aj-btn" id="metro-plus" type="button" aria-label="Increase tempo by 1">+</button>',
+            '</div>',
+            '<button class="aj-btn aj-metro-tap" id="metro-tap" type="button">Tap tempo</button>',
+            '<label for="metro-beats">Beats per bar</label>',
+            '<select id="metro-beats">' + beats + '</select>',
+            '<label for="metro-sub">Subdivision</label>',
+            '<select id="metro-sub">' + subs + '</select>',
+            '<div class="aj-metro-switch"><input id="metro-accent" type="checkbox" checked><label for="metro-accent">Accent beat one</label></div>',
+            '<label for="metro-volume">Volume</label>',
+            '<input id="metro-volume" type="range" min="0" max="100" step="1" value="80">',
+            '<div class="aj-metro-switch"><input id="metro-count" type="checkbox"><label for="metro-count">Count beats aloud</label></div>',
+            '<p class="aj-metro-caption" id="metro-presets-label">Presets</p>',
+            '<div class="aj-metro-presets" id="metro-presets" role="group" aria-labelledby="metro-presets-label">' + presets + '</div>',
+            '<noscript><p class="aj-note">The metronome needs JavaScript. Turn JavaScript on to hear the click.</p></noscript>',
+            '</div>']
+    return ''.join(page) + finish_page(METRONOME_JS)
+
 
 ADMIN_JS = """
 (function(){
@@ -2832,6 +3085,11 @@ def music_batch():
         return _json({'ok': False}, 400)
     tracks, notes, following = load_music(settings, page, sources)
     return _json({'rows': music_rows(tracks), 'notes': notes, 'next': following})
+
+
+@app.route("/metronome")
+def metronome():
+    return view_page(metronome_page)
 
 
 @app.route("/download")

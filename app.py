@@ -1101,6 +1101,7 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 @media(max-width:360px){.aj-nav ul{column-gap:3px}.aj-nav a{padding-inline:5px;font-size:.70rem}}
 .aj-brand h1{color:#f6f8fc;letter-spacing:-.04em}
 .aj-byline{color:#aab6c7;margin:5px 0 0;font-size:.97rem}
+.aj-users{color:#bcc8d6;margin:0 0 4px;font-size:.9rem;line-height:1.35;overflow-wrap:normal;word-break:normal}
 [hidden]{display:none!important}
 .aj-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .aj-two .aj-btn{margin:0;font-size:1rem;padding:10px 4px}
@@ -1392,12 +1393,39 @@ def _prefetch_paths(settings, here):
     return [href for key, href, _ in tabs if key != here and (key != 'projects' or settings['show_projects'])]
 
 
+USERS_LINE = ('<p class="aj-users" id="aj-users" hidden>AJ Library Users '
+              '<span id="aj-users-count"></span></p>')
+
+USERS_JS = """
+(function(){
+  var box=document.getElementById('aj-users'), num=document.getElementById('aj-users-count');
+  if(!box||!num||!window.fetch) return;
+  var api='https://abacus.jasoncameron.dev', ns='ajlibrary', key='visitors', cookie='aj_users_seen';
+  function show(n){ if(typeof n!=='number'||!isFinite(n)||n<0) return; num.textContent=Number(n).toLocaleString('en-IN'); box.hidden=false; }
+  function stored(){ try{ return localStorage.getItem(cookie)||''; }catch(e){ return ''; } }
+  function seen(){ return document.cookie.indexOf(cookie+'=1')>-1 || stored()==='1'; }
+  function mark(){
+    try{ var c=cookie+'=1;max-age=31536000;path=/;SameSite=Lax'; if(location.protocol==='https:'){ c+=';Secure'; } document.cookie=c; }catch(e){}
+    try{ localStorage.setItem(cookie,'1'); }catch(e){}
+  }
+  function ask(path){
+    return fetch(api+'/'+path+'/'+ns+'/'+key,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'})
+      .then(function(r){ if(!r.ok){ throw new Error('http '+r.status); } return r.json(); })
+      .then(function(d){ if(!d||typeof d.value!=='number'){ throw new Error('bad body'); } return d.value; });
+  }
+  if(seen()){ ask('get').then(show, function(){}); return; }
+  ask('hit').then(function(n){ show(n); mark(); }, function(){});
+})();
+"""
+
+
 def start_page(settings, here, title):
     return (_head(APP_TITLE + ' | ' + title) + '<body><div class="aj-top" aria-hidden="true"></div>'
             '<a class="aj-skip" href="#aj-main">Skip to main content</a><div class="aj-wrap">'
             '<header class="aj-head">' + _nav(settings, here) + '<div class="aj-brand"><h1>AJ Library</h1>'
-            '<p class="aj-byline">Developed by Ajeesh</p></div></header><main id="aj-main" tabindex="-1">'
-            '<script>' + (NAV_PREFETCH_JS % json.dumps(_prefetch_paths(settings, here))) + '</script>')
+            + USERS_LINE + '<p class="aj-byline">Developed by Ajeesh</p></div></header><main id="aj-main" tabindex="-1">'
+            '<script>' + (NAV_PREFETCH_JS % json.dumps(_prefetch_paths(settings, here))) + '</script>'
+            '<script>' + USERS_JS + '</script>')
 
 
 def finish_page(script=''):
@@ -3538,7 +3566,8 @@ def admin_login_page(error=""):
     parts = [_head("Admin - " + APP_TITLE), '<body>\n<div class="aj-top"></div>\n'
              '<a class="aj-skip" href="#pw">Skip to the password box</a>\n<div class="aj-wrap">\n']
     parts.append(_nav(load_settings(), "admin"))
-    parts.append('<h1>AJ Library</h1><p class="aj-byline">Developed by Ajeesh</p><main><h2>Admin</h2>')
+    parts.append('<h1>AJ Library</h1>' + USERS_LINE + '<p class="aj-byline">Developed by Ajeesh</p>'
+             '<script>' + USERS_JS + '</script><main><h2>Admin</h2>')
     parts.append('<p class="aj-lead">Enter the admin password to change the app options.</p>\n')
     if error:
         parts.append('<div class="aj-status" data-kind="error" role="alert">' + esc(error) + "</div>\n")
@@ -3587,7 +3616,8 @@ def admin_settings_page(settings, saved=False, write_ok=True):
     parts = [_head("Admin - " + APP_TITLE), '<body>\n<div class="aj-top"></div>\n'
              '<a class="aj-skip" href="#aj-settings-start">Skip to the settings</a>\n<div class="aj-wrap">\n']
     parts.append(_nav(load_settings(), "admin"))
-    parts.append('<h1>AJ Library</h1><p class="aj-byline">Developed by Ajeesh</p><main><h2>Admin</h2>')
+    parts.append('<h1>AJ Library</h1>' + USERS_LINE + '<p class="aj-byline">Developed by Ajeesh</p>'
+             '<script>' + USERS_JS + '</script><main><h2>Admin</h2>')
     parts.append('<p class="aj-lead">Change what visitors see, the text on the page, the colours, and the daily limit.</p>\n')
 
     if saved:
@@ -3818,7 +3848,8 @@ def admin_settings_page(settings, saved=False, write_ok=True):
 def admin_disabled_page():
     parts = [_head("Admin - " + APP_TITLE), '<body>\n<div class="aj-top"></div>\n<div class="aj-wrap">\n']
     parts.append(_nav(load_settings(), "admin"))
-    parts.append('<h1>AJ Library</h1><p class="aj-byline">Developed by Ajeesh</p><main><h2>Admin is off</h2>')
+    parts.append('<h1>AJ Library</h1>' + USERS_LINE + '<p class="aj-byline">Developed by Ajeesh</p>'
+             '<script>' + USERS_JS + '</script><main><h2>Admin is off</h2>')
     parts.append('<div class="aj-status" role="alert">' + esc(MSG["admin_off"]) + "</div>\n")
     parts.append('</main><footer class="aj-footer"><a class="aj-footer-link" href="/feedback">Suggest a new feature</a></footer>\n</div>\n</body>\n</html>\n')
     return "".join(parts)

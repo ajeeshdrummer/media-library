@@ -1327,11 +1327,45 @@ def _nav(settings, here):
         for key, href, name in tabs if key != 'projects' or settings['show_projects']) + '</ul></nav>'
 
 
+NAV_PREFETCH_JS = """
+(function(){
+  var paths=%s, done={};
+  function prefetch(href){
+    if(!href||done[href]) return;
+    done[href]=1;
+    var link=document.createElement('link');
+    link.rel='prefetch';link.as='document';link.href=href;
+    document.head.appendChild(link);
+  }
+  function target(node){
+    while(node&&node.nodeType!==1) node=node.parentNode;
+    return node&&node.closest?node.closest('.aj-nav a'):null;
+  }
+  function hit(event){var a=target(event.target);if(a)prefetch(a.getAttribute('href'));}
+  document.addEventListener('pointerover',hit,true);
+  document.addEventListener('focusin',hit,true);
+  document.addEventListener('touchstart',hit,{passive:true,capture:true});
+  function warm(){paths.forEach(prefetch);}
+  if(window.requestIdleCallback) requestIdleCallback(warm,{timeout:2500});
+  else setTimeout(warm,1500);
+})();
+"""
+
+
+def _prefetch_paths(settings, here):
+    tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
+            ('music', '/music', 'Music'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'),
+            ('download', '/download', 'Download'), ('projects', '/projects', 'My Projects'),
+            ('developer', '/developer', 'Developer')]
+    return [href for key, href, _ in tabs if key != here and (key != 'projects' or settings['show_projects'])]
+
+
 def start_page(settings, here, title):
     return (_head(APP_TITLE + ' | ' + title) + '<body><div class="aj-top" aria-hidden="true"></div>'
             '<a class="aj-skip" href="#aj-main">Skip to main content</a><div class="aj-wrap">'
             '<header class="aj-head">' + _nav(settings, here) + '<div class="aj-brand"><h1>AJ Library</h1>'
-            '<p class="aj-byline">Developed by Ajeesh</p></div></header><main id="aj-main" tabindex="-1">')
+            '<p class="aj-byline">Developed by Ajeesh</p></div></header><main id="aj-main" tabindex="-1">'
+            '<script>' + (NAV_PREFETCH_JS % json.dumps(_prefetch_paths(settings, here))) + '</script>')
 
 
 def finish_page(script=''):
@@ -1927,7 +1961,7 @@ RADIO_JS = """
   const audio=document.getElementById('radio-player'), status=document.getElementById('radio-status');
   const language=document.getElementById('radio-language'), empty=document.getElementById('radio-empty');
   let listRequest=null;
-  language.addEventListener('change',async()=>{
+  async function load(){
     stop();
     if(listRequest)listRequest.abort();
     const request=new AbortController();listRequest=request;
@@ -1945,7 +1979,8 @@ RADIO_JS = """
       else showEmpty(data.note||'No live '+selected+' stations are available right now.');
     }catch(e){if(listRequest===request)showEmpty('Could not load '+selected+' stations. Choose another language or refresh to try again.');}
     finally{clearTimeout(timer);if(listRequest===request){list.removeAttribute('aria-busy');listRequest=null;}}
-  });
+  }
+  language.addEventListener('change',load);
   function showEmpty(message){empty.textContent=message;empty.hidden=false;status.textContent=message;}
 
   let active=null, turn=0, wait;
@@ -1982,6 +2017,7 @@ RADIO_JS = """
   list.addEventListener('error',event=>{if(event.target.tagName==='IMG')event.target.hidden=true;},true);
   function fixImages(){list.querySelectorAll('img').forEach(img=>{if(img.complete&&!img.naturalWidth)img.hidden=true;});}
   fixImages();
+  load();
 })();
 """
 
@@ -1999,12 +2035,14 @@ def radio_rows(stations):
 
 
 def radio_page(settings):
-    stations, note = radio_stations('malayalam')
+    # The page shell answers immediately. The browser asks /api/radio for the first
+    # language, so no request waits on the station directory.
     output = [start_page(settings, 'radio', 'Radio'), '<h2>Radio</h2><p class="aj-lead">Listen to live radio stations by language.</p>']
     output.append(select_box('radio-language', 'Language', RADIO_LANGUAGES.items(), 'malayalam'))
     output.append('<p class="aj-note aj-music-status" id="radio-status" role="status" aria-live="polite" aria-atomic="true"></p>')
-    output.append('<p class="aj-note" id="radio-empty"' + (' hidden' if stations else '') + '>' + esc(note or 'No live Malayalam stations are available right now.') + '</p>')
-    output.append('<ul class="aj-music-list" id="radio-list" role="list" aria-label="Live radio stations">' + radio_rows(stations) + '</ul>')
+    output.append('<p class="aj-note" id="radio-empty" hidden></p>')
+    output.append('<ul class="aj-music-list" id="radio-list" role="list" aria-label="Live radio stations"></ul>')
+    output.append('<noscript><p class="aj-note">The station list needs JavaScript to load. Turn JavaScript on to listen.</p></noscript>')
     output.append('<audio id="radio-player" hidden preload="none"></audio>')
     return ''.join(output) + finish_page(RADIO_JS)
 
@@ -2294,6 +2332,7 @@ BOOKS_JS = """
   async function next(){
     if(busy||!page) return;
     busy=true;observer.unobserve(sentinel);
+    const wasEmpty=!list.children.length;
     let added=0, attempts=0, note='';
     while(page&&attempts<3&&!added){
       attempts++;
@@ -2309,12 +2348,12 @@ BOOKS_JS = """
       page=Number(data.next)||0;
     }
     busy=false;
-    if(added) progress.textContent=added===1?'1 more book loaded.':added+' more books loaded.';
+    if(added) progress.textContent=wasEmpty?(added===1?'1 book loaded.':added+' books loaded.'):(added===1?'1 more book loaded.':added+' more books loaded.');
     if(!page) showEnd(added?'End of the book list.':(note||'No more books could be loaded right now. Scroll again to retry.'));
     else if(added) observer.observe(sentinel);
     else setTimeout(()=>{if(page) observer.observe(sentinel);},5000);
   }
-  if(page) observer.observe(sentinel);
+  if(page){progress.textContent='Loading books.';observer.observe(sentinel);}
   list.addEventListener('focusin',event=>{
     const row=event.target.closest('.aj-music-row');
     if(row&&row===list.lastElementChild) next();
@@ -2324,19 +2363,16 @@ BOOKS_JS = """
 
 
 def books_page(settings):
-    books, following, note = book_window(1, ssr=True)
+    # The page shell answers immediately; the browser asks /api/books/batch for the first
+    # batch, so no page request waits on the Internet Archive.
     page = [start_page(settings, 'books', 'Books'), '<h2>Books</h2><p class="aj-lead">' + esc(BOOKS_LEAD) + '</p>']
-    if not books:
-        # The source answered slowly or not at all during this render. Let the browser ask
-        # for the first batch itself, with a longer budget and retries.
-        following = 1
-        note = note or 'Loading books.'
-    page.append('<p id="book-source-notes" class="aj-note aj-music-empty">' + esc(note) + '</p>')
+    page.append('<p id="book-source-notes" class="aj-note aj-music-empty"></p>')
     page.append('<p class="aj-note aj-music-status" id="book-status" role="status" aria-live="polite" aria-atomic="true"></p>')
-    page.append('<ul id="book-list" class="aj-music-list" role="list" aria-label="Audiobooks">' + book_rows(books) + '</ul>')
+    page.append('<ul id="book-list" class="aj-music-list" role="list" aria-label="Audiobooks"></ul>')
     page.append('<p id="book-progress" class="aj-visually-hidden" role="status" aria-live="polite" aria-atomic="true"></p>')
-    page.append('<div id="book-next" aria-hidden="true" data-page="' + str(following) + '"></div>')
-    page.append('<p id="book-end" class="aj-note"' + (' hidden' if following else '') + '>End of the book list.</p>')
+    page.append('<div id="book-next" aria-hidden="true" data-page="1"></div>')
+    page.append('<p id="book-end" class="aj-note" hidden>End of the book list.</p>')
+    page.append('<noscript><p class="aj-note">The book catalogue needs JavaScript to load. Turn JavaScript on to browse and play books.</p></noscript>')
     page.append('<audio id="book-player" hidden preload="none"></audio>')
     return ''.join(page) + finish_page(BOOKS_JS)
 
@@ -2749,6 +2785,10 @@ def _headers(response):
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
     if request.path.startswith("/admin"):
         response.headers["Cache-Control"] = "no-store"
+    elif request.method in ("GET", "HEAD") and not request.path.startswith("/api") and response.mimetype == "text/html":
+        # The page shells are the same for everyone; let the edge serve repeats while
+        # revalidating in the background.
+        response.headers["Cache-Control"] = "public, max-age=0, s-maxage=60, stale-while-revalidate=300"
     return response
 
 

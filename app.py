@@ -118,7 +118,7 @@ DEFAULT_SETTINGS = {
     "daily_cap": 0,
     "instagram": "",
     "telegram": "",
-    "feedback_number": "",
+    "feedback_number": "+919633997151",
     "jamendo_client_id": "",
     "mail": "ajeshdrummer@gmail.com",
     "donate_label": "Donate",
@@ -1104,7 +1104,8 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .aj-two .aj-btn{margin:0;font-size:1rem;padding:10px 4px}
 .aj-actions{margin-bottom:18px}
-.aj-home-links{margin-top:20px}
+.aj-home-copy{max-width:60ch;color:#e0e4eb;line-height:1.7}
+.aj-home-copy p{margin:0 0 1.15em}
 .aj-choices>div{min-width:0}
 .aj-choices select{min-width:0;padding-inline:8px;font-size:1rem}
 .aj-footer{margin-top:24px;border-top:1px solid #30333b;padding-top:12px}
@@ -1128,6 +1129,9 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 #music-next{min-height:2px}
 .aj-music-status:not(:empty){background:#111a28;padding:8px;color:#f0f6ff}
 @media(max-width:350px){.aj-wrap{padding-inline:12px}.aj-music-row{grid-template-columns:36px minmax(0,1fr) 138px;gap:6px}.aj-music-art,.aj-music-art img{width:36px;height:36px}.aj-music-actions .aj-btn{font-size:.7rem}}
+.aj-music-row.aj-radio-row{grid-template-columns:44px minmax(0,1fr) 70px;align-items:center}
+.aj-radio-row .aj-btn{padding:6px;font-size:.8rem;min-height:52px}
+@media(max-width:350px){.aj-music-row.aj-radio-row{grid-template-columns:36px minmax(0,1fr) 70px}}
 @media (min-width:700px){.aj-wrap{padding:30px 24px 70px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 """
@@ -1306,7 +1310,7 @@ def _head(title):
 
 def _nav(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
-            ('music', '/music', 'Music'), ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
+            ('music', '/music', 'Music'), ('radio', '/radio', 'Radio'), ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
     return '<nav class="aj-nav" aria-label="Main"><ul>' + ''.join(
         '<li><a href="' + href + '"' + (' aria-current="page"' if here == key else '') + '>' + name + '</a></li>'
         for key, href, name in tabs if key != 'projects' or settings['show_projects']) + '</ul></nav>'
@@ -1328,10 +1332,18 @@ def closed_page(settings):
     return start_page(settings, '', 'Coming soon') + '<p class="aj-lead">' + esc(settings['closed_message'] or DEFAULT_SETTINGS['closed_message']) + '</p>' + finish_page()
 
 
+HOME_PARAGRAPHS = (
+    'Welcome to AJ Library.',
+    'This site is built and maintained by Ajeesh, a developer from Kerala, India. It brings together small, practical tools that make everyday tasks easier, especially for people who rely on screen readers or who find text hard to read.',
+    'The site is still under active development. Some tools are finished, others are being tested, and a few may not work perfectly yet. That is expected at this stage, and it is why the site runs on a temporary web address instead of its own domain name. A proper domain will come once the tools are stable.',
+    'AJ Library does not save a copy of your speech text or searches. It keeps temporary usage statistics, such as visit counts and how many characters people enter for speech. Speech providers receive your text to make audio and may keep their own records. If you use the feedback form, your draft opens in WhatsApp for you to review and send.',
+    'If something does not work, or you would like a new feature, use the link at the bottom of any page. Every message is read.',
+)
+
+
 def landing_page(settings):
-    return (start_page(settings, 'home', 'Home') + '<p class="aj-lead">Use text-to-speech tools and explore projects by Ajeesh.</p>'
-            '<div class="aj-two aj-home-links"><a class="aj-btn aj-project-open" href="/tts">Text to Speech</a>'
-            + ('<a class="aj-btn aj-contact" href="/projects">My Projects</a>' if settings['show_projects'] else '') + '</div>' + finish_page())
+    paragraphs = ''.join('<p>' + esc(text) + '</p>' for text in HOME_PARAGRAPHS)
+    return start_page(settings, 'home', 'Home') + '<div class="aj-home-copy">' + paragraphs + '</div>' + finish_page()
 
 
 def projects_page(settings):
@@ -1704,6 +1716,286 @@ def music_page(settings):
     output.append('<p id="music-end" class="aj-note"' + (' hidden' if next_sources else '') + '>End of the music list.</p>')
     output.append('<audio id="music-player" hidden preload="none"></audio>')
     return ''.join(output) + finish_page(MUSIC_JS)
+
+
+# Radio Browser is a public directory. Pin the probe destinations to reviewed
+# station URLs rather than asking the server to fetch arbitrary directory entries.
+RADIO_DIRECTORY = 'https://de1.api.radio-browser.info/json/stations/search'
+RADIO_MALAYALAM_STREAMS = {
+    '15d870bb-86aa-4f97-8360-b586f71886d4': 'https://radio.digitalmalayali.in/listen/stream/radio.mp3',
+    '91cbe70e-4821-435d-9a7e-3e6396250ecd': 'https://sonic01.instainternet.com/8002/stream',
+    '4a4fb00f-a45f-4648-9a32-2ec4ac397f3b': 'https://s2.radio.co/s3801784f1/listen',
+    'a910a855-9b82-41f2-a965-c259f423943d': 'https://radiosavre.com:8020/radio.mp3',
+    'd77a176c-6a78-4020-9a2a-9e4bf2e22a93': 'https://ice31.securenetsystems.net/RADIOKERAL',
+    '09d62229-5ae1-4f15-8c8e-bd8ce2bd75f4': 'https://c30.radioboss.fm/stream/560',
+    '99bca372-5df5-43e3-b73f-3f6d93be0797': 'https://gains.reviveradio.net/proxy/revivemalayalam?mp=/stream',
+    '447391a1-ed82-459f-af1f-0c2bdc76d2d0': 'https://cast1.my-control-panel.com/proxy/radiomattoli/stream',
+    'cd8e6ad2-07a6-4807-a5fd-ce70ced08e03': 'https://peaceradio.out.airtime.pro/peaceradio_a',
+    'ab9989e8-1526-4937-8e34-6d1daec0efa9': 'https://usa8.fastcast4u.com/proxy/auralradio?mp=/1',
+}
+RADIO_LANGUAGES = {"malayalam": "Malayalam", "english": "English", "hindi": "Hindi", "tamil": "Tamil"}
+RADIO_STREAMS = {
+    "malayalam": RADIO_MALAYALAM_STREAMS,
+    "english": {
+        '78012206-1aa1-11e9-a80b-52543be04c81': 'https://mangoradio.stream.laut.fm/mangoradio',
+        'd1a54d2e-623e-4970-ab11-35f7b56c5ec3': 'https://icecast.walmradio.com:8443/classic',
+        'af6f51b1-0ca9-11ea-a87e-52543be04c81': 'https://secure.live-streams.nl/main',
+        'b1201e74-2979-44d8-866e-02f74347a8d0': 'https://onair.armisa.it/listen/armisa/radio.mp3',
+        '960cf833-0601-11e8-ae97-52543be04c81': 'https://ice4.somafm.com/groovesalad-128-mp3',
+        'b6fa9d93-97bf-48b0-8624-e8f84b817823': 'https://icecast.anon.fm/radio',
+        'c4077677-dc2f-11e9-a8ba-52543be04c81': 'https://media-ssl.musicradio.com/Heart80sMP3',
+        '960c7c81-0601-11e8-ae97-52543be04c81': 'https://ice5.somafm.com/secretagent-128-mp3',
+        '9614b5e5-0601-11e8-ae97-52543be04c81': 'https://ice4.somafm.com/u80s-128-mp3',
+        '960d3f6f-0601-11e8-ae97-52543be04c81': 'https://ice4.somafm.com/spacestation-128-aac',
+        '960e0117-0601-11e8-ae97-52543be04c81': 'https://ice2.somafm.com/poptron-128-mp3',
+        '9619e7d7-0601-11e8-ae97-52543be04c81': 'https://listen-msmn.sharp-stream.com/nme1.mp3',
+        '96394224-0601-11e8-ae97-52543be04c81': 'https://ice4.somafm.com/indiepop-128-aac',
+        '960d4889-0601-11e8-ae97-52543be04c81': 'https://listen.181fm.com/181-highway_128k.mp3',
+        '961e37ee-0601-11e8-ae97-52543be04c81': 'https://ice5.somafm.com/seventies-320-mp3',
+        '0a1e0bb0-dc37-11e9-a8ba-52543be04c81': 'https://media-ssl.musicradio.com/GoldMP3',
+        '598c4d0e-6b06-43fb-bff4-717c591213a9': 'https://stream.live.vc.bbcmedia.co.uk/bbc_world_service',
+        'cd477c35-d625-11e8-a54a-52543be04c81': 'https://streaming.radiostreamlive.com/miamibeachradio_devices',
+        '478fd7f4-dc36-11e9-a8ba-52543be04c81': 'https://media-ssl.musicradio.com/ChillMP3',
+        'fa76f16f-dc31-11e9-a8ba-52543be04c81': 'https://media-ssl.musicradio.com/HeartDanceMP3',
+        '52bb00fe-dc31-11e9-a8ba-52543be04c81': 'https://media-ssl.musicradio.com/Heart90sMP3',
+        '9619e894-0601-11e8-ae97-52543be04c81': 'https://listen-msmn.sharp-stream.com/nme2.mp3',
+        '961173b5-0601-11e8-ae97-52543be04c81': 'https://ice5.somafm.com/lush-128-mp3',
+        '961a681b-0601-11e8-ae97-52543be04c81': 'https://stream.radioplus.mu:8000/radio.mp3',
+        '01f3b100-ff51-4bab-8588-e5b5d17ad905': 'https://ice31.securenetsystems.net/0079',
+    },
+    "hindi": {
+        '7dd71b85-139b-4362-81b1-4206133a517c': 'https://azuracast.vibesounds.in:8010/radio.mp3',
+        '0db90d9a-4ecc-450c-b8fa-695405b24587': 'https://drive.uber.radio/uber/bollywood2010s/icecast.audio',
+        '5b7687b7-7bef-40ac-b854-81a89c011610': 'https://carol.epichosts.co.uk:8570/;',
+        'bf97c17e-5fda-4420-83ad-7ae423324467': 'https://usa15.fastcast4u.com/proxy/hitsfm912?mp=/1',
+        '526d9fa0-cda6-4464-bd5f-eb0a0c56f9cb': 'https://s2.radio.co/se5e166e2f/listen#.mp3',
+        '4507925d-4c86-432d-bf24-9d041cc9185a': 'https://s5.citrus3.com:8148/stream',
+        '1e30e49a-195c-4a65-93f2-11ea6257e70e': 'https://ice42.securenetsystems.net/CR90',
+        '9534e371-74ca-454b-b945-1cfd551eb593': 'https://streaming.webhostnepal.com/8018/stream',
+        'e27a9406-b0ad-46c0-906d-596ce3394418': 'https://millenniumhits.out.airtime.pro:8000/millenniumhits_a?fbclid=IwAR0qP_F8RgDCq3gX8g7U8Dmm_uZedtPrqxCf8iIDAW5Jcd5ktA0XMs6BJu4',
+        '1f4efed5-7654-49f2-bd7d-533668b288da': 'https://c5.radioboss.fm:18125/stream',
+        '5cea306e-7cc0-4a14-9ac1-d2e47133fdf1': 'https://server.mixify.in:8010/',
+        '58940095-dc8b-477f-a7e1-cbac01932f5c': 'https://radio.mellowbangla.com/stream',
+        '85d1e59b-562c-49dc-81bb-16bed7f751a3': 'https://edge.iono.fm/xice/129_medium.aac',
+        '74d38be4-c044-40b0-a897-2bd3aea0d2b1': 'https://s6.yesstreaming.net/proxy/john1237?mp=/live',
+        'c78faec6-4e12-4d0e-9e70-9c0211a576c2': 'https://drive.uber.radio/uber/bollywoodworkout/icecast.audio',
+        'e5614d86-0593-4cb6-b964-3a0ad346efe3': 'https://streamasiacdn.atc-labs.com/radiomaharani.aac',
+        '63412560-2370-4157-ae55-dc1713a86bc6': 'https://ice8.securenetsystems.net/EASY96',
+        '8a0b710d-8110-489d-9189-93e7cb3a018f': 'https://server.mixify.in/listen/listen/radio.mp3',
+        '619478a1-fb89-4864-bf88-80e9ba7382ce': 'https://eu8.fastcast4u.com/proxy/clyedupq/?mp=/1',
+        '31ea666d-5da4-4857-b32c-1b74eb204920': 'https://drive.uber.radio/uber/bollywoodalkayagnik/icecast.audio',
+        'b2bd5eb7-704e-492e-b0e6-c91e32998c7e': 'https://ads-direct.sharp-stream.com/1458.mp3',
+        'a0f09d07-716b-4d8f-9c83-23002fc9185c': 'https://drive.uber.radio/uber/bollywooddance/icecast.audio',
+        'de7b0868-91ab-4b25-a8dc-9d5f82314212': 'https://stream.radioudaan.com/listen/radio_udaan/radio.mp3',
+        '3c602e0a-c718-4ac7-be60-b77919a50533': 'https://streams.radio.co/s8d06d0298/listen',
+        '62b4690d-c4c2-43d6-8a0b-d97445fde445': 'https://stream.ujala.nl/ujala',
+    },
+    "tamil": {
+        '5d3a0cc6-8537-43b4-8cca-e2f5e8c893f0': 'https://hello.citrus3.com:2020/stream/britishindiantamilradio',
+        '30955af2-4f23-4bb2-aae4-c3f62f49facd': 'https://usa15.fastcast4u.com/proxy/tammus00?mp=/;',
+        '34d73c8f-48d0-46ed-9e29-50626c38c194': 'https://azuracast.vibesounds.in:8030/radio.mp3',
+        '9cae78d5-3341-4e29-ab1d-9aa9915b8cc4': 'https://c34.radioboss.fm:18023/stream',
+        '3c6bb986-4d87-498e-add8-636b5e40c4c5': 'https://tamilpanpalai.radioca.st/ind',
+        'a321426a-8815-44a4-9b56-936c665f9d94': 'https://vtfm2020-vtfm.radioca.st/stream',
+        '41bc81db-6d6e-4bc2-8728-2194d1513635': 'https://centova.aarenworld.com/proxy/894tamilfm/stream',
+        'c71cf548-04be-4f7e-ab3f-ef4661e6074b': 'https://usa3.fastcast4u.com/proxy/dhayanib?mp=/;',
+        'b0170687-c7ff-4fba-a7fb-8a1cf17c71dd': 'https://s7.yesstreaming.net:8092/stream',
+        'fbdfb5df-af05-4162-9e9b-8efdc4474ea5': 'https://gtr-unicast2u.radioca.st/stream',
+        '88a37ee8-b59c-4647-9e9c-318942894cb5': 'https://radio.lotustechnologieslk.net:8006/;stream.mp3',
+        'e5416fdb-2041-4e50-aff7-a3358e371b26': 'https://kummalam.stream.laut.fm/kummalam',
+        '85721525-55c4-4729-bad9-a13b1fab8f09': 'https://rbx2.hnux.com/http://10454.cloudrad.io:6176/;stream.mp3',
+        '86ff6180-7493-458a-9327-9b7a60e0e583': 'https://centova71.instainternet.com/proxy/tamilrockyfm?mp=/stream',
+        '7272a143-4a8e-4ed8-85a0-9b984fd5e551': 'https://tamilkaterumbufm-prabak78.radioca.st/stream',
+        'f9ac3829-2c23-4c77-a082-826e67c70329': 'https://s7.yesstreaming.net:8038/stream',
+        'd5d79959-7da5-4943-9af7-5ddca45c1c0b': 'https://usa19.fastcast4u.com/swiss',
+        '1fc40ea8-d30f-467f-bdcb-7658650342fb': 'https://servidor18-4.brlogic.com:7740/live',
+        'f14e1d58-bafd-4a88-a3a0-b326b39372b3': 'https://streams.radio.co/s937ac5492/listen',
+        '1d610291-ff03-4a51-bef4-c11610ea870f': 'https://cp11.serverse.com/proxy/hgsmgluv?mp=/stream',
+        '5f1b4753-0f55-48c0-8e4a-9e9d33a4a6d3': 'https://usa15.fastcast4u.com/proxy/magizhchifm?mp=/1',
+        '2940a1cb-a3f4-4836-9840-5639bca82f68': 'https://fra-ranger01.dedicateware.com:8008/stream',
+        '61aee13c-9470-40f6-baef-c3fabd5079b3': 'https://sugu.radioca.st/stream/;stream/1',
+        'b6e1de49-9c6a-4856-837f-b6a4f2bd097e': 'https://centova71.instainternet.com/proxy/imaifmradio?mp=/stream',
+        'e60ee0e9-0694-4000-971f-dcbb8a0dbd85': 'https://centova71.instainternet.com/proxy/isaiolifmadmin?mp=/stream&1691245966241',
+    },
+}
+RADIO_NAMES = {
+    'aaha-radio': 'Aaha Radio', 'reviveradiomalayalam': 'Revive Radio Malayalam',
+    'radiomattoli': 'Radio Mattoli',
+}
+_RADIO_SLOTS = threading.BoundedSemaphore(52)
+
+
+class RadioNoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def radio_probe(entry, deadline):
+    name, url, art = entry
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return None
+    opener = urllib.request.build_opener(RadioNoRedirect())
+    req = urllib.request.Request(url, headers={'User-Agent': 'AJ-Library/1.0', 'Accept': 'audio/*'})
+    with opener.open(req, timeout=min(2.5, remaining)) as response:
+        if response.status != 200 or response.headers.get_content_type() not in ('audio/mpeg', 'audio/mp3', 'audio/aac', 'audio/aacp'):
+            return None
+        sample = response.read(1024)
+        if not sample.startswith(b'ID3') and not any(sample[i] == 255 and sample[i+1] & 224 == 224 for i in range(len(sample)-1)):
+            return None
+    return name, url, art
+
+
+def radio_stations(language):
+    deadline = time.monotonic() + 5
+    if not _RADIO_SLOTS.acquire(blocking=False):
+        return [], 'The radio directory is busy right now.'
+    events = queue.Queue()
+
+    def worker(index, work, *args):
+        value = None
+        try:
+            value = work(*args)
+        except Exception:
+            pass
+        finally:
+            _RADIO_SLOTS.release()
+        events.put((index, value))
+
+    def start(index, work, *args):
+        try:
+            threading.Thread(target=worker, args=(index, work, *args), daemon=True).start()
+            return True
+        except RuntimeError:
+            _RADIO_SLOTS.release()
+            return False
+
+    if not start(-1, music_get, RADIO_DIRECTORY, {'language': language, 'hidebroken': 'true', 'order': 'votes', 'reverse': 'true', 'limit': 80 if language == 'malayalam' else 105, **({} if language == 'malayalam' else {'languageExact': 'true'})}, deadline):
+        return [], 'The radio directory is busy right now.'
+    try:
+        _, records = events.get(timeout=max(0, deadline - time.monotonic()))
+    except queue.Empty:
+        records = None
+    if not isinstance(records, list):
+        return [], 'The radio directory is unavailable right now.'
+    candidates, seen = [], set()
+    for row in records:
+        if not isinstance(row, dict):
+            continue
+        url = RADIO_STREAMS[language].get(row.get('stationuuid'))
+        if not url or row.get('url_resolved') != url or row.get('hls'):
+            continue
+        original = row.get('name')
+        if not isinstance(original, str) or not original.strip():
+            continue
+        name = RADIO_NAMES.get(original.strip().casefold(), original.strip())[:120]
+        key = re.sub(r'[^\w]', '', name.casefold())
+        if key in seen:
+            continue
+        seen.add(key)
+        candidates.append((name, url, music_link(row.get('favicon'))))
+    active = 0
+    for index, candidate in enumerate(candidates[:25]):
+        if _RADIO_SLOTS.acquire(blocking=False) and start(index, radio_probe, candidate, deadline):
+            active += 1
+    results = {}
+    for _ in range(active):
+        try:
+            index, station = events.get(timeout=max(0, deadline - time.monotonic()))
+        except queue.Empty:
+            break
+        if station:
+            results[index] = station
+    return [results[index] for index in sorted(results)], ''
+
+
+RADIO_JS = """
+(function(){
+  const list=document.getElementById('radio-list');
+  if(!list)return;
+  const audio=document.getElementById('radio-player'), status=document.getElementById('radio-status');
+  const language=document.getElementById('radio-language'), empty=document.getElementById('radio-empty');
+  let listRequest=null;
+  language.addEventListener('change',async()=>{
+    stop();
+    if(listRequest)listRequest.abort();
+    const request=new AbortController();listRequest=request;
+    const selected=language.options[language.selectedIndex].text;
+    const timer=setTimeout(()=>request.abort(),8000);
+    list.replaceChildren();list.setAttribute('aria-busy','true');empty.hidden=true;
+    status.textContent='Loading '+selected+' stations.';
+    try{
+      const response=await fetch('/api/radio?'+new URLSearchParams({language:language.value}),{signal:request.signal});
+      if(!response.ok)throw Error();
+      const data=await response.json();if(listRequest!==request)return;
+      const template=document.createElement('template');template.innerHTML=data.rows;list.append(template.content);
+      fixImages();
+      if(data.count)status.textContent=data.count+' live '+selected+(data.count===1?' station loaded.':' stations loaded.');
+      else showEmpty(data.note||'No live '+selected+' stations are available right now.');
+    }catch(e){if(listRequest===request)showEmpty('Could not load '+selected+' stations. Choose another language or refresh to try again.');}
+    finally{clearTimeout(timer);if(listRequest===request){list.removeAttribute('aria-busy');listRequest=null;}}
+  });
+  function showEmpty(message){empty.textContent=message;empty.hidden=false;status.textContent=message;}
+
+  let active=null, turn=0, wait;
+  function update(button,playing){
+    button.textContent=playing?'Stop':'Play';
+    button.setAttribute('aria-label',button.textContent+' '+button.dataset.station);
+  }
+  function stop(){
+    clearTimeout(wait);turn++;
+    if(active)update(active,false);
+    active=null;
+    audio.pause();audio.removeAttribute('src');audio.load();
+  }
+  function failed(button){stop();status.textContent=button.dataset.station+' is unavailable right now. Try another station.';}
+  list.addEventListener('click',async event=>{
+    const button=event.target.closest('[data-radio-stream]');
+    if(!button)return;
+    if(active===button){stop();status.textContent='Stopped '+button.dataset.station+'.';return;}
+    stop();active=button;
+    const id=++turn;
+    update(button,true);
+    audio.src=button.dataset.radioStream;
+    status.textContent='Connecting to '+button.dataset.station+'.';
+    wait=setTimeout(()=>{if(id===turn)failed(button);},12000);
+    try{
+      await audio.play();
+      if(id!==turn)return;
+      clearTimeout(wait);
+      status.textContent='Playing '+button.dataset.station+'.';
+    }catch(e){if(id===turn)failed(button);}
+  });
+  audio.addEventListener('error',()=>{if(active&&audio.error)failed(active);});
+  audio.addEventListener('ended',()=>{if(active){const name=active.dataset.station;stop();status.textContent=name+' stopped broadcasting.';}});
+  list.addEventListener('error',event=>{if(event.target.tagName==='IMG')event.target.hidden=true;},true);
+  function fixImages(){list.querySelectorAll('img').forEach(img=>{if(img.complete&&!img.naturalWidth)img.hidden=true;});}
+  fixImages();
+})();
+"""
+
+
+def radio_rows(stations):
+    output = []
+    for name, url, art in stations:
+        label = esc(name)
+        output.append('<li class="aj-music-row aj-radio-row"><div class="aj-music-art" aria-hidden="true"><span>&#9835;</span>')
+        if art:
+            output.append('<img src="' + esc(art) + '" alt="" width="44" height="44" loading="lazy" referrerpolicy="no-referrer">')
+        output.append('</div><div class="aj-music-meta"><h3>' + label + '</h3></div>')
+        output.append('<button class="aj-btn aj-play" type="button" aria-label="Play ' + label + '" data-station="' + label + '" data-radio-stream="' + esc(url) + '">Play</button></li>')
+    return ''.join(output)
+
+
+def radio_page(settings):
+    stations, note = radio_stations('malayalam')
+    output = [start_page(settings, 'radio', 'Radio'), '<h2>Radio</h2><p class="aj-lead">Listen to live radio stations by language.</p>']
+    output.append(select_box('radio-language', 'Language', RADIO_LANGUAGES.items(), 'malayalam'))
+    output.append('<p class="aj-note aj-music-status" id="radio-status" role="status" aria-live="polite" aria-atomic="true"></p>')
+    output.append('<p class="aj-note" id="radio-empty"' + (' hidden' if stations else '') + '>' + esc(note or 'No live Malayalam stations are available right now.') + '</p>')
+    output.append('<ul class="aj-music-list" id="radio-list" role="list" aria-label="Live radio stations">' + radio_rows(stations) + '</ul>')
+    output.append('<audio id="radio-player" hidden preload="none"></audio>')
+    return ''.join(output) + finish_page(RADIO_JS)
 
 
 ADMIN_JS = """
@@ -2096,6 +2388,24 @@ def music_batch():
         return _json({'ok': False}, 400)
     tracks, notes, following = load_music(settings, page, sources)
     return _json({'rows': music_rows(tracks), 'notes': notes, 'next': following})
+
+
+@app.route("/radio")
+def radio():
+    return view_page(radio_page)
+
+
+@app.route('/api/radio')
+def radio_batch():
+    if not load_settings()['site_open']:
+        return _json({'ok': False}, 503)
+    language = request.args.get('language', '')
+    if language not in RADIO_LANGUAGES:
+        return _json({'ok': False}, 400)
+    stations, note = radio_stations(language)
+    response = _json({'rows': radio_rows(stations), 'count': len(stations), 'note': note})
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 @app.route("/projects")

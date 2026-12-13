@@ -2411,13 +2411,27 @@ def books_page(settings):
 # Malayalam Christian songs. The catalogue is queried from the Internet Archive search
 # API on every page load and every scroll batch, so new uploads appear with no file edit.
 # Tracks stream straight from archive.org; nothing is copied or re-hosted here.
-SONGS_QUERY = ('title:(malayalam) AND mediatype:audio AND '
-               '(christian OR gospel OR hymn OR keerthana OR devotional)')
-# The word "devotional" also matches a few Hindu items; this tab is for Christian songs.
+SONGS_QUERY = 'title:({language}) AND mediatype:audio AND (christian OR gospel OR hymn OR keerthana OR devotional)'
+SONGS_LANGUAGES = (('malayalam', 'Malayalam'), ('tamil', 'Tamil'), ('hindi', 'Hindi'),
+                   ('telugu', 'Telugu'), ('kannada', 'Kannada'), ('english', 'English'))
+SONGS_LANGUAGE_NAMES = dict(SONGS_LANGUAGES)
+# The word "devotional" also matches Hindu, Islamic and other uploads, so an item is only
+# shown when its own metadata carries a Christian marker and none of the other ones.
 SONGS_SKIP_WORDS = ('narayaneeyam', 'kirtan', 'bhajan', 'bhajans', 'hindu', 'temple',
                     'ayyappa', 'guruvayoor', 'navakabhishekam', 'ganesha', 'krishna',
                     'ramayana', 'bhagavad', 'quran', 'islam', 'buddha',
                     'iptv', 'seminary', 'audiobook', 'discourse', 'lecture')
+SONGS_CHRISTIAN_WORDS = ('christian', 'christ', 'gospel', 'hymn', 'jesus', 'yesu', 'kristhu',
+                         'kristh', 'church', 'bible', 'psalm', 'saviour', 'savior', 'messiah',
+                         'catechism', 'worship', 'praise', 'lord jesus', 'daiva',
+                         'sunday school')
+SONGS_BAD_WORDS = ('shiva', 'siva', 'vishnu', 'krishna', 'ganesh', 'ayyappa', 'guruvayoor',
+                   'narayana', 'lakshmi', 'saraswati', 'durga', 'muruga', 'hanuman',
+                   'mahabharata', 'ramayana', 'bhagavad', 'gita', 'upanishad', 'veda',
+                   'quran', 'islam', 'buddha', 'jain', 'sikh', 'kirtan', 'bhajan', 'temple',
+                   'mantra', 'stotram', 'ashtakam', 'chalisa', 'aarti', 'arati', 'puja',
+                   'pooja', 'shloka', 'purana', 'vedic', 'narsimha', 'bhakti', 'dadabhagwan',
+                   'dada bhagwan', 'iskcon', 'govinda', 'radha')
 SONGS_PER_BATCH = 12
 SONGS_MAX_BATCHES = 200
 SONGS_WAIT = 8.0
@@ -2471,14 +2485,56 @@ def _song_title(value):
     return title[:200]
 
 
-def songs_items(deadline):
+def _image_size(raw):
+    if raw[:8] == b'\x89PNG\r\n\x1a\n' and len(raw) > 24:
+        return int.from_bytes(raw[16:20], 'big'), int.from_bytes(raw[20:24], 'big')
+    if raw[:2] != b'\xff\xd8':
+        return None
+    index = 2
+    while index + 9 < len(raw):
+        if raw[index] != 0xFF:
+            index += 1
+            continue
+        marker = raw[index + 1]
+        if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+            height = int.from_bytes(raw[index + 5:index + 7], 'big')
+            width = int.from_bytes(raw[index + 7:index + 9], 'big')
+            return width, height
+        if marker in (0xD8, 0xD9) or 0xD0 <= marker <= 0xD7:
+            index += 2
+            continue
+        length = int.from_bytes(raw[index + 2:index + 4], 'big')
+        if length < 2:
+            return None
+        index += 2 + length
+    return None
+
+
+def _song_thumb(url, deadline):
+    """Only use the item thumbnail when it is a real square-ish picture, not a wide banner."""
+    try:
+        _, raw = _song_get(url, 'image/jpeg', 60001, deadline)
+    except Exception:
+        return ''
+    if len(raw) > 60000:
+        return ''
+    size = _image_size(raw)
+    if not size:
+        return ''
+    width, height = size
+    if width < 80 or height < 80 or not 0.7 <= width / height <= 1.45:
+        return ''
+    return url
+
+
+def songs_items(language, deadline):
     now = time.time()
     with _SONG_ITEMS_LOCK:
-        entry = _SONG_ITEMS.get('all')
+        entry = _SONG_ITEMS.get(language)
         if entry and entry[0] > now:
             return entry[1]
     params = urllib.parse.urlencode([
-        ('q', SONGS_QUERY), ('fl[]', 'identifier'), ('fl[]', 'title'), ('fl[]', 'creator'),
+        ('q', SONGS_QUERY.format(language=language)), ('fl[]', 'identifier'), ('fl[]', 'title'), ('fl[]', 'creator'),
         ('rows', '60'), ('page', '1'), ('output', 'json'), ('sort[]', 'downloads desc')])
     _, raw = _song_get('https://archive.org/advancedsearch.php?' + params, 'application/json', 600001, deadline)
     if len(raw) > 600000:
@@ -2495,7 +2551,7 @@ def songs_items(deadline):
             continue
         items.append({'id': ident, 'album': title[:200] or ident})
     with _SONG_ITEMS_LOCK:
-        _SONG_ITEMS['all'] = (now + SONGS_SEARCH_TTL, items)
+        _SONG_ITEMS[language] = (now + SONGS_SEARCH_TTL, items)
     return items
 
 
@@ -2511,9 +2567,18 @@ def song_tracks(item, deadline):
         return []
     catalog = json.loads(raw)
     files = catalog.get('files', [])
-    album = _song_text(catalog.get('metadata', {}).get('title')) or item['album']
-    art = ('https://archive.org/download/' + item['id'] + '/__ia_thumb.jpg'
-           if any(row.get('name') == '__ia_thumb.jpg' for row in files) else '')
+    meta = catalog.get('metadata', {})
+    haystack = ' '.join([_song_text(meta.get('title')), _song_text(meta.get('subject')),
+                         _song_text(meta.get('description'))[:400], _song_text(meta.get('creator')),
+                         item['id']]).casefold()
+    if any(word in haystack for word in SONGS_BAD_WORDS) or not any(word in haystack for word in SONGS_CHRISTIAN_WORDS):
+        with _SONG_TRACKS_LOCK:
+            _SONG_TRACKS[item['id']] = (now + SONGS_MISS_TTL, [])
+        return []
+    album = _song_text(meta.get('title')) or item['album']
+    art = ''
+    if any(row.get('name') == '__ia_thumb.jpg' for row in files):
+        art = _song_thumb('https://archive.org/download/' + item['id'] + '/__ia_thumb.jpg', deadline)
     found = []
     for row in files:
         name = row.get('name', '')
@@ -2572,15 +2637,15 @@ def _song_cursor(value):
     return int(match.group(1)), int(match.group(2))
 
 
-def song_batch(cursor, want=SONGS_PER_BATCH):
+def song_batch(language, cursor, want=SONGS_PER_BATCH):
     """Return (tracks, next_cursor, note) starting at a position in the flattened list."""
     position = _song_cursor(cursor)
-    if position is None:
+    if position is None or language not in SONGS_LANGUAGE_NAMES:
         return [], '', ''
     started = time.monotonic()
     deadline = started + SONGS_BUDGET['total']
     try:
-        items = songs_items(min(deadline, started + SONGS_BUDGET['search']))
+        items = songs_items(language, min(deadline, started + SONGS_BUDGET['search']))
     except Exception:
         return [], '', 'The song catalogue is loading slowly right now.'
     index, offset = position
@@ -2719,13 +2784,15 @@ SONGS_JS = """
   audio.addEventListener('error',function(){if(active&&audio.error)failed(active);});
   list.addEventListener('error',function(event){if(event.target.tagName==='IMG')event.target.hidden=true;},true);
   const seen=new Set(Array.from(list.children,function(li){return li.dataset.songId;}));
-  let cursor=sentinel?sentinel.dataset.cursor:'', busy=false;
+  let cursor=sentinel?sentinel.dataset.cursor:'', busy=false, generation=0;
+  const language=document.getElementById('songs-language');
+  let lang=language?language.value:'malayalam';
   function showEnd(text){if(end){end.hidden=false;end.textContent=text;}progress.textContent=text;}
   const observer=new IntersectionObserver(function(entries){if(entries.some(function(e){return e.isIntersecting;})) next();});
   async function load(value){
     const cancel=new AbortController(), limit=setTimeout(function(){cancel.abort();},25000);
     try{
-      const response=await fetch('/api/songs/batch?cursor='+encodeURIComponent(value),{signal:cancel.signal});
+      const response=await fetch('/api/songs/batch?lang='+encodeURIComponent(lang)+'&cursor='+encodeURIComponent(value),{signal:cancel.signal});
       if(!response.ok) throw Error('bad status');
       return await response.json();
     }finally{clearTimeout(limit);}
@@ -2733,12 +2800,14 @@ SONGS_JS = """
   async function next(){
     if(busy||!cursor) return;
     busy=true;observer.unobserve(sentinel);
+    const gen=generation;
     const wasEmpty=!list.children.length;
     let added=0, attempts=0, note='';
     while(cursor&&attempts<3&&!added){
       attempts++;
       let data=null;
       try{data=await load(cursor);}catch(e){data=null;}
+      if(gen!==generation) return;
       if(!data){await new Promise(function(resolve){setTimeout(resolve,1200);});continue;}
       note=data.note||note;
       const batch=document.createElement('template');batch.innerHTML=data.rows||'';
@@ -2748,11 +2817,31 @@ SONGS_JS = """
       if(added&&notes) notes.textContent='';
       cursor=data.next||'';
     }
+    if(gen!==generation) return;
     busy=false;
-    if(added) progress.textContent=wasEmpty?(added===1?'1 song loaded.':added+' songs loaded.'):(added===1?'1 more song loaded.':added+' more songs loaded.');
+    if(added){
+      progress.textContent=wasEmpty?(added===1?'1 song loaded.':added+' songs loaded.'):(added===1?'1 more song loaded.':added+' more songs loaded.');
+      if(/^Loading /.test(status.textContent)) status.textContent='';
+    }
     if(!cursor) showEnd(added?'End of the song list.':(note||'No more songs could be loaded right now. Scroll again to retry.'));
     else if(added) observer.observe(sentinel);
     else setTimeout(function(){if(cursor) observer.observe(sentinel);},5000);
+  }
+  if(language){
+    language.addEventListener('change',function(){
+      generation++;
+      busy=false;
+      stop();
+      lang=language.value;
+      seen.clear();list.replaceChildren();
+      cursor='0:0';
+      if(end){end.hidden=true;end.textContent='';}
+      if(notes) notes.textContent='';
+      const name=language.options[language.selectedIndex].text;
+      progress.textContent='Loading '+name+' songs.';
+      status.textContent='Loading '+name+' songs.';
+      next();
+    });
   }
   if(cursor){progress.textContent='Loading songs.';observer.observe(sentinel);}
   list.addEventListener('focusin',function(event){
@@ -2765,12 +2854,14 @@ SONGS_JS = """
 
 def songs_page(settings):
     # The shell answers immediately; the browser asks /api/songs/batch for the first batch.
-    page = [start_page(settings, 'songs', 'Songs'), '<h2>Songs</h2><p class="aj-lead">' + esc(SONGS_LEAD) + '</p>']
+    languages = ''.join('<option value="%s"%s>%s</option>' % (value, ' selected' if value == 'malayalam' else '', esc(name))
+                        for value, name in SONGS_LANGUAGES)
+    page = [start_page(settings, 'songs', 'Songs'), '<h2>Songs</h2>']
     page.append('<div class="aj-songs-choices">'
                 '<div><label for="songs-religion">Select Religion</label>'
                 '<select id="songs-religion"><option value="christian">Christian Songs</option></select></div>'
                 '<div><label for="songs-language">Language</label>'
-                '<select id="songs-language"><option value="malayalam">Malayalam</option></select></div>'
+                '<select id="songs-language">' + languages + '</select></div>'
                 '</div>')
     page.append('<p id="song-source-notes" class="aj-note aj-music-empty"></p>')
     page.append('<p class="aj-note aj-music-status" id="song-status" role="status" aria-live="polite" aria-atomic="true"></p>')
@@ -3823,7 +3914,7 @@ def songs():
 def songs_batch():
     if not load_settings()['site_open']:
         return _json({'ok': False}, 503)
-    rows, following, note = song_batch(request.args.get('cursor', '0:0'))
+    rows, following, note = song_batch(request.args.get('lang', 'malayalam'), request.args.get('cursor', '0:0'))
     return _json({'rows': song_rows(rows), 'next': following, 'note': note})
 
 

@@ -24,6 +24,29 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "").strip()
 
+
+def clean_blob_token(raw):
+    """Accept a bare token or a whole .env line pasted from Vercel's store page."""
+    value = (raw or "").strip()
+    for _ in range(4):
+        before = value
+        if value.lower().startswith("export "):
+            value = value[7:].strip()
+        if value.startswith("BLOB_READ_WRITE_TOKEN="):
+            value = value.split("=", 1)[1].strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1].strip()
+        if value == before:
+            break
+    return value
+
+
+BLOB_TOKEN = clean_blob_token(
+    os.environ.get("BLOB_READ_WRITE_TOKEN") or os.environ.get("VERCEL_BLOB_READ_WRITE_TOKEN")
+)
+if BLOB_TOKEN:
+    os.environ["BLOB_READ_WRITE_TOKEN"] = BLOB_TOKEN
+
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY") or hashlib.sha256(
     ("media-library-secret:" + ADMIN_PASSWORD + ":v1").encode("utf-8")
@@ -40,6 +63,10 @@ DEFAULT_SITE = {
 }
 
 # ---------------------------------------------------------------- storage
+
+
+def storage_ready():
+    return bool(LOCAL_DIR) or bool(BLOB_TOKEN)
 
 
 def _local_file(pathname):
@@ -307,6 +334,40 @@ def admin_nav():
     )
 
 
+def no_store(response):
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+STORAGE_MISSING_BODY = (
+    "<h1>The Blob token is not set yet</h1>"
+    "<p>The site has nowhere to keep its files, because the Blob token is not set yet. "
+    "In Vercel, open your project, tap Settings, then Environment Variables. Add a variable "
+    "named <strong>BLOB_READ_WRITE_TOKEN</strong> and paste the token from your Blob store "
+    "page. Then open the Deployments tab, tap the newest deployment, and tap Redeploy.</p>"
+)
+
+
+def storage_missing():
+    return no_store(
+        Response(
+            page("Blob token not set", STORAGE_MISSING_BODY, admin=is_admin()),
+            status=503,
+            mimetype="text/html",
+        )
+    )
+
+
+def require_storage(view):
+    def wrapper(*args, **kwargs):
+        if not storage_ready():
+            return storage_missing()
+        return view(*args, **kwargs)
+
+    wrapper.__name__ = view.__name__
+    return wrapper
+
+
 # ---------------------------------------------------------------- public
 
 
@@ -374,6 +435,7 @@ def item_card(item, site):
 
 
 @app.route("/")
+@require_storage
 def public_home():
     try:
         data = load_index()
@@ -451,11 +513,6 @@ def require_admin(view):
 
     wrapper.__name__ = view.__name__
     return wrapper
-
-
-def no_store(response):
-    response.headers["Cache-Control"] = "no-store"
-    return response
 
 
 @app.route("/admin/login", methods=["GET", "POST"])
@@ -672,6 +729,7 @@ def item_form(item, action, error="", mode="new"):
 
 @app.route("/admin")
 @require_admin
+@require_storage
 def admin_home():
     try:
         data = load_index()
@@ -718,6 +776,7 @@ def admin_home():
 
 @app.route("/admin/new", methods=["GET", "POST"])
 @require_admin
+@require_storage
 def admin_new():
     if request.method == "GET":
         return no_store(
@@ -795,6 +854,7 @@ def admin_new():
 
 @app.route("/admin/edit/<item_id>", methods=["GET", "POST"])
 @require_admin
+@require_storage
 def admin_edit(item_id):
     data = load_index(force=True)
     item = next((it for it in data["items"] if it.get("id") == item_id), None)
@@ -838,6 +898,7 @@ def admin_edit(item_id):
 
 @app.route("/admin/delete/<item_id>", methods=["GET", "POST"])
 @require_admin
+@require_storage
 def admin_delete(item_id):
     data = load_index(force=True)
     item = next((it for it in data["items"] if it.get("id") == item_id), None)
@@ -865,6 +926,7 @@ def admin_delete(item_id):
 
 @app.route("/admin/settings", methods=["GET", "POST"])
 @require_admin
+@require_storage
 def admin_settings():
     data = load_index(force=True)
     site = data["site"]

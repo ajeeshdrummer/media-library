@@ -1,4 +1,4 @@
-"""AJ Text to Speech - a single-file Flask app for Vercel.
+"""AJ Library - a single-file Flask app for Vercel.
 
 Public page: type or paste text, pick a language and a voice, press Play to hear it.
 Text is translated into the chosen language, then spoken with a Gemini TTS voice.
@@ -23,15 +23,19 @@ import json
 import os
 import re
 import time
+import threading
+import queue
 import urllib.error
 import urllib.request
+import urllib.parse
+from html import escape as html_escape
 import wave
 
 from flask import Flask, Response, redirect, request, session, url_for
 
-APP_TITLE = "AJ Text to Speech"
+APP_TITLE = "AJ Library"
 
-MAX_CHARS = 1500
+MAX_CHARS = 1000
 MAX_BODY_BYTES = 20000
 
 API_BASE = (os.environ.get("GEMINI_API_BASE") or "https://generativelanguage.googleapis.com/v1beta").rstrip("/")
@@ -43,12 +47,12 @@ USAGE_PATH = os.environ.get("USAGE_PATH") or "/tmp/aj_tts_usage.json"
 DAY_OFFSET = 5 * 3600 + 1800  # the counter rolls over at midnight in India
 
 LANGUAGES = [
-    ("en-IN", "English", "English", "lang_en"),
-    ("ml-IN", "Malayalam", "മലയാളം", "lang_ml"),
-    ("ta-IN", "Tamil", "தமிழ்", "lang_ta"),
-    ("kn-IN", "Kannada", "ಕನ್ನಡ", "lang_kn"),
-    ("te-IN", "Telugu", "తెలుగు", "lang_te"),
-    ("hi-IN", "Hindi", "हिन्दी", "lang_hi"),
+    ("en-IN", "English", "lang_en"),
+    ("ml-IN", "Malayalam", "lang_ml"),
+    ("ta-IN", "Tamil", "lang_ta"),
+    ("kn-IN", "Kannada", "lang_kn"),
+    ("te-IN", "Telugu", "lang_te"),
+    ("hi-IN", "Hindi", "lang_hi"),
 ]
 
 # The 30 prebuilt Gemini TTS voices. Name, then how Google describes it.
@@ -91,9 +95,8 @@ LANG_CODES = [l[0] for l in LANGUAGES]
 
 DEFAULT_SETTINGS = {
     "site_open": True,
-    "site_name": "AJ Text to Speech",
+    "site_name": "AJ Library",
     "welcome": "Type or paste any text, choose a language and a voice, then press Play to hear it.",
-    "welcome_ml": "ഏത് വാചകവും ടൈപ്പ് ചെയ്യുകയോ പേസ്റ്റ് ചെയ്യുകയോ ചെയ്ത്, ഭാഷയും ശബ്ദവും തിരഞ്ഞെടുത്ത് പ്ലേ അമർത്തുക.",
     "closed_message": "This site is being updated. Please come back soon.",
     "show_banner": False,
     "banner_text": "",
@@ -101,7 +104,6 @@ DEFAULT_SETTINGS = {
     "show_voice": True,
     "show_play": True,
     "show_download": True,
-    "show_contact": True,
     "show_donate": False,
     "lang_en": True,
     "lang_ml": True,
@@ -116,11 +118,33 @@ DEFAULT_SETTINGS = {
     "daily_cap": 0,
     "instagram": "",
     "telegram": "",
-    "whatsapp": "+919633997151",
+    "feedback_number": "",
     "mail": "ajeshdrummer@gmail.com",
     "donate_label": "Donate",
     "donate_note": "If this app helps you, you can support it here.",
     "donate_url": "",
+    "show_engine": True,
+    "engine_gemini": True,
+    "engine_free": True,
+    "engine_eleven": False,
+    "engine_microsoft": False,
+    "azure_key": "",
+    "azure_region": "",
+    "default_engine": "gemini",
+    "eleven_key": "",
+    "eleven_model": "eleven_multilingual_v2",
+    "eleven_voice": "",
+    "show_projects": True,
+    "projects": [
+        {
+            "id": "photobot",
+            "title": "Image Describer on Telegram",
+            "description": "Send a photo and hear what is in it.",
+            "url": "https://t.me/aj_photo_describer_bot",
+            "label": "Open on Telegram",
+            "on": True,
+        }
+    ],
 }
 
 SWITCH_GROUPS = [
@@ -132,8 +156,18 @@ SWITCH_GROUPS = [
             ("show_voice", "Voice select"),
             ("show_play", "Play button"),
             ("show_download", "Download button"),
-            ("show_contact", "Contact developer button"),
-            ("show_donate", "Donate option"),
+
+            ("show_projects", "My Projects page"),
+            ("show_engine", "Engine selector"),
+        ],
+    ),
+    (
+        "Speech engines",
+        [
+            ("engine_gemini", "Gemini voices"),
+            ("engine_free", "Free voices, no key"),
+            ("engine_eleven", "ElevenLabs voices"),
+            ("engine_microsoft", "Microsoft Azure voices"),
         ],
     ),
     (
@@ -150,9 +184,6 @@ SWITCH_GROUPS = [
 ]
 
 TEXT_FIELDS = [
-    ("site_name", "Site name", "The big heading on the page"),
-    ("welcome", "Welcome line", "One short line under the heading"),
-    ("welcome_ml", "Welcome line in Malayalam", "The same line in Malayalam, or leave it blank"),
     ("closed_message", "Message when the site is off", "Shown when the Site is open switch is off"),
     ("banner_text", "Announcement text", "Shown in a bar at the top when the banner switch is on"),
     ("default_language", "Default language", "One of: " + ", ".join(LANG_CODES)),
@@ -160,10 +191,13 @@ TEXT_FIELDS = [
     ("play_color", "Play button colour", "A colour code such as #FFD400 for yellow"),
     ("download_color", "Download button colour", "A colour code such as #FF3B30 for red"),
     ("daily_cap", "Speeches allowed per day", "A whole number, or 0 for no limit"),
-    ("instagram", "Instagram link", "Full link or just the user name, for example ajeeshdrummer"),
-    ("telegram", "Telegram link", "Full link or just the user name"),
-    ("whatsapp", "WhatsApp number or link", "Number with country code, for example +919633997151"),
-    ("mail", "Email address", "Email address"),
+    ("default_engine", "Default engine", "One of: gemini, free, eleven"),
+    ("eleven_key", "ElevenLabs API key", "Leave blank to keep ElevenLabs switched off"),
+    ("azure_key", "Azure Speech key", "Enter a new key to replace it. Blank keeps the current value."),
+    ("azure_region", "Azure Speech region", "For example: centralindia. Use the region of your Speech resource."),
+    ("eleven_model", "ElevenLabs model", "eleven_multilingual_v2 or eleven_turbo_v2_5"),
+    ("eleven_voice", "ElevenLabs voice ID", "The voice ID from your ElevenLabs account"),
+    ("feedback_number", "Feedback WhatsApp number", "Public destination. Enter the number with country code only after approving its publication."),
     ("donate_label", "Donate button text", "Text on the donate button"),
     ("donate_note", "Donate note", "One line shown above the donate button"),
     ("donate_url", "Donate link", "Payment or support link. Leave blank to hide the button."),
@@ -243,6 +277,30 @@ def ink_on(colour):
     return "#000000" if luminance > 0.55 else "#FFFFFF"
 
 
+def clean_projects(value):
+    """Keep a tidy list of project cards, whatever arrives from the form or the env var."""
+    projects = []
+    if isinstance(value, list):
+        for item in value[:30]:
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title") or "").strip()[:120]
+            url = str(item.get("url") or "").strip()[:400]
+            if not title or not url:
+                continue
+            projects.append(
+                {
+                    "id": str(item.get("id") or "").strip()[:24] or ("p" + str(len(projects) + 1)),
+                    "title": title,
+                    "description": str(item.get("description") or "").strip()[:300],
+                    "url": url,
+                    "label": str(item.get("label") or "").strip()[:60],
+                    "on": _as_bool(item.get("on"), True),
+                }
+            )
+    return projects
+
+
 def _clean_settings(settings):
     """Keep every setting inside the values the app can actually use."""
     settings["play_color"] = colour_or(settings.get("play_color"), DEFAULT_SETTINGS["play_color"])
@@ -251,16 +309,19 @@ def _clean_settings(settings):
         settings["default_language"] = "en-IN"
     if settings.get("default_voice") not in VOICE_NAMES:
         settings["default_voice"] = "Achird"
+    if settings.get("default_engine") not in ENGINE_NAMES:
+        settings["default_engine"] = "gemini"
     try:
         cap = int(str(settings.get("daily_cap") or "0").strip())
     except Exception:
         cap = 0
     settings["daily_cap"] = max(0, min(5000, cap))
-    for key in ("site_name", "welcome", "welcome_ml", "closed_message", "banner_text", "donate_label", "donate_note"):
+    for key in ("site_name", "welcome", "closed_message", "banner_text", "donate_label", "donate_note"):
         if not isinstance(settings.get(key), str):
             settings[key] = DEFAULT_SETTINGS.get(key, "")
     if not settings.get("site_name"):
         settings["site_name"] = DEFAULT_SETTINGS["site_name"]
+    settings["projects"] = clean_projects(settings.get("projects"))
     return settings
 
 
@@ -274,6 +335,8 @@ def _merge_settings(base, extra):
     for key, _label in TEXT_KEYS:
         if key in extra and isinstance(extra[key], (str, int, float)):
             merged[key] = str(extra[key]).strip()
+    if "projects" in extra:
+        merged["projects"] = extra["projects"]
     return _clean_settings(merged)
 
 
@@ -311,12 +374,65 @@ def permanent_line(values):
     for key, _label in SWITCH_KEYS:
         keep[key] = bool(values.get(key))
     for key, _label in TEXT_KEYS:
-        keep[key] = values.get(key, "")
+        if key not in ("eleven_key", "azure_key"):
+            keep[key] = values.get(key, "")
+    keep["projects"] = values.get("projects") or []
     return json.dumps(keep, ensure_ascii=False, separators=(",", ":"))
 
 
+ENGINE_NAMES = {
+    "gemini": "Gemini",
+    "eleven": "ElevenLabs",
+    "microsoft": "Microsoft (Azure Speech)",
+    "free": "Free voices (no key for speech)",
+}
+AZURE_VOICES = {
+    "en-IN": [("en-IN-NeerjaNeural", "Neerja")],
+    "ml-IN": [("ml-IN-SobhanaNeural", "Sobhana (female)"), ("ml-IN-MidhunNeural", "Midhun (male)")],
+    "ta-IN": [("ta-IN-PallaviNeural", "Pallavi")],
+    "kn-IN": [("kn-IN-SapnaNeural", "Sapna")],
+    "te-IN": [("te-IN-ShrutiNeural", "Shruti")],
+    "hi-IN": [("hi-IN-SwaraNeural", "Swara")],
+}
+
+
+def pick_default(preference, choices):
+    return preference if preference in choices else (choices[0] if choices else "")
+
+
+def engine_voices(engine, language="en-IN"):
+    if engine == "free":
+        return [("auto", "Standard voice for this language")]
+    if engine == "eleven":
+        return [("auto", "Configured ElevenLabs voice")]
+    if engine == "microsoft":
+        return AZURE_VOICES.get(language, [])
+    if engine == "gemini":
+        return [(name, name) for name, _profile in VOICES]
+    return []
+
+
+def engine_key(settings, name):
+    return (settings.get(name.lower()) or os.environ.get(name, "")).strip()
+
+
+def azure_region(settings):
+    region = (settings.get("azure_region") or os.environ.get("AZURE_SPEECH_REGION", "")).strip().lower()
+    return region if re.fullmatch(r"[a-z][a-z0-9]{1,29}", region) else ""
+
+
+def available_engines(settings):
+    enabled = {
+        "gemini": settings.get("engine_gemini", True),
+        "eleven": settings.get("engine_eleven") and engine_key(settings, "ELEVEN_KEY") and re.fullmatch(r"[A-Za-z0-9_-]{1,100}", settings.get("eleven_voice", "")),
+        "microsoft": settings.get("engine_microsoft") and engine_key(settings, "AZURE_KEY") and azure_region(settings),
+        "free": settings.get("engine_free", True),
+    }
+    return [engine for engine in ENGINE_NAMES if enabled[engine]]
+
+
 def enabled_languages(settings):
-    return [item for item in LANGUAGES if settings.get(item[3], True)]
+    return [item for item in LANGUAGES if settings.get(item[2], True)]
 
 
 def today_key():
@@ -457,60 +573,23 @@ def stamp(epoch):
         return "unknown time"
 
 
-def say(english, malayalam):
-    """Status and error text for the page: English first, Malayalam under it."""
-    return english + "\n" + malayalam
-
-
 MSG = {
-    "no_key": say(
-        "The speech service is not set up yet. Please tell the developer.",
-        "ശബ്ദ സേവനം ഇപ്പോൾ ക്രമീകരിച്ചിട്ടില്ല. ഡെവലപ്പറെ അറിയിക്കുക.",
-    ),
-    "empty": say(
-        "Type or paste some text first.",
-        "ആദ്യം കുറച്ച് വാചകം എഴുതുകയോ പേസ്റ്റ് ചെയ്യുകയോ ചെയ്യുക.",
-    ),
-    "too_long": say(
-        "That text is too long. Please use %d characters or fewer." % MAX_CHARS,
-        "വാചകം വളരെ നീളമുള്ളതാണ്. %d അക്ഷരം വരെ മതി." % MAX_CHARS,
-    ),
-    "quota": say(
-        "The free limit is used up for now. Please try again later.",
-        "സൗജന്യ പരിധി തീർന്നു. കുറച്ചു കഴിഞ്ഞ് വീണ്ടും ശ്രമിക്കുക.",
-    ),
-    "busy": say(
-        "The speech service is busy. Please try again in a moment.",
-        "സേവനം തിരക്കിലാണ്. അൽപ്പസമയം കഴിഞ്ഞ് വീണ്ടും ശ്രമിക്കുക.",
-    ),
-    "network": say(
-        "Could not reach the speech service. Check your internet connection.",
-        "സേവനത്തിൽ എത്താൻ കഴിഞ്ഞില്ല. ഇന്റർനെറ്റ് കണക്ഷൻ പരിശോധിക്കുക.",
-    ),
-    "translation": say(
-        "Could not translate the text. Please try again.",
-        "വാചകം മൊഴിമാറ്റാൻ കഴിഞ്ഞില്ല. വീണ്ടും ശ്രമിക്കുക.",
-    ),
-    "speech": say(
-        "Could not make the audio. Please try again.",
-        "ശബ്ദം ഉണ്ടാക്കാൻ കഴിഞ്ഞില്ല. വീണ്ടും ശ്രമിക്കുക.",
-    ),
-    "off": say(
-        "This option is turned off right now.",
-        "ഈ സൗകര്യം ഇപ്പോൾ ഓഫ് ആണ്.",
-    ),
-    "closed": say(
-        "The site is being updated right now. Please come back soon.",
-        "സൈറ്റ് ഇപ്പോൾ പുതുക്കിക്കൊണ്ടിരിക്കുകയാണ്. കുറച്ചു കഴിഞ്ഞ് വീണ്ടും വരിക.",
-    ),
-    "cap": say(
-        "This app has reached today's limit of %d speeches. Please try again tomorrow.",
-        "ഇന്നത്തെ പരിധിയായ %d ശബ്ദം പൂർത്തിയായി. നാളെ വീണ്ടും ശ്രമിക്കുക.",
-    ),
-    "admin_off": say(
-        "The admin page is switched off. Set ADMIN_PASSWORD in Vercel to turn it on.",
-        "അഡ്മിൻ പേജ് ഓഫ് ആണ്. ഓൺ ചെയ്യാൻ Vercel-ൽ ADMIN_PASSWORD സെറ്റ് ചെയ്യുക.",
-    ),
+    "no_key": "The speech service is not set up yet. Please tell the developer.",
+    "empty": "Type or paste some text first.",
+    "too_long": "That text is too long. Please use %d characters or fewer." % MAX_CHARS,
+    "quota": "The free limit is used up for now. Please try again later.",
+    "busy": "The speech service is busy. Please try again in a moment.",
+    "network": "Could not reach the speech service. Check your internet connection.",
+    "translation": "Could not translate the text. Please try again.",
+    "speech": "Could not make the audio. Please try again.",
+    "timeout": "That took too long. Please try a shorter text.",
+    "off": "This option is turned off right now.",
+    "closed": "The site is being updated right now. Please come back soon.",
+    "cap": "This app has reached its daily limit (%d). Please try again tomorrow.",
+    "admin_off": "The admin page is switched off. Set ADMIN_PASSWORD in Vercel to turn it on.",
+    "no_setup": "This engine is not set up. Choose another engine.",
+    "eleven_setup": "ElevenLabs is not set up. Choose another engine.",
+    "eleven_key": "ElevenLabs refused the key. Choose another engine.",
 }
 
 TRANSLATE_SYSTEM = (
@@ -525,6 +604,12 @@ TTS_FALLBACK_MODEL = (os.environ.get("TTS_FALLBACK_MODEL") or "gemini-3.1-flash-
 TEXT_FALLBACK_MODEL = (os.environ.get("TEXT_FALLBACK_MODEL") or "gemini-3.5-flash-lite").strip()
 DEBUG = clean_secret(os.environ.get("GEMINI_DEBUG")) in ("1", "true", "yes", "on")
 
+# Keep the whole request short so Vercel always gets an answer back.
+TOTAL_BUDGET = 20.0
+TRANSLATE_TIMEOUT = 8.0
+TTS_FIRST_TIMEOUT = 15.0
+TTS_LATER_TIMEOUT = 6.0
+
 
 def _post_json(url, payload, timeout, trace, label):
     """POST JSON and return (parsed, kind, status). Never logs the key or headers."""
@@ -538,11 +623,11 @@ def _post_json(url, payload, timeout, trace, label):
     try:
         with urllib.request.urlopen(request_obj, timeout=timeout) as response:
             body = response.read().decode("utf-8", "replace")
-        trace.append({"try": label, "status": 200, "body": body[:300]})
+        trace.append({"try": label, "status": 200})
         return json.loads(body), None, 200
     except urllib.error.HTTPError as exc:
         try:
-            text = exc.read().decode("utf-8", "replace")
+            text = exc.read(4096).decode("utf-8", "replace").replace(API_KEY, "[redacted]") if API_KEY else ""
         except Exception:
             text = ""
         trace.append({"try": label, "status": exc.code, "body": text[:300]})
@@ -604,7 +689,7 @@ def _text_from(response):
     return "".join(parts).strip()
 
 
-def _audio_from(response):
+def _audio_from(response, deadline):
     """Return (base64_data, mime, sample_rate) from either API shape, or (None, '', 0)."""
     for block in _blocks(response):
         inline = block.get("inlineData") or block.get("inline_data")
@@ -616,19 +701,25 @@ def _audio_from(response):
             uri = block.get("uri")
             if uri:
                 try:
-                    return base64.b64encode(_get_bytes(uri, 60)).decode("ascii"), block.get("mime_type") or "", 24000
+                    if urllib.parse.urlsplit(uri).hostname == "generativelanguage.googleapis.com" and uri.startswith("https://") and deadline > time.time():
+                        return base64.b64encode(_get_bytes(uri, _left(deadline, 6))).decode("ascii"), block.get("mime_type") or "", 24000
                 except Exception:
                     return None, "", 0
     return None, "", 0
 
 
-def translate_text(text, language_name, language_code, trace):
+def _left(deadline, want):
+    """The timeout to use: the wanted one, or whatever is left of the budget."""
+    return max(0.001, min(want, deadline - time.time()))
+
+
+def translate_text(text, language_name, language_code, trace, deadline):
     """Ask the text model for the text in the chosen language."""
     prompt = "Target language: %s (%s)\n\nText to translate:\n%s" % (language_name, language_code, text)
 
     payload = {"model": TEXT_MODEL, "input": prompt, "system_instruction": TRANSLATE_SYSTEM,
                "generation_config": {"temperature": 0.1}}
-    response, kind, code = _post_json(API_BASE + "/interactions", payload, 45, trace, "text:interactions:" + TEXT_MODEL)
+    response, kind, code = _post_json(API_BASE + "/interactions", payload, _left(deadline, TRANSLATE_TIMEOUT), trace, "text:interactions:" + TEXT_MODEL)
     if response is not None:
         translated = _text_from(response)
         if translated:
@@ -637,13 +728,15 @@ def translate_text(text, language_name, language_code, trace):
         return None, _error_message(kind, code)
 
     for model in (TEXT_MODEL, TEXT_FALLBACK_MODEL):
+        if time.time() >= deadline:
+            return None, MSG["timeout"]
         payload = {
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "systemInstruction": {"parts": [{"text": TRANSLATE_SYSTEM}]},
             "generationConfig": {"temperature": 0.1},
         }
         url = API_BASE + "/models/" + model + ":generateContent"
-        response, kind, code = _post_json(url, payload, 45, trace, "text:generateContent:" + model)
+        response, kind, code = _post_json(url, payload, _left(deadline, TRANSLATE_TIMEOUT), trace, "text:generateContent:" + model)
         if response is not None:
             translated = _text_from(response)
             if translated:
@@ -757,23 +850,172 @@ def _tts_payloads(text, voice):
     ]
 
 
-def synthesize_speech(text, voice, trace):
-    """Ask Gemini for spoken audio. Returns (bytes, mime, ext, seconds, error)."""
+def synthesize_speech(text, voice, trace, deadline):
+    """Ask Gemini for spoken audio, within the time budget, preserving the deployed payload order."""
     last_error = MSG["speech"]
-    for label, url, payload in _tts_payloads(text, voice):
-        response, kind, code = _post_json(url, payload, 120, trace, label)
+    for index, (label, url, payload) in enumerate(_tts_payloads(text, voice)):
+        remaining = deadline - time.time()
+        if remaining < 3:
+            last_error = MSG["timeout"]
+            break
+        cap = TTS_FIRST_TIMEOUT if index == 0 else TTS_LATER_TIMEOUT
+        response, kind, code = _post_json(url, payload, min(cap, remaining), trace, label)
         if response is None:
-            last_error = _error_message(kind, code)
-            if kind == "http" and code in (429, 403):
-                return None, None, None, 0, last_error
+            if kind == "network":
+                return None, None, None, 0, MSG["network"]
+            if kind == "http" and code in (429, 401, 403):
+                return None, None, None, 0, _error_message(kind, code)
+            if str(code) == "0" and "timed out" in str(trace[-1].get("body", "")).lower():
+                last_error = MSG["timeout"]
+            else:
+                last_error = _error_message(kind, code)
             continue
-        data, mime, rate = _audio_from(response)
+        data, mime, rate = _audio_from(response, deadline)
         if not data:
             continue
         audio, out_mime, ext, seconds = decode_audio(data, mime, rate)
         if audio:
             return audio, out_mime, ext, seconds, None
     return None, None, None, 0, last_error
+
+
+FREE_TTS = "https://translate.google.com/translate_tts"
+FREE_CHUNK = 170
+
+
+def _chunks(text, size):
+    """Split text into pieces a free endpoint will accept, on spaces where possible."""
+    pieces = []
+    remaining = text.strip()
+    while remaining:
+        if len(remaining) <= size:
+            pieces.append(remaining)
+            break
+        cut = remaining.rfind(" ", 0, size)
+        if cut < size // 2:
+            cut = size
+        pieces.append(remaining[:cut].strip())
+        remaining = remaining[cut:].strip()
+    return [piece for piece in pieces if piece]
+
+
+def free_speech(text, language_code, trace, deadline):
+    """Free voices, no key: one short request per chunk, then the mp3 pieces joined."""
+    parts = []
+    for index, piece in enumerate(_chunks(text, FREE_CHUNK)[:10]):
+        remaining = deadline - time.time()
+        if remaining < 2:
+            break
+        query = urllib.parse.urlencode(
+            {"ie": "UTF-8", "client": "tw-ob", "tl": language_code.split("-")[0], "q": piece, "idx": str(index), "total": "1"}
+        )
+        url = FREE_TTS + "?" + query
+        request_obj = urllib.request.Request(
+            url, headers={"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", "Accept": "audio/mpeg"}
+        )
+        try:
+            with urllib.request.urlopen(request_obj, timeout=min(8.0, remaining)) as response:
+                chunk = response.read()
+            trace.append({"try": "free:chunk" + str(index), "status": 200, "body": str(len(chunk)) + " bytes"})
+            if chunk:
+                parts.append(chunk)
+        except Exception as exc:
+            trace.append({"try": "free:chunk" + str(index), "status": 0, "body": str(exc)[:200]})
+    if len(parts) != len(_chunks(text, FREE_CHUNK)) or not parts:
+        return None, None, None, 0, "Free voices could not finish the audio. Try a shorter passage."
+    audio = b"".join(parts)
+    return audio, "audio/mpeg", "mp3", 0, None
+
+
+ELEVEN_URL = "https://api.elevenlabs.io/v1/text-to-speech/"
+
+
+def eleven_speech(text, settings, trace, deadline):
+    """ElevenLabs voices, only when a key and a voice ID are set in admin."""
+    key = engine_key(settings, "ELEVEN_KEY")
+    voice = (settings.get("eleven_voice") or "").strip()
+    model = (settings.get("eleven_model") or "eleven_multilingual_v2").strip()
+    if not key or not voice:
+        return None, None, None, 0, MSG["eleven_setup"]
+    body = json.dumps({"text": text, "model_id": model}).encode("utf-8")
+    request_obj = urllib.request.Request(
+        ELEVEN_URL + urllib.parse.quote(voice) + "?output_format=mp3_44100_128",
+        data=body,
+        headers={"xi-api-key": key, "Content-Type": "application/json", "Accept": "audio/mpeg"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request_obj, timeout=min(9.0, max(2.0, deadline - time.time()))) as response:
+            audio = response.read()
+        trace.append({"try": "eleven", "status": 200, "body": str(len(audio)) + " bytes"})
+        if not audio:
+            return None, None, None, 0, MSG["speech"]
+        return audio, "audio/mpeg", "mp3", 0, None
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = exc.read().decode("utf-8", "replace")
+        except Exception:
+            detail = ""
+        trace.append({"try": "eleven", "status": exc.code, "body": detail[:300]})
+        if exc.code in (401, 403):
+            return None, None, None, 0, MSG["eleven_key"]
+        if exc.code == 429:
+            return None, None, None, 0, MSG["quota"]
+        return None, None, None, 0, MSG["speech"]
+    except Exception as exc:
+        trace.append({"try": "eleven", "status": 0, "body": str(exc)[:200]})
+        return None, None, None, 0, MSG["network"]
+
+
+def microsoft_speech(text, language, voice, settings, trace, deadline):
+    region = azure_region(settings)
+    key = engine_key(settings, 'AZURE_KEY')
+    remaining = deadline - time.time()
+    if remaining <= 0:
+        return None, None, None, 0, MSG['timeout']
+    ssml = (f'<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="{language}">'
+            f'<voice name="{voice}">{html_escape(text)}</voice></speak>')
+    req = urllib.request.Request(f'https://{region}.tts.speech.microsoft.com/cognitiveservices/v1',
+        data=ssml.encode('utf-8'), method='POST', headers={'Ocp-Apim-Subscription-Key': key,
+        'Content-Type': 'application/ssml+xml', 'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3',
+        'User-Agent': 'AJ-Library'})
+    try:
+        with urllib.request.urlopen(req, timeout=min(8, remaining)) as resp:
+            audio = resp.read(3200001)
+            if audio and resp.headers.get_content_type() == 'audio/mpeg':
+                return audio, 'audio/mpeg', 'mp3', 0, None
+    except urllib.error.HTTPError as exc:
+        trace.append({'try': 'Microsoft Azure Speech', 'status': exc.code})
+    except (OSError, ValueError):
+        pass
+    return None, None, None, 0, 'Microsoft could not generate audio. Try another engine.'
+
+
+_NETWORK_SLOTS = threading.BoundedSemaphore(16)
+
+
+def bounded_generate(action, deadline):
+    # urllib's timeout is a socket timeout, not a wall-clock limit.
+    # Bound the user-facing wait even if a provider trickles a response.
+    if not _NETWORK_SLOTS.acquire(blocking=False):
+        return None, None, None, 0, MSG['busy']
+    result = queue.Queue(maxsize=1)
+    def run():
+        try:
+            result.put_nowait(action())
+        except Exception:
+            result.put_nowait((None, None, None, 0, MSG['speech']))
+        finally:
+            _NETWORK_SLOTS.release()
+    try:
+        threading.Thread(target=run, daemon=True).start()
+    except RuntimeError:
+        _NETWORK_SLOTS.release()
+        return None, None, None, 0, MSG['busy']
+    try:
+        return result.get(timeout=max(0, deadline - time.time()))
+    except queue.Empty:
+        return None, None, None, 0, MSG['timeout']
 
 
 BASE_CSS = """
@@ -785,12 +1027,9 @@ body{margin:0;background:#000;color:#fff;font-family:system-ui,-apple-system,"Se
 .aj-head{margin:14px 0 26px}
 h1{font-size:clamp(1.9rem,7vw,2.7rem);line-height:1.15;margin:0 0 10px;color:#FFD400;letter-spacing:.2px}
 .aj-lead{font-size:1.12rem;color:#DDE7F3;margin:0}
-.aj-lead-ml{font-size:1.05rem;color:#A9BCD0;margin:6px 0 0}
 .aj-card{background:#0C0C0C;border:2px solid #262626;border-radius:18px;padding:18px;margin:0 0 20px}
 .aj-card h2{font-size:1.25rem;margin:0 0 14px;color:#8FD4FF}
 label{display:block;font-weight:700;font-size:1.08rem;color:#F2F7FF;margin:0 0 8px}
-.aj-ml{display:block;font-weight:400;font-size:.95em;color:#9FB3C8;margin-top:2px}
-.aj-btn .aj-ml,summary .aj-ml{color:inherit;opacity:.85;font-weight:600}
 .aj-hint{color:#A9BCD0;font-size:.98rem;margin:8px 0 0}
 textarea,input[type=password],input[type=text],input[type=url],input[type=email],select{width:100%;background:#000;color:#fff;border:3px solid #3C4A5A;border-radius:14px;padding:14px;font-size:1.12rem;font-family:inherit;line-height:1.5}
 textarea{min-height:170px;resize:vertical}
@@ -844,6 +1083,33 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-skip:focus{left:0;outline:none;box-shadow:0 0 0 3px #000,0 0 0 7px #FFFFFF}
 .aj-alert{margin:16px 0 0;padding:14px 16px;border-left:8px solid #FF3B30;background:#1F0A0A;border-radius:10px;font-size:1.05rem;white-space:pre-line}
 .aj-card h2{font-size:1.2rem;margin:0 0 14px;color:#8FD4FF}
+.aj-nav{margin:0 0 18px}
+.aj-nav ul{list-style:none;margin:0;padding:0;display:flex;gap:12px;flex-wrap:wrap}
+.aj-nav a{display:inline-flex;align-items:center;min-height:52px;padding:10px 16px;border:2px solid #4DA3FF;border-radius:12px;color:#9BD3FF;text-decoration:none;font-weight:700}
+.aj-project h3{font-size:1.2rem;margin:0 0 8px;color:#8FD4FF}
+.aj-project-open{background:#4DA3FF;color:#001018;margin-top:12px;text-decoration:none}
+.aj-visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.aj-project-edit{border:2px solid #262626;border-radius:14px;padding:14px;margin:0 0 16px}
+.aj-project-edit legend{font-weight:800;padding:0 6px;color:#8FD4FF}
+.aj-inline-form{margin:0 0 10px}
+.aj-nav{border-bottom:1px solid #30333b;padding-bottom:8px;margin-bottom:26px}
+.aj-nav ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.aj-nav a{width:100%;justify-content:center;border-color:transparent;text-align:center;padding:6px 3px;color:#e0e4eb;font-size:clamp(.79rem,3.2vw,1rem);line-height:1.25}
+.aj-nav a[aria-current=page]{background:#171b24;border-color:#6389bd;color:#fff;text-decoration:underline;text-underline-offset:4px}
+.aj-brand h1{color:#f6f8fc;letter-spacing:-.04em}
+.aj-byline{color:#aab6c7;margin:5px 0 0;font-size:.97rem}
+[hidden]{display:none!important}
+.aj-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.aj-two .aj-btn{margin:0;font-size:1rem;padding:10px 4px}
+.aj-actions{margin-bottom:18px}
+.aj-home-links{margin-top:20px}
+.aj-choices>div{min-width:0}
+.aj-choices select{min-width:0;padding-inline:8px;font-size:1rem}
+.aj-footer{margin-top:24px;border-top:1px solid #30333b;padding-top:12px}
+.aj-footer-link{display:inline-flex;align-items:center;min-height:52px;text-underline-offset:4px;padding-inline:6px}
+.aj-wrap input[type=tel]{width:100%;min-height:56px;padding:14px;background:#000;color:#fff;border:3px solid #3c4a5a;border-radius:14px;font:inherit}
+.aj-switch label{flex:1;min-height:52px;display:flex;align-items:center}
+.aj-project-edit{min-width:0}
 @media (min-width:700px){.aj-wrap{padding:30px 24px 70px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 """
@@ -854,6 +1120,8 @@ PUBLIC_JS = """
   if(!form){return;}
   var textEl=document.getElementById('aj-text');
   var langEl=document.getElementById('aj-lang');
+  var engineEl=document.getElementById('aj-engine');
+  var voiceDataEl=document.getElementById('aj-voice-data');
   var voiceEl=document.getElementById('aj-voice');
   var playBtn=document.getElementById('aj-play');
   var dlBtn=document.getElementById('aj-download');
@@ -861,6 +1129,8 @@ PUBLIC_JS = """
   var alertEl=document.getElementById('aj-alert');
   var audioEl=document.getElementById('aj-audio');
   var counter=document.getElementById('aj-counter');
+  var direct=document.getElementById('aj-direct');
+  var directLabel=document.getElementById('aj-direct-label');
   var blobUrl=null, lastName='aj-speech', busy=false, unlocked=false;
 
   var SILENT='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQAAAAA=';
@@ -883,22 +1153,53 @@ PUBLIC_JS = """
   }
   function setBusy(value){
     busy=value;
-    if(playBtn){playBtn.disabled=value;playBtn.textContent=value?'Working...':'Play';}
+    if(playBtn){playBtn.setAttribute('aria-disabled',String(value));}
     if(dlBtn){dlBtn.disabled=value;}
+    for(var control of [textEl,langEl,voiceEl,engineEl,direct]) {
+      if(control && (control.type!=='hidden') && (control!==engineEl||engineEl.value)) control.disabled=value;
+    }
   }
   function unlock(){
     if(unlocked||!audioEl){return;}
     unlocked=true;
     try{audioEl.src=SILENT;var p=audioEl.play();if(p&&p.catch){p.catch(function(){});}}catch(e){}
   }
+  function syncDirect(){if(directLabel) directLabel.hidden=engineEl.value!=='free';}
+  function invalidateAudio(){
+    if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl=null; }
+    if (audioEl) { audioEl.pause(); audioEl.removeAttribute('src'); audioEl.hidden=true; }
+    if (statusEl) statusEl.textContent='';
+  }
+  function refreshVoices() {
+    invalidateAudio();
+    syncDirect();
+    if (!engineEl || !voiceEl || !voiceDataEl) return;
+    var map=JSON.parse(voiceDataEl.textContent);
+    var list=(map[engineEl.value]||{})[langEl.value]||[];
+    var current=voiceEl.value;
+    voiceEl.replaceChildren();
+    for (var entry of list) voiceEl.add(new Option(entry[1], entry[0]));
+    var choices=list.map(function(entry){return entry[0];});
+    if (choices.includes(current)) voiceEl.value=current;
+    else if (choices.includes(voiceDataEl.dataset.default)) voiceEl.value=voiceDataEl.dataset.default;
+    setStatus('Voice list updated. '+list.length+(list.length===1?' voice.':' voices.'));
+  }
+  syncDirect();
+  textEl.addEventListener('input', invalidateAudio);
+  if(voiceEl) voiceEl.addEventListener('change', invalidateAudio);
+  if(direct) direct.addEventListener('change', invalidateAudio);
+  if (engineEl) engineEl.addEventListener('change', refreshVoices);
+  if (langEl) langEl.addEventListener('change', refreshVoices);
   if(textEl&&counter){
-    textEl.addEventListener('input',function(){counter.textContent=textEl.value.length+' of 1500 characters';});
+    textEl.addEventListener('input',function(){counter.textContent=textEl.value.length+' of '+textEl.maxLength+' characters';});
   }
   function payload(mode){
     return JSON.stringify({
       text:textEl?textEl.value:'',
       language:langEl?langEl.value:'en-IN',
-      voice:voiceEl?voiceEl.value:'Achird',
+      engine:engineEl?engineEl.value:'',
+      voice:voiceEl?voiceEl.value:'',
+      read_as_written:!!(direct&&!directLabel.hidden&&direct.checked),
       mode:mode
     });
   }
@@ -928,7 +1229,7 @@ PUBLIC_JS = """
         if(blobUrl){URL.revokeObjectURL(blobUrl);}
         blobUrl=URL.createObjectURL(blob);
         lastName=data.filename||'aj-speech.mp3';
-        if(audioEl){audioEl.src=blobUrl;var p=audioEl.play();if(p&&p.catch){p.catch(function(){});}}
+        if(audioEl){audioEl.hidden=false;audioEl.src=blobUrl;var p=audioEl.play();if(p&&p.catch){p.catch(function(){});}}
         var msg=(data.message||'Audio ready.')+'\\nSpoken in '+data.language+'. Voice '+data.voice+'.';
         setStatus(msg,'ok');
       });
@@ -966,225 +1267,163 @@ PUBLIC_JS = """
 
 
 def esc(value):
-    return (
-        str(value)
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "&quot;")
-    )
+    return html_escape(str(value), quote=True)
 
 
-def _link(kind, value):
-    """Turn a stored contact value into a safe link, or '' when it is blank."""
-    value = (value or "").strip()
-    if not value:
-        return ""
-    if kind == "mail":
-        return "mailto:" + value if "@" in value else ""
-    if kind == "whatsapp":
-        digits = re.sub(r"[^0-9]", "", value)
-        if len(digits) >= 8:
-            return "https://wa.me/" + digits
-        return value if value.startswith("http") else ""
-    if value.startswith("http://") or value.startswith("https://"):
-        return value
-    if kind == "donate":
-        if "." in value and " " not in value:
-            return "https://" + value.lstrip("/")
-        return ""
-    handle = value.lstrip("@")
-    if kind == "instagram":
-        return "https://instagram.com/" + handle
-    if kind == "telegram":
-        return "https://t.me/" + handle
-    return ""
-
-
-def _contact_rows(settings):
-    rows = []
-    for kind, label in (
-        ("instagram", "Instagram"),
-        ("telegram", "Telegram"),
-        ("whatsapp", "WhatsApp"),
-        ("mail", "Mail"),
-    ):
-        href = _link(kind, settings.get(kind))
-        if href:
-            rows.append((label, href))
-    return rows
+def project_url(value):
+    try:
+        u = urllib.parse.urlsplit((value or '').strip())
+        if u.scheme in ('http', 'https') and u.hostname and not u.username and not u.password and not re.search(r'[\s\\]', value):
+            return u.geturl()
+    except ValueError:
+        pass
+    return ''
 
 
 def _head(title):
-    return (
-        '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
-        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        '<meta name="theme-color" content="#000000">\n'
-        "<title>" + esc(title) + "</title>\n<style>" + BASE_CSS + "</style>\n</head>\n"
-    )
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<meta name="theme-color" content="#000000"><title>' + esc(title) + '</title><style>' + BASE_CSS + '</style></head>')
 
 
-def _contact_block(settings):
-    if not settings.get("show_contact", True):
-        return ""
-    rows = _contact_rows(settings)
-    parts = ['<div class="aj-card">\n']
-    parts.append('<details>\n<summary>Contact developer<span class="aj-ml" lang="ml">ഡെവലപ്പറെ ബന്ധപ്പെടുക</span></summary>\n')
-    if rows:
-        parts.append('<ul class="aj-links">\n')
-        for label, href in rows:
-            parts.append('<li><a href="' + esc(href) + '" rel="noopener">' + esc(label) + "</a></li>\n")
-        parts.append("</ul>\n")
-    else:
-        parts.append('<p class="aj-note">Contact details are not filled in yet.</p>\n')
-    parts.append("</details>\n</div>\n")
-    return "".join(parts)
+def _nav(settings, here):
+    tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
+            ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
+    return '<nav class="aj-nav" aria-label="Main"><ul>' + ''.join(
+        '<li><a href="' + href + '"' + (' aria-current="page"' if here == key else '') + '>' + name + '</a></li>'
+        for key, href, name in tabs if key != 'projects' or settings['show_projects']) + '</ul></nav>'
+
+
+def start_page(settings, here, title):
+    return (_head(APP_TITLE + ' | ' + title) + '<body><div class="aj-top" aria-hidden="true"></div>'
+            '<a class="aj-skip" href="#aj-main">Skip to main content</a><div class="aj-wrap">'
+            '<header class="aj-head">' + _nav(settings, here) + '<div class="aj-brand"><h1>AJ Library</h1>'
+            '<p class="aj-byline">Developed by Ajeesh</p></div></header><main id="aj-main" tabindex="-1">')
+
+
+def finish_page(script=''):
+    return ('</main><footer class="aj-footer"><a class="aj-footer-link" href="/feedback">Suggest a new feature</a></footer>'
+            '</div>' + ('<script>' + script + '</script>' if script else '') + '</body></html>')
 
 
 def closed_page(settings):
-    parts = [_head(settings.get("site_name") or APP_TITLE)]
-    parts.append(
-        '<body>\n<div class="aj-top"></div>\n'
-        '<a class="aj-skip" href="#aj-main">Skip to the message</a>\n<div class="aj-wrap">\n'
-    )
-    parts.append(
-        '<header class="aj-head">\n<h1>' + esc(settings.get("site_name") or APP_TITLE) + "</h1>\n</header>\n<main id=\"aj-main\">\n"
-    )
-    parts.append(
-        '<div class="aj-card">\n<p class="aj-lead">'
-        + esc(settings.get("closed_message") or DEFAULT_SETTINGS["closed_message"])
-        + "</p>\n</div>\n"
-    )
-    parts.append(_contact_block(settings))
-    parts.append("</main>\n")
-    parts.append('<footer class="aj-foot">Made by Ajeesh. Audio by Google Gemini.</footer>\n</div>\n</body>\n</html>\n')
-    return "".join(parts)
+    return start_page(settings, '', 'Coming soon') + '<p class="aj-lead">' + esc(settings['closed_message'] or DEFAULT_SETTINGS['closed_message']) + '</p>' + finish_page()
+
+
+def landing_page(settings):
+    return (start_page(settings, 'home', 'Home') + '<p class="aj-lead">Use text-to-speech tools and explore projects by Ajeesh.</p>'
+            '<div class="aj-two aj-home-links"><a class="aj-btn aj-project-open" href="/tts">Text to Speech</a>'
+            + ('<a class="aj-btn aj-contact" href="/projects">My Projects</a>' if settings['show_projects'] else '') + '</div>' + finish_page())
+
+
+def projects_page(settings):
+    cards = []
+    for project in settings['projects']:
+        url = project_url(project['url'])
+        if not project['on'] or not url:
+            continue
+        title = esc(project['title'])
+        label = project['label'] or ('Open on Telegram' if urllib.parse.urlsplit(url).hostname == 't.me' else 'Open')
+        cards.append('<article class="aj-card aj-project"><h3>' + title + '</h3>'
+                     + ('<p>' + esc(project['description']) + '</p>' if project['description'] else '')
+                     + '<a class="aj-btn aj-project-open" href="' + esc(url) + '">' + esc(label)
+                     + '<span class="aj-visually-hidden">: ' + title + '</span></a></article>')
+    return start_page(settings, 'projects', 'My Projects') + '<h2>My Projects</h2>' + (''.join(cards) or '<p>No projects are listed right now.</p>') + finish_page()
+
+
+def developer_page(settings):
+    return (start_page(settings, 'developer', 'Developer') + '<section class="aj-card"><h2>Developer</h2>'
+            '<p>More about the developer is coming soon.</p></section>' + finish_page())
+
+
+def feedback_number(settings):
+    value = settings.get('feedback_number', '').strip()
+    return re.sub(r'[^0-9]', '', value) if re.fullmatch(r'\+?[1-9][0-9 ()-]{7,24}', value) and 8 <= len(re.sub(r'[^0-9]', '', value)) <= 15 else ''
+
+
+FEEDBACK_JS = """
+document.getElementById('feedback-form').addEventListener('submit', function (event) {
+  event.preventDefault();
+  var form = event.currentTarget;
+  var names = ['first', 'last', 'email', 'phone', 'feedback'];
+  var fields = names.map(function (name) { return form.elements.namedItem(name); });
+  var values = fields.map(function (field) { return field.value.trim(); });
+  for (var i of [0, 1, 4]) {
+    if (!values[i]) { document.getElementById('feedback-alert').textContent = 'Enter your first name, last name and feedback.'; fields[i].focus(); return; }
+  }
+  var lines = ['AJ Library feature suggestion', 'Name: ' + values[0] + ' ' + values[1]];
+  if (values[2]) lines.push('Email: ' + values[2]);
+  if (values[3]) lines.push('Phone: ' + values[3]);
+  lines.push('Feedback: ' + values[4]);
+  window.location.assign('https://wa.me/' + form.dataset.number + '?text=' + encodeURIComponent(lines.join('\\n')));
+});
+"""
+
+
+def feedback_page(settings):
+    number = feedback_number(settings)
+    body = ['<section class="aj-card"><h2>Suggest a new feature</h2>']
+    if number:
+        body.append('<p>Send opens WhatsApp with your draft. You can review it there before sending.</p>')
+    else:
+        body.append('<p role="status">Feedback via WhatsApp is not available yet.</p>')
+    body.append('<form method="post" id="feedback-form" data-number="' + esc(number) + '">')
+    for name, label, kind, auto, size, required in (
+        ('first', 'First name', 'text', 'given-name', 60, True), ('last', 'Last name', 'text', 'family-name', 60, True),
+        ('email', 'Email (optional)', 'email', 'email', 120, False), ('phone', 'Phone (optional)', 'tel', 'tel', 35, False),
+    ):
+        body.append(f'<div class="aj-field"><label for="fb-{name}">{label}</label><input id="fb-{name}" name="{name}" type="{kind}" autocomplete="{auto}" maxlength="{size}"' + (' required' if required else '') + '></div>')
+    body.append('<label for="fb-feedback">Feedback</label><textarea id="fb-feedback" name="feedback" maxlength="600" required></textarea>'
+                '<p class="aj-alert" id="feedback-alert" role="alert"></p><button class="aj-btn aj-project-open" type="submit"' + ('' if number else ' disabled') + '>Send</button></form></section>')
+    return start_page(settings, '', 'Suggest a new feature') + ''.join(body) + finish_page(FEEDBACK_JS if number else '')
+
+
+def select_box(id_, label, options, selected, disabled=False):
+    return ('<div class="aj-field"><label for="' + id_ + '">' + label + '</label><select id="' + id_ + '"'
+            + (' disabled' if disabled else '') + '>' + ''.join(
+                '<option value="' + esc(value) + '"' + (' selected' if value == selected else '') + '>' + esc(text) + '</option>'
+                for value, text in options) + '</select></div>')
 
 
 def public_page(settings):
-    play_on = settings.get("show_play", True)
-    download_on = settings.get("show_download", True)
-    lang_on = settings.get("show_language", True)
-    voice_on = settings.get("show_voice", True)
-    donate_on = settings.get("show_donate", False)
-    play_colour = settings.get("play_color") or DEFAULT_SETTINGS["play_color"]
-    download_colour = settings.get("download_color") or DEFAULT_SETTINGS["download_color"]
-    languages = enabled_languages(settings)
-    default_lang = settings.get("default_language")
-    if languages and default_lang not in [item[0] for item in languages]:
-        default_lang = languages[0][0]
-    default_voice = settings.get("default_voice") or "Achird"
-
-    html_parts = [_head(settings.get("site_name") or APP_TITLE)]
-    html_parts.append(
-        '<body>\n<div class="aj-top"></div>\n'
-        '<a class="aj-skip" href="#aj-text">Skip to the text box</a>\n<div class="aj-wrap">\n'
-    )
-
-    banner_text = (settings.get("banner_text") or "").strip()
-    if settings.get("show_banner") and banner_text:
-        html_parts.append(
-            '<div class="aj-banner" role="note">\n<span class="aj-banner-label">Announcement</span>\n'
-            "<p>" + esc(banner_text) + "</p>\n</div>\n"
-        )
-
-    html_parts.append('<header class="aj-head">\n<h1>' + esc(settings.get("site_name") or APP_TITLE) + "</h1>\n")
-    if settings.get("welcome"):
-        html_parts.append('<p class="aj-lead">' + esc(settings["welcome"]) + "</p>\n")
-    if settings.get("welcome_ml"):
-        html_parts.append('<p class="aj-lead-ml" lang="ml">' + esc(settings["welcome_ml"]) + "</p>\n")
-    html_parts.append("</header>\n")
-
-    html_parts.append('<main id="aj-main">\n<form id="aj-form" novalidate>\n<div class="aj-card">\n<h2>Speak your text</h2>\n')
-    html_parts.append(
-        '<div class="aj-field">\n'
-        '<label for="aj-text">Text to speak<span class="aj-ml" lang="ml">സംസാരിക്കേണ്ട വാചകം</span></label>\n'
-        '<textarea id="aj-text" name="text" rows="7" maxlength="1500" aria-describedby="aj-text-hint" '
-        'placeholder="Type or paste your text here"></textarea>\n'
-        '<p class="aj-hint" id="aj-text-hint">Up to 1500 characters. / 1500 അക്ഷരം വരെ.</p>\n'
-        '<p class="aj-counter" id="aj-counter" aria-hidden="true">0 of 1500 characters</p>\n'
-        "</div>\n"
-    )
-
-    if lang_on and languages:
-        options = []
-        for code, name, native, _key in languages:
-            label = name if native == name else name + " / " + native
-            selected = ' selected' if code == default_lang else ""
-            options.append('<option value="' + esc(code) + '"' + selected + ">" + esc(label) + "</option>")
-        html_parts.append(
-            '<div class="aj-field">\n'
-            '<label for="aj-lang">Language to speak in<span class="aj-ml" lang="ml">സംസാരിക്കേണ്ട ഭാഷ</span></label>\n'
-            '<select id="aj-lang" name="language">' + "".join(options) + "</select>\n"
-            '<p class="aj-hint">Your text is translated into this language before it is spoken. / വാചകം ഈ ഭാഷയിലേക്ക് മൊഴിമാറ്റിയ ശേഷം സംസാരിക്കും.</p>\n'
-            "</div>\n"
-        )
-
-    if voice_on:
-        options = []
-        for name, profile in VOICES:
-            selected = ' selected' if name == default_voice else ""
-            options.append(
-                '<option value="' + esc(name) + '"' + selected + ">" + esc(name + " (" + profile + ")") + "</option>"
-            )
-        html_parts.append(
-            '<div class="aj-field">\n'
-            '<label for="aj-voice">Voice<span class="aj-ml" lang="ml">ശബ്ദം</span></label>\n'
-            '<select id="aj-voice" name="voice">' + "".join(options) + "</select>\n"
-            "</div>\n"
-        )
-
-    if play_on:
-        html_parts.append(
-            '<button class="aj-btn aj-play" id="aj-play" type="submit" style="background:'
-            + esc(play_colour)
-            + ";color:"
-            + esc(ink_on(play_colour))
-            + '">Play<span class="aj-ml" lang="ml">പ്ലേ ചെയ്യുക</span></button>\n'
-        )
-    if download_on:
-        html_parts.append(
-            '<button class="aj-btn aj-download" id="aj-download" type="button" style="background:'
-            + esc(download_colour)
-            + ";color:"
-            + esc(ink_on(download_colour))
-            + '">Download audio<span class="aj-ml" lang="ml">ഓഡിയോ ഡൗൺലോഡ്</span></button>\n'
-        )
-    if not play_on and not download_on:
-        html_parts.append(
-            '<p class="aj-off">Play and Download are switched off right now. / പ്ലേയും ഡൗൺലോഡും ഇപ്പോൾ ഓഫ് ആണ്.</p>\n'
-        )
-
-    html_parts.append(
-        '<div class="aj-alert" id="aj-alert" role="alert" aria-live="assertive"></div>\n'
-        '<div class="aj-status" id="aj-status" role="status" aria-live="polite" aria-atomic="true"></div>\n'
-        '<audio id="aj-audio" controls preload="none" aria-label="Speech audio player. It is empty until you press Play."></audio>\n'
-        "</div>\n</form>\n"
-    )
-
-    html_parts.append(_contact_block(settings))
-
-    if donate_on:
-        donate_url = _link("donate", settings.get("donate_url"))
-        label = settings.get("donate_label") or "Donate"
-        note = settings.get("donate_note") or ""
-        html_parts.append('<div class="aj-card">\n<h2>' + esc(label) + "</h2>\n")
-        if note:
-            html_parts.append('<p class="aj-note">' + esc(note) + "</p>\n")
-        if donate_url:
-            html_parts.append(
-                '<a class="aj-btn aj-donate" href="' + esc(donate_url) + '" rel="noopener">' + esc(label) + "</a>\n"
-            )
-        else:
-            html_parts.append('<p class="aj-note">The donate link is not set yet.</p>\n')
-        html_parts.append("</div>\n")
-
-    html_parts.append(
-        "</main>\n"
-        '<footer class="aj-foot">Made by Ajeesh. Audio by Google Gemini.</footer>\n'
-        "</div>\n<script>" + PUBLIC_JS + "</script>\n</body>\n</html>\n"
-    )
-    return "".join(html_parts)
+    languages = enabled_languages(settings) or LANGUAGES
+    default_lang = pick_default(settings['default_language'], [row[0] for row in languages])
+    engines = available_engines(settings)
+    default_engine = pick_default(settings['default_engine'], engines)
+    parts = [start_page(settings, 'speech', 'Text to Speech'), '<section class="aj-card"><h2>Text to Speech</h2>']
+    if settings.get('show_banner') and settings.get('banner_text'):
+        parts.append('<p class="aj-banner"><strong>Announcement:</strong> ' + esc(settings['banner_text']) + '</p>')
+    parts.append('<p>Type or paste text, listen to it as audio, and download it.</p><form id="aj-form" novalidate>'
+                 '<div class="aj-field"><label for="aj-text">Text to speak</label>'
+                 f'<textarea id="aj-text" rows="6" maxlength="{MAX_CHARS}" aria-describedby="aj-text-hint"></textarea>'
+                 f'<p class="aj-hint" id="aj-text-hint">Up to {MAX_CHARS} characters</p>'
+                 f'<p class="aj-counter" id="aj-counter" aria-hidden="true">0 of {MAX_CHARS} characters</p></div>')
+    parts.append('<div class="aj-two aj-actions">')
+    for key, id_, label, colour, kind in (('show_play', 'aj-play', 'Play', settings['play_color'], 'submit'),
+                                              ('show_download', 'aj-download', 'Download', settings['download_color'], 'button')):
+        if settings[key]:
+            parts.append(f'<button class="aj-btn" id="{id_}" type="{kind}" style="background:{colour};color:{ink_on(colour)}"' + ('' if engines else ' disabled') + f'>{label}</button>')
+    parts.append('</div><div class="aj-two aj-choices">')
+    parts.append(select_box('aj-lang', 'Language', [(code, name) for code, name, _ in languages], default_lang)
+                 if settings['show_language'] else '<input type="hidden" id="aj-lang" value="' + esc(default_lang) + '">')
+    if settings['show_voice']:
+        parts.append(select_box('aj-voice', 'Voice', engine_voices(default_engine, default_lang), settings['default_voice']))
+    parts.append('</div>')
+    if settings['show_engine']:
+        options = [(engine, ENGINE_NAMES[engine]) for engine in engines]
+        parts.append(select_box('aj-engine', 'Engine', options or [('', 'No engines are available')], default_engine, not engines))
+    else:
+        parts.append('<input type="hidden" id="aj-engine" value="' + esc(default_engine) + '">')
+    if 'free' in engines:
+        parts.append('<label id="aj-direct-label" class="aj-switch" hidden><input type="checkbox" id="aj-direct">'
+                     'My text is already in the selected language. Read it without translation.</label>')
+    data = {engine: {code: engine_voices(engine, code) for code, _, _ in languages} for engine in engines}
+    parts.append('<script type="application/json" id="aj-voice-data" data-default="' + esc(settings['default_voice']) + '">'
+                 + json.dumps(data).replace('<', '\\u003c') + '</script>')
+    parts.append('<div class="aj-alert" id="aj-alert" role="alert"></div>'
+                 '<div class="aj-status" id="aj-status" role="status" aria-live="polite" aria-atomic="true"></div>'
+                 '<audio id="aj-audio" controls hidden preload="none" aria-label="Speech audio player"></audio></form></section>')
+    return ''.join(parts) + finish_page(PUBLIC_JS)
 
 
 ADMIN_JS = """
@@ -1204,10 +1443,10 @@ ADMIN_JS = """
 })();
 """
 
-SITE_FIELDS = ["site_name", "welcome", "welcome_ml", "closed_message", "banner_text"]
+SITE_FIELDS = ["closed_message", "banner_text"]
 COLOUR_FIELDS = ["play_color", "download_color"]
 LIMIT_FIELDS = ["daily_cap"]
-CONTACT_FIELDS = ["instagram", "telegram", "whatsapp", "mail"]
+CONTACT_FIELDS = ["feedback_number"]
 DONATE_FIELDS = ["donate_label", "donate_note", "donate_url"]
 SELECT_FIELDS = ["default_language", "default_voice"]
 
@@ -1215,18 +1454,19 @@ SELECT_FIELDS = ["default_language", "default_voice"]
 def admin_login_page(error=""):
     parts = [_head("Admin - " + APP_TITLE), '<body>\n<div class="aj-top"></div>\n'
              '<a class="aj-skip" href="#pw">Skip to the password box</a>\n<div class="aj-wrap">\n']
-    parts.append("<h1>Admin</h1>\n")
+    parts.append(_nav(load_settings(), "admin"))
+    parts.append('<h1>AJ Library</h1><p class="aj-byline">Developed by Ajeesh</p><main><h2>Admin</h2>')
     parts.append('<p class="aj-lead">Enter the admin password to change the app options.</p>\n')
     if error:
         parts.append('<div class="aj-status" data-kind="error" role="alert">' + esc(error) + "</div>\n")
     parts.append(
         '<form method="post" action="/admin/login" class="aj-card">\n<div class="aj-field">\n'
-        '<label for="pw">Password<span class="aj-ml" lang="ml">പാസ്‌വേഡ്</span></label>\n'
+        '<label for="pw">Password</label>\n'
         '<input id="pw" name="password" type="password" autocomplete="current-password" required>\n'
         "</div>\n"
-        '<button class="aj-btn aj-play" type="submit">Log in<span class="aj-ml" lang="ml">ലോഗിൻ</span></button>\n'
+        '<button class="aj-btn aj-play" type="submit">Log in</button>\n'
         "</form>\n"
-        '<p class="aj-foot"><a href="/">Back to the app</a></p>\n</div>\n</body>\n</html>\n'
+        '</main><footer class="aj-footer"><a class="aj-footer-link" href="/feedback">Suggest a new feature</a></footer>\n</div>\n</body>\n</html>\n'
     )
     return "".join(parts)
 
@@ -1234,9 +1474,9 @@ def admin_login_page(error=""):
 def _text_field(key, settings, input_type="text"):
     label = dict(TEXT_KEYS).get(key, key)
     hint = TEXT_HINTS.get(key, "")
-    value = esc(settings.get(key, ""))
+    value = "" if input_type == "password" else esc(settings.get(key, ""))
     parts = ['<div class="aj-field">\n<label for="f-' + key + '">' + esc(label) + "</label>\n"]
-    if key in ("welcome", "welcome_ml", "closed_message", "banner_text"):
+    if key in ("closed_message", "banner_text"):
         parts.append(
             '<textarea id="f-' + key + '" name="' + key + '" rows="2" class="aj-short">' + value + "</textarea>\n"
         )
@@ -1263,21 +1503,22 @@ def admin_settings_page(settings, saved=False, write_ok=True):
     usage = read_usage()
     parts = [_head("Admin - " + APP_TITLE), '<body>\n<div class="aj-top"></div>\n'
              '<a class="aj-skip" href="#aj-settings-start">Skip to the settings</a>\n<div class="aj-wrap">\n']
-    parts.append("<h1>Admin</h1>\n")
+    parts.append(_nav(load_settings(), "admin"))
+    parts.append('<h1>AJ Library</h1><p class="aj-byline">Developed by Ajeesh</p><main><h2>Admin</h2>')
     parts.append('<p class="aj-lead">Change what visitors see, the text on the page, the colours, and the daily limit.</p>\n')
 
     if saved:
         if write_ok:
             parts.append(
-                '<div class="aj-saved" role="status" aria-live="polite">Saved. The public page shows these settings now.</div>\n'
+                '<div class="aj-saved" role="status" aria-live="polite">Saved. These settings apply to this instance.</div>\n'
             )
         else:
             parts.append(
-                '<div class="aj-warn" role="alert">Saved for this server only. It could not be written to storage, so it may reset.</div>\n'
+                '<div class="aj-warn" role="alert">Could not save your changes. Please try again.</div>\n'
             )
 
     parts.append('<form method="post" action="/admin/save">\n')
-    parts.append('<span id="aj-settings-start"></span>\n')
+    parts.append('<span id="aj-settings-start" tabindex="-1"></span>\n')
 
     # Site
     parts.append('<div class="aj-card">\n<h2>Site</h2>\n')
@@ -1293,15 +1534,31 @@ def admin_settings_page(settings, saved=False, write_ok=True):
         parts.append(_switch_row(key, label, settings))
     parts.append("</div>\n")
 
+    # Engines
+    parts.append('<div class="aj-card">\n<h2>Speech engines</h2>\n')
+    for key, label in SWITCH_GROUPS[2][1]:
+        parts.append(_switch_row(key, label, settings))
+    parts.append('<div class="aj-field">\n<label for="f-default_engine">Default engine</label>\n')
+    options = []
+    for value in ENGINE_NAMES:
+        selected = ' selected' if settings.get("default_engine") == value else ""
+        options.append('<option value="' + value + '"' + selected + ">" + esc(ENGINE_NAMES[value]) + "</option>")
+    parts.append('<select id="f-default_engine" name="default_engine">' + "".join(options) + "</select>\n")
+    parts.append('<p class="aj-hint">ElevenLabs is offered to visitors only when its key and voice ID are filled in below.</p>\n</div>\n')
+    for key in ("eleven_key", "eleven_model", "eleven_voice", "azure_key", "azure_region"):
+        parts.append(_text_field(key, settings, "password" if key.endswith("_key") else "text"))
+    parts.append('<p class="aj-hint">Keys entered here can reset on Vercel. For lasting setup, use ELEVEN_KEY or AZURE_KEY in Vercel environment variables. Microsoft also needs a Speech resource region.</p>')
+    parts.append("</div>\n")
+
     # Languages
     parts.append('<div class="aj-card">\n<h2>Languages</h2>\n')
-    for key, label in SWITCH_GROUPS[2][1]:
+    for key, label in SWITCH_GROUPS[3][1]:
         parts.append(_switch_row(key, label, settings))
     parts.append('<div class="aj-field">\n<label for="f-default_language">Default language</label>\n')
     options = []
-    for code, name, native, _key in LANGUAGES:
+    for code, name, _key in LANGUAGES:
         selected = ' selected' if settings.get("default_language") == code else ""
-        options.append('<option value="' + esc(code) + '"' + selected + ">" + esc(name + " / " + native) + "</option>")
+        options.append('<option value="' + esc(code) + '"' + selected + ">" + esc(name) + "</option>")
     parts.append('<select id="f-default_language" name="default_language">' + "".join(options) + "</select>\n")
     parts.append('<p class="aj-hint">The language already chosen when someone opens the page.</p>\n</div>\n')
     parts.append("</div>\n")
@@ -1382,21 +1639,73 @@ def admin_settings_page(settings, saved=False, write_ok=True):
     parts.append("</div>\n")
 
     # Contact
-    parts.append('<div class="aj-card">\n<h2>Contact details</h2>\n')
+    parts.append('<div class="aj-card">\n<h2>Feature suggestions</h2>\n')
     for key in CONTACT_FIELDS:
         parts.append(_text_field(key, settings))
     parts.append("</div>\n")
 
-    # Donate
-    parts.append('<div class="aj-card">\n<h2>Donate</h2>\n')
-    for key in DONATE_FIELDS:
-        parts.append(_text_field(key, settings))
-    parts.append("</div>\n")
+    # Finish settings before the separate project forms.
+    parts.append('<button class="aj-btn aj-play" type="submit">Save settings</button></form>')
 
+    # My Projects
+    projects_list = settings.get("projects") or []
+    parts.append('<div class="aj-card" id="projects">\n<h2>My Projects</h2>\n')
     parts.append(
-        '<button class="aj-btn aj-play" type="submit">Save settings<span class="aj-ml" lang="ml">സേവ് ചെയ്യുക</span></button>\n'
-        "</form>\n"
+        '<p class="aj-hint">These cards appear on the My Projects page. Each one needs a title and a link. '
+        "The button label is the words on the button, for example Open on Telegram.</p>\n"
     )
+    if projects_list:
+        parts.append('<form method="post" action="/admin/projects/save">\n')
+        for index, project in enumerate(projects_list, start=1):
+            pid = esc(project.get("id"))
+            parts.append('<fieldset class="aj-project-edit">\n<legend>Project ' + str(index) + ": "
+                         + esc(project.get("title")) + "</legend>\n")
+            checked = " checked" if project.get("on", True) else ""
+            parts.append(
+                '<div class="aj-switch"><input type="checkbox" id="on-' + pid + '" name="p_on_' + pid + '" value="1"'
+                + checked + '>\n<label for="on-' + pid + '">Show this project</label></div>\n'
+            )
+            for field, label in (
+                ("title", "Title"),
+                ("description", "One-line description"),
+                ("url", "Link"),
+                ("label", "Button label"),
+            ):
+                value = esc(project.get(field, ""))
+                parts.append(
+                    '<div class="aj-field">\n<label for="' + field + "-" + pid + '">' + label + "</label>\n"
+                    '<input type="text" id="' + field + "-" + pid + '" name="p_' + field + "_" + pid
+                    + '" value="' + value + '" autocomplete="off">\n</div>\n'
+                )
+            parts.append("</fieldset>\n")
+        parts.append(
+            '<button class="aj-btn aj-contact" type="submit">Save projects</button>\n</form>\n'
+        )
+        parts.append("<h3>Delete a project</h3>\n")
+        for project in projects_list:
+            pid = esc(project.get("id"))
+            parts.append(
+                '<form method="post" action="/admin/projects/delete" class="aj-inline-form">\n'
+                '<input type="hidden" name="id" value="' + pid + '">\n'
+                '<button class="aj-btn aj-download" type="submit">Delete: ' + esc(project.get("title")) + "</button>\n"
+                "</form>\n"
+            )
+    else:
+        parts.append('<p class="aj-note">No projects yet.</p>\n')
+
+    parts.append('<h3>Add a project</h3>\n<form method="post" action="/admin/projects/add">\n')
+    for field, label in (
+        ("title", "Title"),
+        ("description", "One-line description"),
+        ("url", "Link"),
+        ("label", "Button label"),
+    ):
+        parts.append(
+            '<div class="aj-field">\n<label for="new-' + field + '">' + label + "</label>\n"
+            '<input type="text" id="new-' + field + '" name="' + field + '" autocomplete="off">\n</div>\n'
+        )
+    parts.append('<button class="aj-btn aj-play" type="submit">Add project</button>\n</form>\n')
+    parts.append("</div>\n")
 
     parts.append('<div class="aj-card">\n<h2>Make settings permanent</h2>\n')
     parts.append(
@@ -1413,25 +1722,35 @@ def admin_settings_page(settings, saved=False, write_ok=True):
 
     parts.append(
         '<form method="post" action="/admin/logout">\n'
-        '<button class="aj-btn aj-download" type="submit">Log out<span class="aj-ml" lang="ml">ലോഗ് ഔട്ട്</span></button>\n'
+        '<button class="aj-btn aj-download" type="submit">Log out</button>\n'
         "</form>\n"
     )
-    parts.append('<footer class="aj-foot"><a href="/">Back to the app</a></footer>\n')
+    parts.append('</main><footer class="aj-footer"><a class="aj-footer-link" href="/feedback">Suggest a new feature</a></footer>\n')
     parts.append("</div>\n<script>" + ADMIN_JS + "</script>\n</body>\n</html>\n")
     return "".join(parts)
 
 
 def admin_disabled_page():
     parts = [_head("Admin - " + APP_TITLE), '<body>\n<div class="aj-top"></div>\n<div class="aj-wrap">\n']
-    parts.append("<h1>Admin is off</h1>\n")
+    parts.append(_nav(load_settings(), "admin"))
+    parts.append('<h1>AJ Library</h1><p class="aj-byline">Developed by Ajeesh</p><main><h2>Admin is off</h2>')
     parts.append('<div class="aj-status" role="alert">' + esc(MSG["admin_off"]) + "</div>\n")
-    parts.append('<p class="aj-foot"><a href="/">Back to the app</a></p>\n</div>\n</body>\n</html>\n')
+    parts.append('</main><footer class="aj-footer"><a class="aj-footer-link" href="/feedback">Suggest a new feature</a></footer>\n</div>\n</body>\n</html>\n')
     return "".join(parts)
 
 
 app = Flask(__name__)
 app.json.ensure_ascii = False
 app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES
+app.config["SESSION_COOKIE_SAMESITE"] = "Strict"
+app.config["SESSION_COOKIE_SECURE"] = bool(os.environ.get("VERCEL"))
+
+
+@app.before_request
+def block_cross_site_admin_posts():
+    if request.method == 'POST' and request.path.startswith('/admin/') and request.headers.get('Sec-Fetch-Site') == 'cross-site':
+        return Response('Open the admin page to continue.', status=403)
+
 app.secret_key = os.environ.get("SECRET_KEY") or hashlib.sha256(("aj-tts:" + ADMIN_PASSWORD).encode("utf-8")).hexdigest()
 
 LOGIN_FAILS = {}
@@ -1459,16 +1778,42 @@ def visitor_address():
     return (request.headers.get("x-forwarded-for") or request.remote_addr or "").split(",")[0].strip()
 
 
-@app.route("/")
-def home():
+def view_page(render):
     settings = load_settings()
     try:
         record_visit(visitor_address())
     except Exception:
         pass
-    if not settings.get("site_open", True):
-        return Response(closed_page(settings), mimetype="text/html; charset=utf-8")
-    return Response(public_page(settings), mimetype="text/html; charset=utf-8")
+    html = render(settings) if settings['site_open'] else closed_page(settings)
+    return Response(html, mimetype="text/html")
+
+
+@app.route("/")
+def home():
+    return view_page(landing_page)
+
+
+@app.route("/tts")
+def speech_page():
+    return view_page(public_page)
+
+
+@app.route("/projects")
+def projects():
+    if not load_settings()['show_projects']:
+        return redirect(url_for('home'))
+    return view_page(projects_page)
+
+
+@app.route("/developer")
+def developer():
+    return view_page(developer_page)
+
+
+@app.route("/feedback", methods=["GET", "POST"])
+def feedback():
+    # The browser assembles the WhatsApp draft; never save form fields on the server.
+    return Response(feedback_page(load_settings()), mimetype="text/html")
 
 
 @app.route("/api/health")
@@ -1497,15 +1842,15 @@ def _json(payload, status=200):
 def _fail(message, status, trace):
     """A friendly error, plus the upstream detail when GEMINI_DEBUG is on."""
     body = {"ok": False, "message": message}
-    if DEBUG:
-        body["debug"] = trace[-6:]
+    if DEBUG and _logged_in():
+        body["debug"] = [{k: v for k, v in row.items() if k != "body" or (row.get("status", 0) >= 400 and str(row.get("try", "")).startswith(("text:", "interactions:", "generateContent:")))} for row in trace[-6:]]
     return _json(body, status)
 
 
 def language_name_for(value):
     """The readable language name for a code, for the usage log."""
     text = str(value or "").strip()
-    for code, name, _native, _key in LANGUAGES:
+    for code, name, _key in LANGUAGES:
         if text == code or text == name:
             return name
     return "Default"
@@ -1514,7 +1859,9 @@ def language_name_for(value):
 @app.route("/api/speak", methods=["POST"])
 def api_speak():
     settings = load_settings()
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return _json({"ok": False, "message": MSG["empty"]}, 400)
     mode = "download" if str(data.get("mode") or "").strip().lower() == "download" else "play"
 
     if not settings.get("site_open", True):
@@ -1523,9 +1870,6 @@ def api_speak():
         return _json({"ok": False, "message": MSG["off"]}, 403)
     if mode == "download" and not settings.get("show_download", True):
         return _json({"ok": False, "message": MSG["off"]}, 403)
-    if not API_KEY:
-        return _json({"ok": False, "message": MSG["no_key"]}, 503)
-
     text = str(data.get("text") or "").strip()
     if not text:
         return _json({"ok": False, "message": MSG["empty"]}, 400)
@@ -1541,7 +1885,7 @@ def api_speak():
             "blocked",
             visitor_address(),
         )
-        return _json({"ok": False, "message": MSG["cap"] % (cap, cap)}, 429)
+        return _json({"ok": False, "message": MSG["cap"] % cap}, 429)
 
     languages = enabled_languages(settings) or LANGUAGES
     allowed = [item[0] for item in languages]
@@ -1549,24 +1893,52 @@ def api_speak():
     if lang_code not in allowed:
         lang_code = settings.get("default_language") if settings.get("default_language") in allowed else allowed[0]
     lang_name = "English"
-    for code, name, _native, _key in LANGUAGES:
+    for code, name, _key in LANGUAGES:
         if code == lang_code:
             lang_name = name
             break
 
+    engines = available_engines(settings)
+    engine = str(data.get("engine") or "").strip() if settings["show_engine"] else ""
+    if not engines or (engine and engine not in engines):
+        return _json({"ok": False, "message": "That engine is not available. Choose an enabled engine."}, 403)
+    engine = engine or pick_default(settings["default_engine"], engines)
+
     voice = str(data.get("voice") or "").strip()
-    if voice not in VOICE_NAMES:
-        voice = settings.get("default_voice") or "Achird"
+    if engine == "gemini":
+        if voice not in VOICE_NAMES:
+            voice = settings.get("default_voice") or "Achird"
+    elif engine == "microsoft":
+        voice = pick_default(voice, [v[0] for v in engine_voices(engine, lang_code)])
+    else:
+        voice = "auto"
 
+    direct = engine == 'free' and data.get('read_as_written') is True
+    if not API_KEY and not direct:
+        hint = ('Translation is not set up. Choose Free voices and select Read it without translation if your text is already in the selected language.'
+                if engine == 'free' else MSG['no_key'])
+        return _json({'ok': False, 'message': hint}, 503)
     started = time.time()
+    deadline = started + TOTAL_BUDGET
     trace = []
-    translated, error = translate_text(text, lang_name, lang_code, trace)
-    if error:
-        return _fail(error, 502, trace)
-    if len(translated) > MAX_CHARS * 3:
-        translated = translated[: MAX_CHARS * 3]
 
-    audio, mime, ext, seconds, error = synthesize_speech(translated, voice, trace)
+    def generate():
+        translated, error = (text, None) if direct else translate_text(text, lang_name, lang_code, trace, deadline)
+        if error:
+            if engine == 'free':
+                error += ' If your text is already in the selected language, try Read it without translation.'
+            return None, None, None, 0, error
+        # Preserve the existing translated-text budget independently of the new input cap.
+        translated = translated[:4500]
+        if engine == 'free':
+            return free_speech(translated, lang_code, trace, deadline)
+        if engine == 'eleven':
+            return eleven_speech(translated, settings, trace, deadline)
+        if engine == 'microsoft':
+            return microsoft_speech(translated, lang_code, voice, settings, trace, deadline)
+        return synthesize_speech(translated, voice, trace, deadline)
+
+    audio, mime, ext, seconds, error = bounded_generate(generate, deadline)
     if error or not audio:
         return _fail(error or MSG["speech"], 502, trace)
     if len(audio) > 3200000:
@@ -1583,6 +1955,7 @@ def api_speak():
             "mime": mime,
             "filename": filename,
             "language": lang_name,
+            "engine": engine,
             "voice": voice,
             "seconds": seconds,
             "chars": len(text),
@@ -1666,10 +2039,68 @@ def admin_save():
         current[key] = request.form.get(key) == "1"
     for key, _label in TEXT_KEYS:
         if key in request.form:
-            current[key] = (request.form.get(key) or "").strip()[:600]
+            value = (request.form.get(key) or "").strip()[:600]
+            if value or key not in ("eleven_key", "azure_key"):
+                current[key] = value
     current = _clean_settings(current)
     stored = save_settings(current)
     return redirect(url_for("admin", saved=1, stored=1 if stored else 0))
+
+
+@app.route("/admin/projects/save", methods=["POST"])
+def admin_projects_save():
+    if not _admin_ready() or not _logged_in():
+        return redirect(url_for("admin"))
+    current = load_settings()
+    updated = []
+    for project in current.get("projects") or []:
+        pid = project.get("id")
+        row = dict(project)
+        row["on"] = request.form.get("p_on_" + pid) == "1"
+        for field in ("title", "description", "url", "label"):
+            key = "p_" + field + "_" + pid
+            if key in request.form:
+                row[field] = (request.form.get(key) or "").strip()[:400]
+        updated.append(row)
+    current["projects"] = updated
+    current = _clean_settings(current)
+    save_settings(current)
+    return redirect(url_for("admin", saved=1) + "#projects")
+
+
+@app.route("/admin/projects/add", methods=["POST"])
+def admin_projects_add():
+    if not _admin_ready() or not _logged_in():
+        return redirect(url_for("admin"))
+    current = load_settings()
+    title = (request.form.get("title") or "").strip()
+    url = (request.form.get("url") or "").strip()
+    if title and url:
+        new_id = hashlib.sha1((title + url + str(time.time())).encode("utf-8")).hexdigest()[:8]
+        current.setdefault("projects", []).append(
+            {
+                "id": new_id,
+                "title": title[:120],
+                "description": (request.form.get("description") or "").strip()[:300],
+                "url": url[:400],
+                "label": (request.form.get("label") or "").strip()[:60],
+                "on": True,
+            }
+        )
+        current = _clean_settings(current)
+        save_settings(current)
+    return redirect(url_for("admin", saved=1) + "#projects")
+
+
+@app.route("/admin/projects/delete", methods=["POST"])
+def admin_projects_delete():
+    if not _admin_ready() or not _logged_in():
+        return redirect(url_for("admin"))
+    current = load_settings()
+    target = (request.form.get("id") or "").strip()
+    current["projects"] = [p for p in current.get("projects") or [] if p.get("id") != target]
+    save_settings(current)
+    return redirect(url_for("admin", saved=1) + "#projects")
 
 
 if __name__ == "__main__":

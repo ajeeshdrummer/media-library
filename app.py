@@ -520,96 +520,137 @@ TRANSLATE_SYSTEM = (
     "If the text is already in the target language, reply with the same text unchanged."
 )
 
+# The TTS model to try first, then the documented older one if the name is refused.
+TTS_FALLBACK_MODEL = (os.environ.get("TTS_FALLBACK_MODEL") or "gemini-3.1-flash-tts-preview").strip()
+TEXT_FALLBACK_MODEL = (os.environ.get("TEXT_FALLBACK_MODEL") or "gemini-3.5-flash-lite").strip()
+DEBUG = clean_secret(os.environ.get("GEMINI_DEBUG")) in ("1", "true", "yes", "on")
 
-def _http_post_json(url, payload, timeout):
-    """POST JSON and return (parsed, error_kind, status_code). Never logs the key."""
+
+def _post_json(url, payload, timeout, trace, label):
+    """POST JSON and return (parsed, kind, status). Never logs the key or headers."""
     data = json.dumps(payload).encode("utf-8")
     request_obj = urllib.request.Request(
         url,
         data=data,
-        headers={
-            "Content-Type": "application/json",
-            "x-goog-api-key": API_KEY,
-        },
+        headers={"Content-Type": "application/json", "x-goog-api-key": API_KEY},
         method="POST",
     )
     try:
         with urllib.request.urlopen(request_obj, timeout=timeout) as response:
             body = response.read().decode("utf-8", "replace")
+        trace.append({"try": label, "status": 200, "body": body[:300]})
         return json.loads(body), None, 200
     except urllib.error.HTTPError as exc:
         try:
-            exc.read()
+            text = exc.read().decode("utf-8", "replace")
         except Exception:
-            pass
+            text = ""
+        trace.append({"try": label, "status": exc.code, "body": text[:300]})
         return None, "http", exc.code
-    except urllib.error.URLError:
+    except urllib.error.URLError as exc:
+        trace.append({"try": label, "status": 0, "body": str(getattr(exc, "reason", exc))[:300]})
         return None, "network", 0
-    except Exception:
+    except Exception as exc:
+        trace.append({"try": label, "status": 0, "body": str(exc)[:300]})
         return None, "unknown", 0
+
+
+def _get_bytes(url, timeout):
+    request_obj = urllib.request.Request(url, headers={"x-goog-api-key": API_KEY})
+    with urllib.request.urlopen(request_obj, timeout=timeout) as response:
+        return response.read()
 
 
 def _error_message(kind, code):
     if kind == "network":
         return MSG["network"]
+    if code == 401:
+        return MSG["no_key"]
     if code in (429, 403):
         return MSG["quota"]
     if code in (500, 502, 503, 504, 499):
         return MSG["busy"]
     if kind == "http":
-        return MSG["busy"]
+        return MSG["speech"]
     return MSG["speech"]
+
+
+def _blocks(response):
+    """Every content block from either API shape."""
+    found = []
+    for step in response.get("steps") or []:
+        if isinstance(step, dict):
+            for block in step.get("content") or []:
+                if isinstance(block, dict):
+                    found.append(block)
+    for candidate in response.get("candidates") or []:
+        if isinstance(candidate, dict):
+            for part in (candidate.get("content") or {}).get("parts") or []:
+                if isinstance(part, dict):
+                    found.append(part)
+    for block in response.get("outputs") or []:
+        if isinstance(block, dict):
+            found.append(block)
+    return found
 
 
 def _text_from(response):
     parts = []
-    for step in response.get("steps") or []:
-        if not isinstance(step, dict):
-            continue
-        for block in step.get("content") or []:
-            if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str):
-                parts.append(block["text"])
-    if not parts:
-        for block in response.get("outputs") or []:
-            if isinstance(block, dict) and isinstance(block.get("text"), str):
-                parts.append(block["text"])
+    for block in _blocks(response):
+        if block.get("type") == "text" and isinstance(block.get("text"), str):
+            parts.append(block["text"])
+        elif isinstance(block.get("text"), str) and "inlineData" not in block:
+            parts.append(block["text"])
     return "".join(parts).strip()
 
 
-def translate_text(text, language_name, language_code):
-    """Ask the Gemini text model for the text in the chosen language."""
-    prompt = (
-        "Target language: %s (%s)\n\nText to translate:\n%s"
-        % (language_name, language_code, text)
-    )
-    payload = {
-        "model": TEXT_MODEL,
-        "input": prompt,
-        "system_instruction": TRANSLATE_SYSTEM,
-        "generation_config": {"temperature": 0.1},
-    }
-    response, kind, code = _http_post_json(API_BASE + "/interactions", payload, 45)
-    if response is None:
+def _audio_from(response):
+    """Return (base64_data, mime, sample_rate) from either API shape, or (None, '', 0)."""
+    for block in _blocks(response):
+        inline = block.get("inlineData") or block.get("inline_data")
+        if isinstance(inline, dict) and inline.get("data"):
+            return inline["data"], inline.get("mimeType") or inline.get("mime_type") or "", 24000
+        if block.get("type") == "audio":
+            if block.get("data"):
+                return block["data"], block.get("mime_type") or "", block.get("sample_rate") or 24000
+            uri = block.get("uri")
+            if uri:
+                try:
+                    return base64.b64encode(_get_bytes(uri, 60)).decode("ascii"), block.get("mime_type") or "", 24000
+                except Exception:
+                    return None, "", 0
+    return None, "", 0
+
+
+def translate_text(text, language_name, language_code, trace):
+    """Ask the text model for the text in the chosen language."""
+    prompt = "Target language: %s (%s)\n\nText to translate:\n%s" % (language_name, language_code, text)
+
+    payload = {"model": TEXT_MODEL, "input": prompt, "system_instruction": TRANSLATE_SYSTEM,
+               "generation_config": {"temperature": 0.1}}
+    response, kind, code = _post_json(API_BASE + "/interactions", payload, 45, trace, "text:interactions:" + TEXT_MODEL)
+    if response is not None:
+        translated = _text_from(response)
+        if translated:
+            return translated, None
+    if kind == "http" and code in (429, 403):
         return None, _error_message(kind, code)
-    translated = _text_from(response)
-    if not translated:
-        return None, MSG["translation"]
-    return translated, None
 
-
-def _audio_block(response):
-    for step in response.get("steps") or []:
-        if not isinstance(step, dict):
-            continue
-        for block in step.get("content") or []:
-            if not isinstance(block, dict):
-                continue
-            if block.get("type") == "audio" and block.get("data"):
-                return block
-    for block in response.get("outputs") or []:
-        if isinstance(block, dict) and block.get("data") and block.get("type") == "audio":
-            return block
-    return None
+    for model in (TEXT_MODEL, TEXT_FALLBACK_MODEL):
+        payload = {
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "systemInstruction": {"parts": [{"text": TRANSLATE_SYSTEM}]},
+            "generationConfig": {"temperature": 0.1},
+        }
+        url = API_BASE + "/models/" + model + ":generateContent"
+        response, kind, code = _post_json(url, payload, 45, trace, "text:generateContent:" + model)
+        if response is not None:
+            translated = _text_from(response)
+            if translated:
+                return translated, None
+        if kind == "http" and code in (429, 403):
+            return None, _error_message(kind, code)
+    return None, MSG["translation"]
 
 
 def _wrap_pcm(pcm_bytes, sample_rate):
@@ -623,18 +664,18 @@ def _wrap_pcm(pcm_bytes, sample_rate):
     return buffer.getvalue()
 
 
-def decode_audio(block):
+def decode_audio(data, mime, sample_rate):
     """Return (audio_bytes, mime_type, file_extension, seconds) or (None, ...)."""
     try:
-        raw = base64.b64decode(block.get("data") or "", validate=False)
+        raw = base64.b64decode(data or "", validate=False)
     except Exception:
         return None, None, None, 0
     if not raw:
         return None, None, None, 0
-    mime = (block.get("mime_type") or "").lower()
-    if mime.startswith("audio/mp3") or mime.startswith("audio/mpeg"):
+    mime = (mime or "").lower()
+    if "mp3" in mime or "mpeg" in mime:
         return raw, "audio/mpeg", "mp3", 0
-    if mime.startswith("audio/wav") or raw[:4] == b"RIFF":
+    if "wav" in mime or raw[:4] == b"RIFF":
         seconds = 0
         try:
             with wave.open(io.BytesIO(raw), "rb") as reader:
@@ -643,36 +684,95 @@ def decode_audio(block):
         except Exception:
             pass
         return raw, "audio/wav", "wav", seconds
-    sample_rate = block.get("sample_rate") or 24000
-    wrapped = _wrap_pcm(raw, sample_rate)
-    seconds = int(len(raw) / 2 / float(sample_rate or 24000))
-    return wrapped, "audio/wav", "wav", seconds
+    if "ogg" in mime:
+        return raw, "audio/ogg", "ogg", 0
+    wrapped = _wrap_pcm(raw, sample_rate or 24000)
+    return wrapped, "audio/wav", "wav", int(len(raw) / 2 / float(sample_rate or 24000))
 
 
-def synthesize_speech(text, voice):
+def _tts_payloads(text, voice):
+    """Every request shape worth trying, most likely first. Each is a documented shape."""
+    structured = [
+        {
+            "type": "user_input",
+            "content": [
+                {
+                    "type": "text",
+                    "text": text,
+                    "annotations": [{"type": "speech_metadata", "style": "clear and natural"}],
+                }
+            ],
+        }
+    ]
+    speech_config = {"speech_config": [{"voice": voice}]}
+    return [
+        (
+            "interactions:mp3",
+            API_BASE + "/interactions",
+            {
+                "model": TTS_MODEL,
+                "input": structured,
+                "response_format": {"type": "audio", "mime_type": "audio/mp3", "delivery": "inline"},
+                "generation_config": speech_config,
+            },
+        ),
+        (
+            "interactions:mp3-plain",
+            API_BASE + "/interactions",
+            {
+                "model": TTS_MODEL,
+                "input": structured,
+                "response_format": {"type": "audio", "mime_type": "audio/mp3"},
+                "generation_config": speech_config,
+            },
+        ),
+        (
+            "interactions:wav",
+            API_BASE + "/interactions",
+            {"model": TTS_MODEL, "input": structured, "response_format": {"type": "audio"},
+             "generation_config": speech_config},
+        ),
+        (
+            "generateContent:" + TTS_MODEL,
+            API_BASE + "/models/" + TTS_MODEL + ":generateContent",
+            {
+                "contents": [{"role": "user", "parts": [{"text": text}]}],
+                "generationConfig": {
+                    "responseModalities": ["AUDIO"],
+                    "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
+                },
+            },
+        ),
+        (
+            "generateContent:" + TTS_FALLBACK_MODEL,
+            API_BASE + "/models/" + TTS_FALLBACK_MODEL + ":generateContent",
+            {
+                "contents": [{"role": "user", "parts": [{"text": text}]}],
+                "generationConfig": {
+                    "responseModalities": ["AUDIO"],
+                    "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
+                },
+            },
+        ),
+    ]
+
+
+def synthesize_speech(text, voice, trace):
     """Ask Gemini for spoken audio. Returns (bytes, mime, ext, seconds, error)."""
     last_error = MSG["speech"]
-    for mime in ("audio/mp3", "audio/wav"):
-        payload = {
-            "model": TTS_MODEL,
-            "input": text,
-            "response_format": {"type": "audio", "mime_type": mime},
-            "generation_config": {"speech_config": [{"voice": voice}]},
-        }
-        response, kind, code = _http_post_json(API_BASE + "/interactions", payload, 120)
+    for label, url, payload in _tts_payloads(text, voice):
+        response, kind, code = _post_json(url, payload, 120, trace, label)
         if response is None:
             last_error = _error_message(kind, code)
-            if kind == "http" and code in (400, 404, 415):
-                continue
-            return None, None, None, 0, last_error
-        block = _audio_block(response)
-        if not block:
-            last_error = MSG["speech"]
+            if kind == "http" and code in (429, 403):
+                return None, None, None, 0, last_error
             continue
-        audio, out_mime, ext, seconds = decode_audio(block)
+        data, mime, rate = _audio_from(response)
+        if not data:
+            continue
+        audio, out_mime, ext, seconds = decode_audio(data, mime, rate)
         if audio:
             return audio, out_mime, ext, seconds, None
-        last_error = MSG["speech"]
     return None, None, None, 0, last_error
 
 
@@ -1380,6 +1480,8 @@ def health():
                 "ok": True,
                 "site_open": bool(settings.get("site_open", True)),
                 "has_key": bool(API_KEY),
+                "debug": DEBUG,
+                "tts_fallback_model": TTS_FALLBACK_MODEL,
                 "text_model": TEXT_MODEL,
                 "tts_model": TTS_MODEL,
             }
@@ -1390,6 +1492,14 @@ def health():
 
 def _json(payload, status=200):
     return Response(json.dumps(payload, ensure_ascii=False), status=status, mimetype="application/json")
+
+
+def _fail(message, status, trace):
+    """A friendly error, plus the upstream detail when GEMINI_DEBUG is on."""
+    body = {"ok": False, "message": message}
+    if DEBUG:
+        body["debug"] = trace[-6:]
+    return _json(body, status)
 
 
 def language_name_for(value):
@@ -1449,15 +1559,16 @@ def api_speak():
         voice = settings.get("default_voice") or "Achird"
 
     started = time.time()
-    translated, error = translate_text(text, lang_name, lang_code)
+    trace = []
+    translated, error = translate_text(text, lang_name, lang_code, trace)
     if error:
-        return _json({"ok": False, "message": error}, 502)
+        return _fail(error, 502, trace)
     if len(translated) > MAX_CHARS * 3:
         translated = translated[: MAX_CHARS * 3]
 
-    audio, mime, ext, seconds, error = synthesize_speech(translated, voice)
+    audio, mime, ext, seconds, error = synthesize_speech(translated, voice, trace)
     if error or not audio:
-        return _json({"ok": False, "message": error or MSG["speech"]}, 502)
+        return _fail(error or MSG["speech"], 502, trace)
     if len(audio) > 3200000:
         return _json({"ok": False, "message": MSG["too_long"]}, 400)
 

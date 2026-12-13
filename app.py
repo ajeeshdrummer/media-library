@@ -1152,6 +1152,16 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-metro-bpm-row{display:grid;grid-template-columns:56px minmax(0,1fr) 56px;gap:10px;align-items:stretch}
 .aj-metro-bpm-row .aj-btn{margin:0;min-height:56px;background:#101820;color:#fff;border-color:#4DA3FF;font-size:1.4rem}
 .aj-metro-tap{margin-top:12px;background:#101820;color:#fff;border-color:#4DA3FF}
+.aj-tone{max-width:640px}
+.aj-tone label{display:block;font-weight:700;margin:16px 0 6px;color:#f5f6f9}
+.aj-tone-pair{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:10px}
+.aj-tone-readout{font-size:1.15rem;font-weight:800;color:#f5f6f9;margin:12px 0 4px}
+.aj-tone-safety{border-left:8px solid #FFD400;background:#191500;padding:10px 12px;border-radius:8px;color:#ffe98a;margin:14px 0 0}
+.aj-tone input[type=range]{width:100%;min-height:44px;accent-color:#FFD400}
+.aj-tone-toggle{margin-top:12px}
+.aj-tone-scale,.aj-tone-sweep{background:#101820;color:#fff;border-color:#4DA3FF}
+.aj-tone-scale{margin-top:12px}
+.aj-tone-sweep{margin-top:12px}
 .aj-metro .aj-metro-switch{display:flex;align-items:center;gap:10px;min-height:52px;margin:10px 0 0}
 .aj-metro .aj-metro-switch label{margin:0;font-weight:600}
 .aj-metro-switch input{width:26px;height:26px;flex:0 0 auto;accent-color:#45E08A}
@@ -1338,7 +1348,7 @@ def _head(title):
 
 def _nav(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
-            ('music', '/music', 'Music'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'), ('download', '/download', 'Download'), ('metronome', '/metronome', 'Metronome'), ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
+            ('music', '/music', 'Music'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'), ('download', '/download', 'Download'), ('metronome', '/metronome', 'Metronome'), ('tone', '/tone', 'Tone'), ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
     return '<nav class="aj-nav" aria-label="Main"><ul>' + ''.join(
         '<li><a href="' + href + '"' + (' aria-current="page"' if here == key else '') + '>' + name + '</a></li>'
         for key, href, name in tabs if key != 'projects' or settings['show_projects']) + '</ul></nav>'
@@ -1373,7 +1383,8 @@ def _prefetch_paths(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
             ('music', '/music', 'Music'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'),
             ('download', '/download', 'Download'), ('metronome', '/metronome', 'Metronome'),
-            ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
+            ('tone', '/tone', 'Tone'), ('projects', '/projects', 'My Projects'),
+            ('developer', '/developer', 'Developer')]
     return [href for key, href, _ in tabs if key != here and (key != 'projects' or settings['show_projects'])]
 
 
@@ -2690,6 +2701,339 @@ def metronome_page(settings):
             '</div>']
     return ''.join(page) + finish_page(METRONOME_JS)
 
+# Tone generator, scale player and hearing sweep. Everything runs in the browser with
+# the Web Audio API: no network, nothing starts without a button press, and the volume
+# starts low on purpose.
+TONE_NOTES = ('C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B')
+TONE_OCTAVES = (1, 2, 3, 4, 5, 6, 7, 8)
+TONE_WAVES = (('sine', 'Sine'), ('square', 'Square'), ('triangle', 'Triangle'), ('sawtooth', 'Sawtooth'))
+TONE_SCALES = (
+    ('major', 'Major', (0, 2, 4, 5, 7, 9, 11, 12)),
+    ('minor', 'Minor', (0, 2, 3, 5, 7, 8, 10, 12)),
+    ('chromatic', 'Chromatic', (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)),
+    ('pentatonic', 'Pentatonic', (0, 2, 4, 7, 9, 12)),
+)
+TONE_SAFETY = 'Start quiet. Loud tones can damage your hearing, so begin with the volume low and raise it slowly.'
+
+TONE_JS = """
+(function(){
+  const noteSel=document.getElementById('tone-note');
+  if(!noteSel) return;
+  const octaveSel=document.getElementById('tone-octave');
+  const readout=document.getElementById('tone-readout');
+  const toggle=document.getElementById('tone-toggle');
+  const freqInput=document.getElementById('tone-freq');
+  const freqSlider=document.getElementById('tone-freq-slider');
+  const nearest=document.getElementById('tone-nearest');
+  const waveSel=document.getElementById('tone-wave');
+  const volume=document.getElementById('tone-volume');
+  const status=document.getElementById('tone-status');
+  const scaleRoot=document.getElementById('tone-scale-root');
+  const scaleName=document.getElementById('tone-scale-name');
+  const scaleTempo=document.getElementById('tone-scale-tempo');
+  const scaleToggle=document.getElementById('tone-scale-toggle');
+  const sweepStart=document.getElementById('tone-sweep-start');
+  const sweepStop=document.getElementById('tone-sweep-stop');
+  const safetyText=%s;
+  const SCALES=%s;
+  const MIN_HZ=20, MAX_HZ=20000, SWEEP_SECONDS=10;
+  const state={playing:false,scale:false,sweep:false,freq:440,wave:'sine',volume:0.2};
+  let ctx=null, master=null, analyser=null, osc=null, scaleNodes=[], scaleTimer=null, sweepOsc=null, sweepStarted=0;
+
+  function clamp(value,low,high){return Math.min(high,Math.max(low,value));}
+  function announce(text){status.textContent=text;}
+  function midiFor(noteIndex,octave){return (octave+1)*12+noteIndex;}
+  function freqFor(midi){return 440*Math.pow(2,(midi-69)/12);}
+  function noteNameFor(midi){
+    const index=((midi%%12)+12)%%12, octave=Math.floor(midi/12)-1;
+    return {name:TONE_NOTES[index],octave:octave,label:TONE_NOTES[index]+octave};
+  }
+  const TONE_NOTES=%s;
+
+  function nearestNote(hz){
+    if(!hz||hz<MIN_HZ||hz>MAX_HZ) return '';
+    const midi=Math.round(69+12*Math.log2(hz/440));
+    return noteNameFor(midi).label;
+  }
+  function fmt(hz){
+    if(hz>=1000) return hz.toFixed(0);
+    if(hz>=100) return hz.toFixed(1);
+    return hz.toFixed(2);
+  }
+
+  function ensureAudio(){
+    if(ctx) return true;
+    const Ctor=window.AudioContext||window.webkitAudioContext;
+    if(!Ctor){announce('This browser cannot make tones.');return false;}
+    ctx=new Ctor();
+    master=ctx.createGain();
+    master.gain.value=state.volume*0.5;
+    analyser=ctx.createAnalyser();
+    analyser.fftSize=32768;
+    analyser.smoothingTimeConstant=0;
+    master.connect(analyser);
+    analyser.connect(ctx.destination);
+    return true;
+  }
+  async function resume(){
+    if(!ensureAudio()) return false;
+    if(ctx.state==='suspended'){try{await ctx.resume();}catch(e){return false;}}
+    return true;
+  }
+
+  function stopTone(){
+    if(osc){try{osc.stop();}catch(e){}try{osc.disconnect();}catch(e){}osc=null;}
+    state.playing=false;
+    toggle.textContent='Play';toggle.setAttribute('aria-pressed','false');toggle.setAttribute('aria-label','Play the tone');
+  }
+  function stopScale(){
+    scaleNodes.forEach(function(node){try{node.stop();}catch(e){}try{node.disconnect();}catch(e){}});
+    scaleNodes=[];
+    if(scaleTimer){clearTimeout(scaleTimer);scaleTimer=null;}
+    state.scale=false;
+    scaleToggle.textContent='Play scale';scaleToggle.setAttribute('aria-pressed','false');scaleToggle.setAttribute('aria-label','Play the scale');
+  }
+  function stopSweep(){
+    if(sweepOsc){try{sweepOsc.stop();}catch(e){}try{sweepOsc.disconnect();}catch(e){}sweepOsc=null;}
+    state.sweep=false;
+    sweepStop.disabled=true;
+  }
+  function stopAll(){stopTone();stopScale();stopSweep();}
+
+  function setFreq(hz,fromSlider){
+    const value=clamp(hz,MIN_HZ,MAX_HZ);
+    state.freq=value;
+    if(document.activeElement!==freqInput) freqInput.value=String(Math.round(value*100)/100);
+    if(document.activeElement!==freqSlider) freqSlider.value=String(sliderFor(value));
+    const near=nearestNote(value);
+    nearest.textContent=near?('Nearest note: '+near):'Nearest note: none';
+    if(osc&&ctx) osc.frequency.setTargetAtTime(value,ctx.currentTime,0.01);
+    readout.textContent=(near||'Tone')+' - '+fmt(value)+' Hz';
+    if(fromSlider) freqSlider.setAttribute('aria-valuetext',fmt(value)+' hertz, nearest note '+(near||'none'));
+  }
+  function sliderFor(hz){
+    return clamp(Math.log(hz/MIN_HZ)/Math.log(MAX_HZ/MIN_HZ)*100,0,100);
+  }
+  function hzForSlider(value){
+    return MIN_HZ*Math.pow(MAX_HZ/MIN_HZ,clamp(value,0,100)/100);
+  }
+
+  function announceNote(){
+    const name=noteSel.value+octaveSel.value;
+    const hz=freqFor(midiFor(TONE_NOTES.indexOf(noteSel.value),Number(octaveSel.value)));
+    setFreq(hz,false);
+    announce(name+', '+fmt(hz)+' hertz');
+  }
+
+  async function toggleTone(){
+    if(state.playing){stopTone();announce('Stopped.');return;}
+    if(!(await resume())) return;
+    stopScale();stopSweep();
+    const name=nearestNote(state.freq)||(noteSel.value+octaveSel.value);
+    const hz=state.freq;
+    osc=ctx.createOscillator();
+    osc.type=state.wave;
+    osc.frequency.setValueAtTime(hz,ctx.currentTime);
+    osc.connect(master);
+    osc.start();
+    state.playing=true;
+    toggle.textContent='Stop';toggle.setAttribute('aria-pressed','true');toggle.setAttribute('aria-label','Stop the tone');
+    announce('Playing '+name+' at '+fmt(hz)+' hertz.');
+  }
+
+  async function toggleScale(){
+    if(state.scale){stopScale();announce('Scale stopped.');return;}
+    if(!(await resume())) return;
+    stopTone();stopSweep();
+    const root=scaleRoot.value;
+    const scale=SCALES.filter(function(s){return s[0]===scaleName.value;})[0]||SCALES[0];
+    const rootIndex=TONE_NOTES.indexOf(root);
+    const midi=midiFor(rootIndex,4);
+    const tempo=clamp(Number(scaleTempo.value)||120,30,300);
+    const step=60/tempo;
+    const up=scale[2].map(function(semi){return midi+semi;});
+    const down=up.slice(0,-1).reverse();
+    const sequence=up.concat(down);
+    const start=ctx.currentTime+0.12;
+    scaleNodes=[];
+    sequence.forEach(function(note,i){
+      const node=ctx.createOscillator(), gain=ctx.createGain();
+      node.type=state.wave;
+      node.frequency.value=freqFor(note);
+      const at=start+i*step;
+      gain.gain.setValueAtTime(0.0001,at);
+      gain.gain.exponentialRampToValueAtTime(1,at+0.012);
+      gain.gain.setValueAtTime(1,at+step*0.72);
+      gain.gain.exponentialRampToValueAtTime(0.0001,at+step*0.95);
+      node.connect(gain);gain.connect(master);
+      node.start(at);node.stop(at+step);
+      scaleNodes.push(node);
+    });
+    state.scale=true;
+    scaleToggle.textContent='Stop scale';scaleToggle.setAttribute('aria-pressed','true');scaleToggle.setAttribute('aria-label','Stop the scale');
+    announce('Playing '+root+' '+scale[1].toLowerCase()+', ascending then descending, at '+tempo+' notes per minute.');
+    const total=sequence.length*step;
+    scaleTimer=setTimeout(function(){
+      if(!state.scale) return;
+      stopScale();
+      announce('Scale finished.');
+    },Math.ceil((total+0.4)*1000));
+  }
+
+  async function startSweep(){
+    if(state.sweep) return;
+    if(!(await resume())) return;
+    stopTone();stopScale();
+    sweepOsc=ctx.createOscillator();
+    sweepOsc.type='sine';
+    const now=ctx.currentTime+0.05;
+    sweepOsc.frequency.setValueAtTime(MIN_HZ,now);
+    sweepOsc.frequency.exponentialRampToValueAtTime(MAX_HZ,now+SWEEP_SECONDS);
+    sweepOsc.connect(master);
+    sweepOsc.start(now);
+    sweepOsc.stop(now+SWEEP_SECONDS+0.05);
+    sweepStarted=now;
+    state.sweep=true;
+    sweepStop.disabled=false;
+    announce('Sweep running from 20 hertz up to 20,000 hertz over ten seconds. Keep the volume low.');
+    setTimeout(function(){
+      if(!state.sweep) return;
+      stopSweep();
+      announce('Sweep finished.');
+    },Math.ceil((SWEEP_SECONDS+0.3)*1000));
+  }
+
+  noteSel.addEventListener('change',announceNote);
+  octaveSel.addEventListener('change',announceNote);
+  toggle.addEventListener('click',toggleTone);
+  freqInput.addEventListener('change',function(){
+    setFreq(Number(freqInput.value)||state.freq,false);
+    announce(fmt(state.freq)+' hertz, nearest note '+nearestNote(state.freq));
+  });
+  freqSlider.addEventListener('input',function(){setFreq(hzForSlider(Number(freqSlider.value)),true);});
+  freqSlider.addEventListener('change',function(){
+    announce(fmt(state.freq)+' hertz, nearest note '+nearestNote(state.freq));
+  });
+  waveSel.addEventListener('change',function(){
+    state.wave=waveSel.value;
+    if(osc) osc.type=state.wave;
+    const label=waveSel.options[waveSel.selectedIndex].text.toLowerCase();
+    announce(label+' wave.');
+  });
+  volume.addEventListener('input',function(){
+    state.volume=Number(volume.value)/100;
+    if(master) master.gain.value=state.volume*0.5;
+  });
+  volume.addEventListener('change',function(){announce('Volume '+volume.value+' percent.');});
+  scaleToggle.addEventListener('click',toggleScale);
+  scaleName.addEventListener('change',function(){
+    announce(scaleName.options[scaleName.selectedIndex].text+' scale selected.');
+  });
+  scaleRoot.addEventListener('change',function(){announce('Scale root '+scaleRoot.value+'.');});
+  sweepStart.addEventListener('click',startSweep);
+  sweepStop.addEventListener('click',function(){stopSweep();announce('Sweep stopped.');});
+
+  document.addEventListener('keydown',function(event){
+    const target=event.target;
+    const tag=(target&&target.tagName||'').toUpperCase();
+    const field=tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||(target&&target.isContentEditable);
+    if(field) return;
+    if(event.key===' '||event.key==='Spacebar'){
+      if(tag==='BUTTON'||tag==='A') return;
+      event.preventDefault();
+      if(state.scale){stopScale();announce('Scale stopped.');}
+      else toggleTone();
+    } else if(event.key==='ArrowUp'||event.key==='ArrowDown'){
+      event.preventDefault();
+      const step=event.key==='ArrowUp'?1:-1;
+      const midi=midiFor(TONE_NOTES.indexOf(noteSel.value),Number(octaveSel.value))+step;
+      if(midi<12||midi>119) return;
+      const info=noteNameFor(midi);
+      noteSel.value=info.name;octaveSel.value=String(info.octave);
+      announceNote();
+    }
+  });
+
+  window.ajTone={
+    state:state,
+    get ctx(){return ctx;},
+    measure:function(){
+      if(!analyser) return null;
+      const data=new Float32Array(analyser.frequencyBinCount);
+      analyser.getFloatFrequencyData(data);
+      let best=1,bestValue=-Infinity;
+      for(let i=1;i<data.length;i++){if(data[i]>bestValue){bestValue=data[i];best=i;}}
+      return {hz:best*ctx.sampleRate/analyser.fftSize,db:bestValue,sweepStarted:sweepStarted,now:ctx.currentTime,state:state.sweep?'sweep':(state.scale?'scale':(state.playing?'tone':'idle'))};
+    },
+    measureZero:function(samples){
+      if(!analyser) return null;
+      const buffer=new Float32Array(analyser.fftSize);
+      analyser.getFloatTimeDomainData(buffer);
+      const count=Math.min(samples||8192,buffer.length);
+      const start=buffer.length-count;
+      let crossings=0;
+      for(let i=start+1;i<buffer.length;i++){
+        if(buffer[i-1]<=0&&buffer[i]>0) crossings++;
+      }
+      const seconds=count/ctx.sampleRate;
+      return {hz:crossings/seconds,now:ctx.currentTime,mid:ctx.currentTime-seconds/2,window:seconds};
+    },
+    stopAll:stopAll,
+    freqFor:freqFor,
+    nearest:nearestNote
+  };
+
+  setFreq(Number(freqInput.value)||440,false);
+  announceNote();
+  setTimeout(function(){announce(safetyText);},600);
+})();
+"""
+
+
+def tone_page(settings):
+    notes = ''.join('<option value="%s"%s>%s</option>' % (n, ' selected' if n == 'A' else '', n) for n in TONE_NOTES)
+    octaves = ''.join('<option value="%d"%s>%d</option>' % (n, ' selected' if n == 4 else '', n) for n in TONE_OCTAVES)
+    waves = ''.join('<option value="%s">%s</option>' % (value, esc(name)) for value, name in TONE_WAVES)
+    scales = ''.join('<option value="%s">%s</option>' % (value, esc(name)) for value, name, _ in TONE_SCALES)
+    scale_data = '[' + ','.join('["%s","%s",[%s]]' % (value, name, ','.join(str(s) for s in semis))
+                                for value, name, semis in TONE_SCALES) + ']'
+    page = [start_page(settings, 'tone', 'Tone'),
+            '<h2>Tone</h2>',
+            '<p class="aj-lead">A tone generator, a scale player and a hearing sweep.</p>',
+            '<div class="aj-tone">',
+            '<p class="aj-note aj-tone-safety">' + esc(TONE_SAFETY) + '</p>',
+            '<p id="tone-status" class="aj-visually-hidden" role="status" aria-live="polite" aria-atomic="true"></p>',
+            '<label for="tone-note">Note</label>',
+            '<div class="aj-tone-pair">',
+            '<select id="tone-note">' + notes + '</select>',
+            '<select id="tone-octave" aria-label="Octave">' + octaves + '</select>',
+            '</div>',
+            '<p class="aj-tone-readout" id="tone-readout">A4 - 440.0 Hz</p>',
+            '<button class="aj-btn aj-play aj-tone-toggle" id="tone-toggle" type="button" aria-pressed="false" aria-label="Play the tone">Play</button>',
+            '<label for="tone-freq">Frequency (Hz)</label>',
+            '<input id="tone-freq" type="number" inputmode="numeric" min="20" max="20000" step="1" value="440">',
+            '<input id="tone-freq-slider" type="range" min="0" max="100" step="0.1" value="44.8" aria-label="Frequency slider, 20 to 20,000 hertz">',
+            '<p class="aj-note" id="tone-nearest">Nearest note: A4</p>',
+            '<label for="tone-wave">Waveform</label>',
+            '<select id="tone-wave">' + waves + '</select>',
+            '<label for="tone-volume">Volume</label>',
+            '<input id="tone-volume" type="range" min="0" max="100" step="1" value="20">',
+            '<h3>Scale player</h3>',
+            '<label for="tone-scale-root">Scale root</label>',
+            '<select id="tone-scale-root">' + notes + '</select>',
+            '<label for="tone-scale-name">Scale</label>',
+            '<select id="tone-scale-name">' + scales + '</select>',
+            '<label for="tone-scale-tempo">Notes per minute</label>',
+            '<input id="tone-scale-tempo" type="number" inputmode="numeric" min="30" max="300" step="1" value="120">',
+            '<button class="aj-btn aj-tone-scale" id="tone-scale-toggle" type="button" aria-pressed="false" aria-label="Play the scale">Play scale</button>',
+            '<h3>Hearing sweep</h3>',
+            '<p class="aj-note">A slow sweep from 20 hertz up to 20,000 hertz over ten seconds.</p>',
+            '<button class="aj-btn aj-tone-sweep" id="tone-sweep-start" type="button">Play hearing sweep</button>',
+            '<button class="aj-btn aj-tone-sweep" id="tone-sweep-stop" type="button" disabled>Stop the sweep</button>',
+            '<noscript><p class="aj-note">The tone generator needs JavaScript. Turn JavaScript on to hear it.</p></noscript>',
+            '</div>']
+    return ''.join(page) + finish_page(TONE_JS % (json.dumps(TONE_SAFETY), scale_data, json.dumps(list(TONE_NOTES))))
+
 
 ADMIN_JS = """
 (function(){
@@ -3090,6 +3434,11 @@ def music_batch():
 @app.route("/metronome")
 def metronome():
     return view_page(metronome_page)
+
+
+@app.route("/tone")
+def tone():
+    return view_page(tone_page)
 
 
 @app.route("/download")

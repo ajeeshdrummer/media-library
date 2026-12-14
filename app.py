@@ -1207,6 +1207,9 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-nav a{justify-content:center;border-color:transparent;text-align:center;padding:5px 7px;color:#e0e4eb;font-size:clamp(.73rem,2.8vw,.87rem);line-height:1.25;white-space:nowrap}
 .aj-nav a[aria-current=page]{background:#171b24;border-color:#6389bd;color:#fff;text-decoration:underline;text-underline-offset:4px}
 @media(max-width:360px){.aj-nav ul{column-gap:3px}.aj-nav a{padding-inline:5px;font-size:.70rem}}
+.aj-subtabs{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 16px}
+.aj-subtabs a{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:8px 22px;border:2px solid #3C4A5A;border-radius:12px;color:#e0e4eb;font-weight:700;font-size:1.05rem;text-decoration:none}
+.aj-subtabs a[aria-current=page]{background:#171b24;border-color:#6389bd;color:#fff;text-decoration:underline;text-underline-offset:4px}
 .aj-brand h1{color:#f6f8fc;letter-spacing:-.04em}
 .aj-byline{color:#aab6c7;margin:5px 0 0;font-size:.97rem}
 .aj-users{color:#bcc8d6;margin:0 0 4px;font-size:.9rem;line-height:1.35;overflow-wrap:normal;word-break:normal}
@@ -1461,9 +1464,10 @@ def _head(title):
 
 def _nav(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
-            ('music', '/music', 'Music'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'), ('kids', '/kids', 'Kids'), ('songs', '/songs', 'Songs'), ('download', '/download', 'Download'), ('metronome', '/metronome', 'Metronome'), ('tone', '/tone', 'Tone'), ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
+            ('tracks', '/tracks', 'Tracks'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'), ('kids', '/kids', 'Kids'), ('download', '/download', 'Download'), ('metronome', '/metronome', 'Metronome'), ('tone', '/tone', 'Tone'), ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
+    current = 'tracks' if here in ('music', 'songs') else here
     return '<nav class="aj-nav" aria-label="Main"><ul>' + ''.join(
-        '<li><a href="' + href + '"' + (' aria-current="page"' if here == key else '') + '>' + name + '</a></li>'
+        '<li><a href="' + href + '"' + (' aria-current="page"' if current == key else '') + '>' + name + '</a></li>'
         for key, href, name in tabs if (key != 'projects' or settings['show_projects']) and (key != 'tone' or settings.get('show_tone', True))) + '</ul></nav>'
 
 
@@ -1494,8 +1498,8 @@ NAV_PREFETCH_JS = """
 
 def _prefetch_paths(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
-            ('music', '/music', 'Music'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'),
-            ('songs', '/songs', 'Songs'), ('download', '/download', 'Download'), ('metronome', '/metronome', 'Metronome'),
+            ('tracks', '/tracks', 'Tracks'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'),
+            ('download', '/download', 'Download'), ('metronome', '/metronome', 'Metronome'),
             ('tone', '/tone', 'Tone'), ('projects', '/projects', 'My Projects'),
             ('developer', '/developer', 'Developer')]
     return [href for key, href, _ in tabs if key != here and (key != 'projects' or settings['show_projects']) and (key != 'tone' or settings.get('show_tone', True))]
@@ -1573,6 +1577,21 @@ def projects_page(settings):
                      + '<a class="aj-btn aj-project-open" href="' + esc(url) + '">' + esc(label)
                      + '<span class="aj-visually-hidden">: ' + title + '</span></a></article>')
     return start_page(settings, 'projects', 'My Projects') + '<h2>My Projects</h2>' + (''.join(cards) or '<p>No projects are listed right now.</p>') + finish_page()
+
+
+TRACK_TABS = [('music', '/music', 'Music'), ('songs', '/songs', 'Songs')]
+
+
+def track_tabs(here):
+    """The two tabs inside Tracks. Plain links, marked with aria-current, not fake ARIA tabs."""
+    return ('<nav class="aj-subtabs" aria-label="Tracks">' + ''.join(
+        '<a href="' + href + '"' + (' aria-current="page"' if here == key else '') + '>' + name + '</a>'
+        for key, href, name in TRACK_TABS) + '</nav>')
+
+
+def tracks_page(settings):
+    return (start_page(settings, 'tracks', 'Tracks') + '<h2>Tracks</h2>'
+            + track_tabs('tracks') + finish_page())
 
 
 def developer_page(settings):
@@ -1945,7 +1964,7 @@ def music_rows(tracks):
 
 def music_page(settings):
     tracks, notes, next_sources = load_music(settings)
-    output = [start_page(settings, 'music', 'Music'), '<h2>Music</h2><p class="aj-lead">Play free, openly licensed music and download it where available.</p>']
+    output = [start_page(settings, 'music', 'Music'), '<h2>Music</h2>', track_tabs('music'), '<p class="aj-lead">Play free, openly licensed music and download it where available.</p>']
     output.append('<p id="music-source-notes" class="aj-note aj-music-empty">' + ' '.join(esc(note) for note in notes) + '</p>')
     output.append('<p class="aj-note aj-music-status" id="music-status" role="status" aria-live="polite" aria-atomic="true"></p>')
     if not tracks and not next_sources:
@@ -3332,7 +3351,7 @@ def songs_page(settings):
     # The shell answers immediately; the browser asks /api/songs/batch for the first batch.
     languages = ''.join('<option value="%s"%s>%s</option>' % (value, ' selected' if value == 'malayalam' else '', esc(name))
                         for value, name in SONGS_LANGUAGES)
-    page = [start_page(settings, 'songs', 'Songs'), '<h2>Songs</h2>']
+    page = [start_page(settings, 'songs', 'Songs'), '<h2>Songs</h2>', track_tabs('songs')]
     page.append('<div class="aj-songs-choices">'
                 '<div><label for="songs-religion">Select Religion</label>'
                 '<select id="songs-religion"><option value="christian">Christian Songs</option></select></div>'
@@ -4359,6 +4378,11 @@ def home():
 @app.route("/tts")
 def speech_page():
     return view_page(public_page)
+
+
+@app.route("/tracks")
+def tracks():
+    return view_page(tracks_page)
 
 
 @app.route("/music")

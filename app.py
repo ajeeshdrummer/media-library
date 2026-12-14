@@ -1578,8 +1578,8 @@ PAGE_META = {
             'browser tools, all free and with no account.',
     'speech': 'Turn text into speech in English, Malayalam, Hindi, Tamil, Telugu or Kannada with Microsoft Edge '
               'voices, then play it or download it.',
-    'tracks': 'The listening pages: Music, openly licensed tracks you can download, and Songs, Christian songs '
-              'from the Internet Archive.',
+    'tracks': 'Music World: Tracks, openly licensed music you can download, and Songs, Christian songs from '
+              'the Internet Archive, plus the metronome, tuner and tone generator.',
     'music': 'Play free, openly licensed music from independent artists, and download a track where its licence '
              'allows it.',
     'songs': 'Christian songs from the Internet Archive in 23 languages, including Malayalam, Tamil, Hindi and '
@@ -1774,7 +1774,7 @@ TOOL_KEYS = {'metronome', 'tone', 'tuner', 'tap', 'decibel', 'recorder', 'timer'
 
 def _nav(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
-            ('tracks', '/tracks', 'Tracks'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'), ('kids', '/kids', 'Kids'), ('download', '/download', 'Download'), ('tools', '/tools', 'Tools'), ('projects', '/projects', 'My Projects')]
+            ('tracks', '/tracks', 'Music World'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'), ('kids', '/kids', 'Kids'), ('download', '/download', 'Download'), ('tools', '/tools', 'Tools'), ('projects', '/projects', 'My Projects')]
     current = 'tracks' if here in ('music', 'songs') else ('tools' if here in TOOL_KEYS else here)
     items = ''.join(
         '<li><a href="' + href + '"' + (' aria-current="page"' if current == key else '') + '>' + name + '</a></li>'
@@ -1812,7 +1812,7 @@ NAV_PREFETCH_JS = """
 
 def _prefetch_paths(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
-            ('tracks', '/tracks', 'Tracks'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'),
+            ('tracks', '/tracks', 'Music World'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'),
             ('download', '/download', 'Download'), ('tools', '/tools', 'Tools'),
             ('projects', '/projects', 'My Projects'),
             ('developer', '/developer', 'Developer')]
@@ -1866,7 +1866,7 @@ SECTION_OF = {'music': 'tracks', 'songs': 'tracks', 'speech': 'tts',
               'about': 'home', 'feedback': 'developer'}
 for _tool_key in TOOL_KEYS:
     SECTION_OF[_tool_key] = 'tools'
-SECTION_NAMES = {'home': 'Home', 'tts': 'Text to Speech', 'tracks': 'Tracks', 'radio': 'Radio',
+SECTION_NAMES = {'home': 'Home', 'tts': 'Text to Speech', 'tracks': 'Music World', 'radio': 'Radio',
                  'books': 'Books', 'kids': 'Kids', 'download': 'Download', 'tools': 'Tools',
                  'projects': 'My Projects', 'developer': 'Developer'}
 
@@ -1948,19 +1948,32 @@ def projects_page(settings):
     return start_page(settings, 'projects', 'My Projects') + '<h2>My Projects</h2>' + (''.join(cards) or '<p>No projects are listed right now.</p>') + finish_page()
 
 
-TRACK_TABS = [('music', '/music', 'Music'), ('songs', '/songs', 'Songs')]
+TRACK_TABS = [('music', '/music', 'Tracks'), ('songs', '/songs', 'Songs')]
 
 
 def track_tabs(here):
-    """The two tabs inside Tracks. Plain links, marked with aria-current, not fake ARIA tabs."""
-    return ('<nav class="aj-subtabs" aria-label="Tracks">' + ''.join(
+    """The two tabs inside Music World. Plain links, marked with aria-current, not fake ARIA tabs."""
+    return ('<nav class="aj-subtabs" aria-label="Music World">' + ''.join(
         '<a href="' + href + '"' + (' aria-current="page"' if here == key else '') + '>' + name + '</a>'
         for key, href, name in TRACK_TABS) + '</nav>')
 
 
+MUSIC_TOOLS = [('Metronome', '/metronome'), ('Tuner', '/tools/tuner'), ('Tone generator', '/tone')]
+
+
+def music_tools_card(settings):
+    """The three music tools, reachable from Music World as well as from the Tools page."""
+    links = ''.join('<a href="' + href + '">' + esc(name) + '</a>'
+                    for name, href in MUSIC_TOOLS
+                    if name != 'Tone generator' or settings.get('show_tone', True))
+    return ('<section class="aj-card"><h2>Music tools</h2>'
+            '<p class="aj-note">These work on their own, without leaving the music pages.</p>'
+            '<nav class="aj-subtabs" aria-label="Music tools">' + links + '</nav></section>')
+
+
 def tracks_page(settings):
-    return (start_page(settings, 'tracks', 'Tracks') + '<h2>Tracks</h2>'
-            + track_tabs('tracks') + finish_page())
+    return (start_page(settings, 'tracks', 'Music World') + '<h2>Music World</h2>'
+            + track_tabs('tracks') + music_tools_card(settings) + finish_page())
 
 
 def developer_page(settings):
@@ -2333,7 +2346,7 @@ def music_rows(tracks):
 
 def music_page(settings):
     tracks, notes, next_sources = load_music(settings)
-    output = [start_page(settings, 'music', 'Music'), '<h2>Music</h2>', track_tabs('music'), '<p class="aj-lead">Play free, openly licensed music and download it where available.</p>']
+    output = [start_page(settings, 'music', 'Tracks'), '<h2>Tracks</h2>', track_tabs('music'), '<p class="aj-lead">Play free, openly licensed music and download it where available.</p>']
     output.append('<p id="music-source-notes" class="aj-note aj-music-empty">' + ' '.join(esc(note) for note in notes) + '</p>')
     output.append('<p class="aj-note aj-music-status" id="music-status" role="status" aria-live="polite" aria-atomic="true"></p>')
     if not tracks and not next_sources:
@@ -5780,6 +5793,12 @@ def tools_contrast():
 @app.route("/tools/speech")
 def tools_speech():
     return view_page(speech_to_text_page)
+
+
+@app.route("/tuner")
+def tuner_short():
+    """The tuner has always lived at /tools/tuner; this keeps the short address working."""
+    return redirect("/tools/tuner", code=301)
 
 
 @app.route("/metronome")

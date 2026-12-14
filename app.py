@@ -1382,6 +1382,14 @@ body[data-sec=home] .aj-brand h1{color:var(--accent)}
 #music-next{min-height:2px}
 .aj-music-status:not(:empty){background:#111a28;padding:8px;color:#f0f6ff}
 @media(max-width:350px){.aj-wrap{padding-inline:12px}.aj-music-row{grid-template-columns:36px minmax(0,1fr) 138px;gap:6px}.aj-music-art,.aj-music-art img{width:36px;height:36px}.aj-music-actions .aj-btn{font-size:.7rem}}
+.aj-music-row.aj-artist-row{grid-template-columns:44px minmax(0,1fr) 96px;align-items:center}
+.aj-artist-heading{margin:20px 0 0;font-size:1.1rem;color:var(--accent)}
+.aj-artist-player{margin:14px 0 4px;background:#0d1420;border:1px solid #30333b;border-radius:12px;padding:8px}
+.aj-yt{display:block;width:100%;aspect-ratio:16/9;border:0;border-radius:8px;background:#000}
+.aj-yt-wrap{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden;margin:0 0 4px}
+.aj-yt-wrap iframe,.aj-yt-wrap>div{position:absolute;inset:0;width:100%;height:100%;border:0}
+.aj-artist-fallback{display:inline-block;margin:10px 0 4px;min-height:50px;line-height:1.3;text-align:center}
+@media(max-width:350px){.aj-music-row.aj-artist-row{grid-template-columns:36px minmax(0,1fr) 88px}}
 .aj-music-row.aj-radio-row{grid-template-columns:44px minmax(0,1fr) 70px;align-items:center}
 .aj-book-active{background:#111a28}
 .aj-radio-row .aj-btn{padding:6px;font-size:.8rem;min-height:52px}
@@ -1758,7 +1766,7 @@ def project_url(value):
 # Every public page: its path and its own one-line description. Nothing here claims
 # anything the page does not do.
 PAGE_PATHS = {
-    'home': '/', 'speech': '/tts', 'tracks': '/tracks', 'music': '/music', 'songs': '/songs',
+    'home': '/', 'speech': '/tts', 'tracks': '/tracks', 'music': '/music', 'songs': '/songs', 'artist': '/artist',
     'radio': '/radio', 'books': '/books', 'kids': '/kids', 'download': '/download', 'tools': '/tools',
     'metronome': '/metronome', 'tone': '/tone', 'about': '/about', 'developer': '/developer',
     'projects': '/projects', 'feedback': '/feedback', 'admin': '/admin',
@@ -1774,6 +1782,8 @@ PAGE_META = {
               'voice is free and unlimited; the cloud voices sound better and are limited by a daily count.',
     'tracks': 'Music World: Tracks, openly licensed music you can download, and Songs, Christian songs from '
               'the Internet Archive, plus the metronome, tuner and tone generator.',
+    'artist': 'Pick a language and an artist, then play their songs inside this page. Hindi, Malayalam and '
+              'Tamil to start with.',
     'music': 'Play free, openly licensed music from independent artists, and download a track where its licence '
              'allows it.',
     'songs': 'Christian songs from the Internet Archive in 23 languages, including Malayalam, Tamil, Hindi and '
@@ -2057,7 +2067,7 @@ USERS_JS = """
 """
 
 
-SECTION_OF = {'music': 'tracks', 'songs': 'tracks', 'speech': 'tts',
+SECTION_OF = {'music': 'tracks', 'songs': 'tracks', 'artist': 'tracks', 'speech': 'tts',
               'about': 'home', 'feedback': 'developer'}
 for _tool_key in TOOL_KEYS:
     SECTION_OF[_tool_key] = 'tools'
@@ -2222,7 +2232,7 @@ def projects_page(settings):
     return start_page(settings, 'projects', 'My Projects') + '<h2>My Projects</h2>' + (''.join(cards) or '<p>No projects are listed right now.</p>') + finish_page()
 
 
-TRACK_TABS = [('music', '/music', 'Tracks'), ('songs', '/songs', 'Songs')]
+TRACK_TABS = [('music', '/music', 'Tracks'), ('songs', '/songs', 'Songs'), ('artist', '/artist', 'Artist')]
 
 
 def track_tabs(here):
@@ -4158,6 +4168,343 @@ def songs_page(settings):
     page.append('<noscript><p class="aj-note">The song list needs JavaScript to load. Turn JavaScript on to listen.</p></noscript>')
     page.append('<audio id="song-player" hidden preload="none"></audio>')
     return ''.join(page) + finish_page(SONGS_JS)
+
+# ---------------------------------------------------------------- artist library
+# Songs by artist, played with the YouTube IFrame player inside this page. Nothing is
+# downloaded or re-hosted: the video stays on YouTube and the browser plays it here.
+# Every video below was checked today against YouTube's own oEmbed response, so the title
+# and the channel are the ones YouTube reports, not a guess. The credit is the channel.
+ARTIST_LANGUAGE_ORDER = ('Hindi', 'Malayalam', 'Tamil')
+ARTIST_LIBRARY = {
+    'Hindi': (
+        {'artist': 'Arijit Singh', 'songs': (
+            {'title': 'Humdard (Ek Villain)', 'video': 'FJ55SHCzt88', 'credit': 'T-Series'},
+            {'title': 'Sooraj Dooba Hain', 'video': 'nJZcbidTutE', 'credit': 'T-Series'},
+        )},
+        {'artist': 'Shreya Ghoshal', 'songs': (
+            {'title': 'Bairi Piya', 'video': 'qJa_WD5mNho', 'credit': 'Shreya Ghoshal Official'},
+            {'title': 'O Kanha Re', 'video': '6VD0NDgN-RM', 'credit': 'Shreya Ghoshal Official'},
+        )},
+        {'artist': 'Neha Kakkar', 'songs': (
+            {'title': 'Taaron Ke Shehar', 'video': 'VAZxSoKb65o', 'credit': 'T-Series'},
+            {'title': 'Gali Gali (KGF)', 'video': '1BVgpX4w0Wk', 'credit': 'T-Series'},
+        )},
+    ),
+    'Malayalam': (
+        {'artist': 'K. S. Chithra', 'songs': (
+            {'title': 'Theerame (Malik)', 'video': '18cpx0zI6SY', 'credit': 'Anto Joseph Film Company'},
+            {'title': 'Dhum Dhum Dhum Dooreyetho', 'video': 'oUoYOBOSE_Q', 'credit': 'Malayalam Cassettes'},
+        )},
+        {'artist': 'M. G. Sreekumar', 'songs': (
+            {'title': 'Kanmanipoove (Thudarum)', 'video': 'f3D7QVjso7M', 'credit': 'Sony Music South'},
+            {'title': 'Manipanthalil', 'video': 'I5-zHHvkV9M', 'credit': 'Evergreen Film Songs'},
+        )},
+        {'artist': 'Vijay Yesudas', 'songs': (
+            {'title': 'Nizhale (Drishyam)', 'video': 'qkDDkYrSXh8', 'credit': 'Aashirvad Cinemas'},
+            {'title': 'Oorum Perum Parayathe (Thappana)', 'video': 'GSQKqy10f5A', 'credit': 'Entertainments and Events'},
+        )},
+    ),
+    'Tamil': (
+        {'artist': 'A. R. Rahman', 'songs': (
+            {'title': 'Moongil Thottam (Kadal)', 'video': 'EQ783EHQkng', 'credit': 'Sony Music South'},
+            {'title': 'Anbil Avan (Vinnaithaandi Varuvaayaa)', 'video': 'bXa-wbiXiOw', 'credit': 'Sony Music South'},
+        )},
+        {'artist': 'Sid Sriram', 'songs': (
+            {'title': 'Sivanar', 'video': 'NWmo0u9BhIA', 'credit': 'Sid Sriram'},
+            {'title': 'Theethiriyaai (Brahmastra Tamil)', 'video': '-QnEDRpTMm0', 'credit': 'Sony Music South'},
+        )},
+    ),
+}
+
+
+def youtube_search(query, limit=6):
+    """Server-side YouTube search for later use. The key comes from YOUTUBE_API_KEY only.
+
+    Returns [] when no key is set or the call fails for any reason, so a page that uses it
+    keeps working from the seed list. The key is never written to a page, a log or a reply.
+    """
+    key = clean_secret(os.environ.get('YOUTUBE_API_KEY'))
+    if not key:
+        return []
+    params = urllib.parse.urlencode({
+        'part': 'snippet', 'type': 'video', 'videoEmbeddable': 'true',
+        'maxResults': max(1, min(int(limit or 6), 20)), 'q': query, 'key': key,
+    })
+    try:
+        request_obj = urllib.request.Request('https://www.googleapis.com/youtube/v3/search?' + params,
+                                             headers={'Accept': 'application/json'})
+        with urllib.request.urlopen(request_obj, timeout=4.0) as response:
+            payload = json.loads(response.read(400000))
+    except Exception:
+        return []
+    rows = []
+    for item in payload.get('items') or []:
+        video = (item.get('id') or {}).get('videoId')
+        snippet = item.get('snippet') or {}
+        if not video or not snippet.get('title'):
+            continue
+        rows.append({'title': str(snippet['title'])[:120], 'video': str(video)[:20],
+                     'credit': str(snippet.get('channelTitle') or '')[:60]})
+    return rows
+
+
+def artist_song_row(artist, song):
+    title = esc(song['title'])
+    thumb = 'https://i.ytimg.com/vi/' + song['video'] + '/mqdefault.jpg'
+    return ('<li class="aj-music-row aj-artist-row">'
+            '<div class="aj-music-art" aria-hidden="true"><span>&#9835;</span>'
+            '<img src="' + esc(thumb) + '" alt="" width="44" height="44" loading="lazy" '
+            'referrerpolicy="no-referrer"></div>'
+            '<div class="aj-music-meta"><h3>' + title + '</h3><p>' + esc(artist) + ' - '
+            + esc(song['credit']) + '</p></div>'
+            '<button class="aj-btn aj-play" type="button" aria-label="Play ' + title + ' by ' + esc(artist)
+            + '" data-video="' + esc(song['video']) + '" data-title="' + title + '" data-artist="'
+            + esc(artist) + '">Play</button></li>')
+
+
+def artist_page(settings):
+    languages = list(ARTIST_LANGUAGE_ORDER)
+    default_lang = languages[0]
+    artists = ARTIST_LIBRARY[default_lang]
+    first_artist = artists[0]['artist']
+    parts = [start_page(settings, 'artist', 'Artist'), '<h2>Artist</h2>', track_tabs('artist'),
+             '<p class="aj-lead">Pick a language, then an artist, then a song. It plays here, on this page.</p>',
+             '<section class="aj-card">',
+             '<div class="aj-two aj-artist-controls">',
+             '<div class="aj-field"><label for="artist-lang">Select Language</label>'
+             '<select id="artist-lang">'
+             + ''.join('<option value="' + esc(name) + '"' + (' selected' if name == default_lang else '')
+                       + '>' + esc(name) + '</option>' for name in languages)
+             + '</select></div>',
+             '<div class="aj-field"><label for="artist-name">Select Artist</label>'
+             '<select id="artist-name">'
+             + ''.join('<option value="' + esc(entry['artist']) + '">' + esc(entry['artist']) + '</option>'
+                       for entry in artists)
+             + '</select></div>',
+             '</div>',
+             '<p class="aj-note aj-music-status" id="artist-status" role="status" aria-live="polite" '
+             'aria-atomic="true"></p>',
+             '<div class="aj-artist-player" id="artist-player">'
+             '<p class="aj-note" id="artist-player-note">Nothing is playing yet. Choose a song below.</p>'
+             '</div>']
+    for language in languages:
+        for entry in ARTIST_LIBRARY[language]:
+            shown = language == default_lang and entry['artist'] == first_artist
+            parts.append('<section class="aj-artist-block" data-lang="' + esc(language) + '" data-artist="'
+                         + esc(entry['artist']) + '"' + ('' if shown else ' hidden') + '>'
+                         '<h3 class="aj-artist-heading">' + esc(entry['artist']) + '</h3>'
+                         '<ul class="aj-music-list" role="list" aria-label="Songs by '
+                         + esc(entry['artist']) + '">'
+                         + ''.join(artist_song_row(entry['artist'], song) for song in entry['songs'])
+                         + '</ul></section>')
+    artists_map = {language: [entry['artist'] for entry in ARTIST_LIBRARY[language]] for language in languages}
+    parts.append('<script type="application/json" id="artist-data">'
+                 + json.dumps(artists_map).replace('<', '\\u003c') + '</script>')
+    parts.append('</section>')
+    api_on = '1' if os.environ.get('YOUTUBE_API_KEY') else '0'
+    return (''.join(parts).replace('<section class="aj-card">', '<section class="aj-card" data-artist-api="' + api_on + '">', 1)
+            + finish_page(ARTIST_JS))
+
+
+ARTIST_JS = """
+(function(){
+  var langEl=document.getElementById('artist-lang');
+  var artistEl=document.getElementById('artist-name');
+  var statusEl=document.getElementById('artist-status');
+  var player=document.getElementById('artist-player');
+  var note=document.getElementById('artist-player-note');
+  var dataEl=document.getElementById('artist-data');
+  var blocks=[].slice.call(document.querySelectorAll('.aj-artist-block'));
+  if(!langEl||!artistEl||!dataEl||!blocks.length){return;}
+  var map={};
+  try{map=JSON.parse(dataEl.textContent)||{};}catch(e){map={};}
+  var card=document.querySelector('[data-artist-api]');
+  var apiOn=!!(card&&card.getAttribute('data-artist-api')==='1');
+
+  function setStatus(text){ if(statusEl){statusEl.textContent=text;} }
+  function fillArtists(language){
+    var names=map[language]||[];
+    artistEl.replaceChildren();
+    for(var i=0;i<names.length;i++){ artistEl.add(new Option(names[i], names[i])); }
+    if(names.length){ artistEl.value=names[0]; }
+    return names;
+  }
+  function showBlock(language, artist){
+    var found=null;
+    for(var i=0;i<blocks.length;i++){
+      var block=blocks[i];
+      var match=block.getAttribute('data-lang')===language && block.getAttribute('data-artist')===artist;
+      block.hidden=!match;
+      if(match){found=block;}
+    }
+    return found;
+  }
+  function countSongs(block){ return block?block.querySelectorAll('.aj-music-row').length:0; }
+  function refresh(announce){
+    var block=showBlock(langEl.value, artistEl.value);
+    if(!block){ setStatus('There are no songs for that choice yet.'); return; }
+    if(announce){
+      var n=countSongs(block);
+      setStatus(n+(n===1?' song':' songs')+' by '+artistEl.value+'.');
+    }
+  }
+  function addExtraSongs(block, artist){
+    if(!apiOn||!block){return;}
+    fetch('/api/artists?language='+encodeURIComponent(langEl.value)+'&artist='+encodeURIComponent(artist))
+      .then(function(r){return r.json();})
+      .then(function(data){
+        if(!data||!data.ok||!data.songs){return;}
+        var have={};
+        block.querySelectorAll('button[data-video]').forEach(function(b){have[b.getAttribute('data-video')]=1;});
+        var added=0, list=block.querySelector('ul');
+        data.songs.forEach(function(song){
+          if(have[song.video]){return;}
+          have[song.video]=1;
+          var li=document.createElement('li');
+          li.className='aj-music-row aj-artist-row';
+          li.innerHTML='<div class="aj-music-art" aria-hidden="true"><span>&#9835;</span></div>'
+            +'<div class="aj-music-meta"><h3></h3><p></p></div>'
+            +'<button class="aj-btn aj-play" type="button">Play</button>';
+          li.querySelector('h3').textContent=song.title;
+          li.querySelector('p').textContent=artist+' - '+(song.credit||'YouTube');
+          var button=li.querySelector('button');
+          button.setAttribute('aria-label','Play '+song.title+' by '+artist);
+          button.setAttribute('data-video',song.video);
+          button.setAttribute('data-title',song.title);
+          button.setAttribute('data-artist',artist);
+          list.appendChild(li);
+          added++;
+        });
+        if(added){ setStatus(countSongs(block)+' songs by '+artist+', '+added+' more from YouTube.'); }
+      })
+      .catch(function(){});
+  }
+  langEl.addEventListener('change', function(){
+    var names=fillArtists(langEl.value);
+    refresh(false);
+    setStatus(names.length+(names.length===1?' artist':' artists')+' in '+langEl.value+'.');
+    var block=showBlock(langEl.value, artistEl.value);
+    addExtraSongs(block, artistEl.value);
+  });
+  artistEl.addEventListener('change', function(){
+    refresh(true);
+    addExtraSongs(showBlock(langEl.value, artistEl.value), artistEl.value);
+  });
+  var ytPlayer=null, ytPlaying=false, ytTimer=null, ytCurrent=null, ytWait=null;
+  function ytFallbackLink(){
+    var fb=document.getElementById('artist-fallback');
+    if(!fb){
+      fb=document.createElement('a');
+      fb.id='artist-fallback';
+      fb.className='aj-btn aj-artist-fallback';
+      fb.target='_blank';
+      fb.rel='noopener noreferrer';
+      player.appendChild(fb);
+    }
+    fb.href='https://www.youtube.com/watch?v='+encodeURIComponent(ytCurrent.video);
+    fb.textContent='Open '+ytCurrent.title+' on YouTube';
+    return fb;
+  }
+  function ytFail(){
+    if(!ytCurrent){return;}
+    clearTimeout(ytTimer);
+    setStatus('This song could not play here. Open '+ytCurrent.title+' by '+ytCurrent.artist+' on YouTube instead.');
+    if(note){ note.textContent='The player could not start this video inside the page.'; }
+    ytFallbackLink();
+  }
+  function ytArm(){
+    clearTimeout(ytTimer);
+    ytTimer=setTimeout(function(){ if(!ytPlaying){ ytFail(); } }, 12000);
+  }
+  function ytMount(){
+    if(!ytCurrent){return;}
+    if(ytPlayer&&ytPlayer.loadVideoById){
+      ytPlaying=false;
+      ytPlayer.loadVideoById(ytCurrent.video);
+      ytArm();
+      return;
+    }
+    var wrap=document.createElement('div');
+    wrap.className='aj-yt-wrap';
+    var holder=document.createElement('div');
+    wrap.appendChild(holder);
+    player.insertBefore(wrap, player.firstChild);
+    ytPlayer=new window.YT.Player(holder,{
+      videoId:ytCurrent.video,
+      host:'https://www.youtube-nocookie.com',
+      width:'100%',
+      height:'100%',
+      playerVars:{autoplay:1,playsinline:1,rel:0},
+      events:{
+        onReady:function(e){ try{ e.target.playVideo(); }catch(err){} },
+        onStateChange:function(e){
+          if(e.data===1){
+            ytPlaying=true;
+            clearTimeout(ytTimer);
+            var fb=document.getElementById('artist-fallback');
+            if(fb&&fb.parentNode){ fb.parentNode.removeChild(fb); }
+            if(note){ note.textContent='Playing '+ytCurrent.title+' by '+ytCurrent.artist+', inside this page. The video stays on YouTube.'; }
+            setStatus('Playing '+ytCurrent.title+' by '+ytCurrent.artist+'.');
+          } else if(e.data===0){
+            setStatus('Finished '+ytCurrent.title+' by '+ytCurrent.artist+'.');
+          } else if(e.data===2){
+            setStatus('Paused '+ytCurrent.title+' by '+ytCurrent.artist+'.');
+          }
+        },
+        onError:function(){ ytFail(); }
+      }
+    });
+    ytArm();
+  }
+  function ytPlain(){
+    if(!ytCurrent){return;}
+    clearTimeout(ytTimer);
+    var wrap=document.createElement('div');
+    wrap.className='aj-yt-wrap';
+    var frame=document.createElement('iframe');
+    frame.setAttribute('allow','accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture');
+    frame.setAttribute('allowfullscreen','');
+    frame.title='YouTube player: '+ytCurrent.title+' by '+ytCurrent.artist;
+    frame.src='https://www.youtube-nocookie.com/embed/'+encodeURIComponent(ytCurrent.video)+'?autoplay=1&playsinline=1&rel=0';
+    wrap.appendChild(frame);
+    player.insertBefore(wrap, player.firstChild);
+    setStatus('Trying to play '+ytCurrent.title+' by '+ytCurrent.artist+'. If nothing starts, open it on YouTube with the link below.');
+    if(note){ note.textContent='This page could not confirm that the player started.'; }
+    ytFallbackLink();
+  }
+  function ytLoad(cb){
+    if(window.YT&&window.YT.Player){ cb(false); return; }
+    if(!ytWait){
+      ytWait=[];
+      var s=document.createElement('script');
+      s.src='https://www.youtube.com/iframe_api';
+      s.async=true;
+      s.onerror=function(){ var q=ytWait||[]; ytWait=[]; for(var i=0;i<q.length;i++){ try{ q[i](true); }catch(e){} } };
+      document.head.appendChild(s);
+      window.onYouTubeIframeAPIReady=function(){ var q=ytWait||[]; ytWait=[]; for(var i=0;i<q.length;i++){ try{ q[i](false); }catch(e){} } };
+    }
+    ytWait.push(cb);
+  }
+  blocks.forEach(function(block){
+    block.addEventListener('click', function(event){
+      var button=event.target.closest?event.target.closest('button[data-video]'):null;
+      if(!button){return;}
+      ytCurrent={
+        video:button.getAttribute('data-video'),
+        title:button.getAttribute('data-title'),
+        artist:button.getAttribute('data-artist')
+      };
+      ytPlaying=false;
+      setStatus('Loading '+ytCurrent.title+' by '+ytCurrent.artist+'\u2026');
+      if(note){ note.textContent=''; }
+      ytArm();
+      ytLoad(function(failed){ if(failed){ ytPlain(); } else { ytMount(); } });
+    });
+  });
+  refresh(false);
+})();
+"""
+
 
 # Placeholder download page. It does not download anything yet: the Download button
 # only shows an inline notice, and the maintenance line says so on the page.
@@ -6102,7 +6449,10 @@ def _logged_in():
 @app.after_request
 def _headers(response):
     response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Referrer-Policy"] = "same-origin"
+    # strict-origin-when-cross-origin sends only our origin to other sites
+    # (never the path). same-origin sent nothing at all, which YouTube rejects
+    # as a player configuration error.
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
     if request.path.startswith("/admin"):
         response.headers["Cache-Control"] = "no-store"
@@ -6234,6 +6584,29 @@ def metronome():
 @app.route("/songs")
 def songs():
     return view_page(songs_page)
+
+
+@app.route('/api/artists')
+def artists_api():
+    """The seed songs for one artist, plus extra songs from YouTube when a key is set."""
+    language = (request.args.get('language') or '').strip()
+    artist = (request.args.get('artist') or '').strip()[:80]
+    songs = []
+    for entry in ARTIST_LIBRARY.get(language, ()):
+        if entry['artist'] == artist:
+            songs.extend(dict(song) for song in entry['songs'])
+    source = 'seed'
+    if os.environ.get('YOUTUBE_API_KEY'):
+        source = 'youtube'
+        have = {song['video'] for song in songs}
+        songs.extend(song for song in youtube_search(artist + ' official song') if song['video'] not in have)
+    return _json({'ok': True, 'language': language, 'artist': artist, 'songs': songs, 'source': source})
+
+
+
+@app.route("/artist")
+def artist():
+    return view_page(artist_page)
 
 
 @app.route('/api/songs/batch')

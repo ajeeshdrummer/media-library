@@ -28,6 +28,7 @@ import queue
 import urllib.error
 import urllib.request
 import urllib.parse
+import concurrent.futures
 from html import escape as html_escape
 import wave
 
@@ -1389,13 +1390,19 @@ body[data-sec=home] .aj-brand h1{color:var(--accent)}
 .aj-row-media .aj-music-art img{width:100%;height:100%}
 .aj-row-video{position:absolute;inset:0;background:#000;border-radius:6px;overflow:hidden}
 .aj-row-video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
-.aj-music-row.aj-artist-row{transition:grid-template-columns .22s ease}
-.aj-music-row.aj-artist-row.aj-playing{grid-template-columns:88px minmax(0,1fr) 96px}
-.aj-music-row.aj-artist-row.aj-playing .aj-row-media{width:88px;height:88px}
+.aj-artist-player{margin:14px 0 6px;background:#0d1420;border:1px solid #30333b;border-radius:12px;padding:8px}
+.aj-artist-player[hidden]{display:none}
 .aj-row-fallback{display:inline-block;margin:8px 0 0;min-height:50px;line-height:1.3;text-align:center}
-@media(max-width:350px){.aj-music-row.aj-artist-row.aj-playing{grid-template-columns:72px minmax(0,1fr) 88px}.aj-music-row.aj-artist-row.aj-playing .aj-row-media{width:72px;height:72px}}
+.aj-music-row.aj-pdf-row{grid-template-columns:52px minmax(0,1fr) 94px;align-items:center}
+.aj-pdf-cover{width:52px;height:68px;background:#172134;border-radius:6px;overflow:hidden}
+.aj-pdf-cover img{width:100%;height:100%;object-fit:cover}
+.aj-pdf-actions{display:flex;flex-direction:column;gap:8px}
+.aj-pdf-actions .aj-btn{min-height:50px;padding:8px 6px;font-size:.92rem;text-align:center;display:flex;align-items:center;justify-content:center}
+.aj-pdf-actions .aj-dl{background:#101820;color:#fff;border-color:#4DA3FF}
+@media(max-width:350px){.aj-music-row.aj-pdf-row{grid-template-columns:44px minmax(0,1fr) 86px}.aj-pdf-cover{width:44px;height:58px}}
+
 .aj-yt{display:block;width:100%;aspect-ratio:16/9;border:0;border-radius:8px;background:#000}
-.aj-yt-wrap{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden;margin:0 0 4px}
+.aj-yt-wrap{position:relative;width:100%;aspect-ratio:16/9;min-height:200px;background:#000;border-radius:8px;overflow:hidden;margin:0 0 4px}
 .aj-yt-wrap iframe,.aj-yt-wrap>div{position:absolute;inset:0;width:100%;height:100%;border:0}
 .aj-artist-fallback{display:inline-block;margin:10px 0 4px;min-height:50px;line-height:1.3;text-align:center}
 @media(max-width:350px){.aj-music-row.aj-artist-row{grid-template-columns:36px minmax(0,1fr) 88px}}
@@ -1776,7 +1783,8 @@ def project_url(value):
 # anything the page does not do.
 PAGE_PATHS = {
     'home': '/', 'speech': '/tts', 'tracks': '/tracks', 'music': '/music', 'songs': '/songs', 'artist': '/artist',
-    'radio': '/radio', 'books': '/books', 'kids': '/kids', 'download': '/download', 'tools': '/tools',
+    'radio': '/radio', 'books': '/books', 'pdfbooks': '/pdf-books', 'kids': '/kids', 'download': '/download',
+    'tools': '/tools',
     'metronome': '/metronome', 'tone': '/tone', 'about': '/about', 'developer': '/developer',
     'projects': '/projects', 'feedback': '/feedback', 'admin': '/admin',
     'tuner': '/tools/tuner', 'tap': '/tools/tap', 'decibel': '/tools/decibel',
@@ -1800,6 +1808,8 @@ PAGE_META = {
     'radio': 'Live radio stations by language, played in your browser. Pick a language and press Play.',
     'books': 'Free public-domain audiobooks from LibriVox, streamed from the Internet Archive, playing one '
              'section after another.',
+    'pdfbooks': 'PDF books in Malayalam, English, Hindi and Tamil from the Internet Archive. Pick a language, '
+                'then open or download the PDF.',
     'kids': 'Children\'s stories and songs: LibriVox recordings, plus Malayalam children\'s stories and songs '
             'from the Internet Archive.',
     'download': 'A page for saving video or audio from a link. It is under maintenance at the moment.',
@@ -1988,7 +1998,7 @@ TOOL_KEYS = {'metronome', 'tone', 'tuner', 'tap', 'decibel', 'recorder', 'timer'
 
 def _nav(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
-            ('tracks', '/tracks', 'Music World'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'), ('kids', '/kids', 'Kids'), ('download', '/download', 'Download'), ('tools', '/tools', 'Tools'), ('projects', '/projects', 'My Projects')]
+            ('tracks', '/tracks', 'Music World'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Book Library'), ('kids', '/kids', 'Kids'), ('download', '/download', 'Download'), ('tools', '/tools', 'Tools'), ('projects', '/projects', 'My Projects')]
     current = 'tracks' if here in ('music', 'songs') else ('tools' if here in TOOL_KEYS else here)
     items = ''.join(
         '<li><a href="' + href + '"' + (' aria-current="page"' if current == key else '') + '>' + name + '</a></li>'
@@ -2026,7 +2036,7 @@ NAV_PREFETCH_JS = """
 
 def _prefetch_paths(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
-            ('tracks', '/tracks', 'Music World'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'),
+            ('tracks', '/tracks', 'Music World'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Book Library'),
             ('download', '/download', 'Download'), ('tools', '/tools', 'Tools'),
             ('projects', '/projects', 'My Projects'),
             ('developer', '/developer', 'Developer')]
@@ -2076,12 +2086,12 @@ USERS_JS = """
 """
 
 
-SECTION_OF = {'music': 'tracks', 'songs': 'tracks', 'artist': 'tracks', 'speech': 'tts',
+SECTION_OF = {'music': 'tracks', 'songs': 'tracks', 'artist': 'tracks', 'speech': 'tts', 'pdfbooks': 'books',
               'about': 'home', 'feedback': 'developer'}
 for _tool_key in TOOL_KEYS:
     SECTION_OF[_tool_key] = 'tools'
 SECTION_NAMES = {'home': 'Home', 'tts': 'Text to Speech', 'tracks': 'Music World', 'radio': 'Radio',
-                 'books': 'Books', 'kids': 'Kids', 'download': 'Download', 'tools': 'Tools',
+                 'books': 'Book Library', 'kids': 'Kids', 'download': 'Download', 'tools': 'Tools',
                  'projects': 'My Projects', 'developer': 'Developer'}
 
 
@@ -2241,7 +2251,9 @@ def projects_page(settings):
     return start_page(settings, 'projects', 'My Projects') + '<h2>My Projects</h2>' + (''.join(cards) or '<p>No projects are listed right now.</p>') + finish_page()
 
 
-TRACK_TABS = [('music', '/music', 'Tracks'), ('songs', '/songs', 'Songs'), ('artist', '/artist', 'Artist')]
+# The Artist tab is off the site for now at Ajeesh's request. Its page, data and player code
+# stay in this file so it can be switched back on later by adding one line here.
+TRACK_TABS = [('music', '/music', 'Tracks'), ('songs', '/songs', 'Songs')]
 
 
 def track_tabs(here):
@@ -2249,6 +2261,16 @@ def track_tabs(here):
     return ('<nav class="aj-subtabs" aria-label="Music World">' + ''.join(
         '<a href="' + href + '"' + (' aria-current="page"' if here == key else '') + '>' + name + '</a>'
         for key, href, name in TRACK_TABS) + '</nav>')
+
+
+LIBRARY_TABS = [('books', '/books', 'Audio Books'), ('pdfbooks', '/pdf-books', 'PDF Books')]
+
+
+def library_tabs(here):
+    """The two tabs inside Book Library. Plain links marked with aria-current, not fake ARIA tabs."""
+    return ('<nav class="aj-subtabs" aria-label="Book Library">' + ''.join(
+        '<a href="' + href + '"' + (' aria-current="page"' if here == key else '') + '>' + name + '</a>'
+        for key, href, name in LIBRARY_TABS) + '</nav>')
 
 
 MUSIC_TOOLS = [('Metronome', '/metronome'), ('Tuner', '/tools/tuner'), ('Tone generator', '/tone')]
@@ -3389,7 +3411,8 @@ BOOKS_JS = """
 def books_page(settings):
     # The page shell answers immediately; the browser asks /api/books/batch for the first
     # batch, so no page request waits on the Internet Archive.
-    page = [start_page(settings, 'books', 'Books'), '<h2>Books</h2><p class="aj-lead">' + esc(BOOKS_LEAD) + '</p>']
+    page = [start_page(settings, 'books', 'Audio Books'), '<h2>Book Library</h2>', library_tabs('books'),
+            '<p class="aj-lead">' + esc(BOOKS_LEAD) + '</p>']
     page.append('<p id="book-source-notes" class="aj-note aj-music-empty"></p>')
     page.append('<p class="aj-note aj-music-status" id="book-status" role="status" aria-live="polite" aria-atomic="true"></p>')
     page.append('<ul id="book-list" class="aj-music-list" role="list" aria-label="Audiobooks"></ul>')
@@ -3399,6 +3422,228 @@ def books_page(settings):
     page.append('<noscript><p class="aj-note">The book catalogue needs JavaScript to load. Turn JavaScript on to browse and play books.</p></noscript>')
     page.append('<audio id="book-player" hidden preload="none"></audio>')
     return ''.join(page) + finish_page(BOOKS_JS)
+
+
+# ---------------------------------------------------------------- PDF book library
+# Books come from the Internet Archive, the only source that has Malayalam, English,
+# Hindi and Tamil with direct PDF downloads and no account. Nothing is stored here:
+# the page links straight at archive.org's own download URLs.
+PDF_LANGUAGES = (('ml', 'Malayalam'), ('en', 'English'), ('hi', 'Hindi'), ('ta', 'Tamil'))
+PDF_LANG_NAMES = dict(PDF_LANGUAGES)
+PDF_ROWS = 25
+PDF_CACHE_TTL = 6 * 3600
+PDF_CACHE_MAX = 400
+_PDF_CACHE = {}
+_PDF_LOCK = threading.Lock()
+
+
+def _pdf_cache_get(key):
+    with _PDF_LOCK:
+        entry = _PDF_CACHE.get(key)
+        if not entry:
+            return None
+        if entry['at'] + PDF_CACHE_TTL < time.time():
+            _PDF_CACHE.pop(key, None)
+            return None
+        return entry['value']
+
+
+def _pdf_cache_put(key, value):
+    with _PDF_LOCK:
+        if len(_PDF_CACHE) >= PDF_CACHE_MAX:
+            _PDF_CACHE.clear()
+        _PDF_CACHE[key] = {'at': time.time(), 'value': value}
+
+
+def _pdf_json(url, timeout):
+    request_obj = urllib.request.Request(url, headers={'Accept': 'application/json',
+                                                      'User-Agent': 'AJ-Library/1.0'})
+    with urllib.request.urlopen(request_obj, timeout=timeout) as response:
+        return json.loads(response.read().decode('utf-8', 'replace'))
+
+
+def _pdf_files(identifier):
+    """The real PDF file name and the OCR text file for one item, or None."""
+    try:
+        data = _pdf_json('https://archive.org/metadata/' + urllib.parse.quote(identifier), 5.0)
+    except Exception:
+        return None
+    files = data.get('files') or []
+    pdfs, texts = [], []
+    for entry in files:
+        name = str(entry.get('name') or '')
+        low = name.lower()
+        if low.endswith('.pdf'):
+            pdfs.append(name)
+        elif low.endswith('_djvu.txt'):
+            texts.append(name)
+    if not pdfs:
+        return None
+    return {'pdf': pdfs[0], 'text': texts[0] if texts else ''}
+
+
+def pdf_book_page(lang_code, page):
+    """One page of archive.org PDF books for a language, with real file names.
+
+    Returns {'name', 'rows', 'more', 'total'} or None when archive.org cannot be read.
+    """
+    name = PDF_LANG_NAMES.get(lang_code)
+    if not name:
+        return None
+    key = (lang_code, page)
+    cached = _pdf_cache_get(key)
+    if cached is not None:
+        return cached
+    query = ('mediatype:texts AND format:"Text PDF" AND language:(' + name + ') '
+             'AND NOT collection:inlibrary AND NOT collection:gazette* '
+             'AND NOT collection:parliament*')
+    params = urllib.parse.urlencode([
+        ('q', query), ('fl[]', 'identifier'), ('fl[]', 'title'), ('fl[]', 'creator'),
+        ('fl[]', 'year'), ('rows', str(PDF_ROWS + 10)), ('page', str(page)),
+        ('output', 'json'), ('sort[]', 'downloads desc')])
+    try:
+        data = _pdf_json('https://archive.org/advancedsearch.php?' + params, 8.0)
+        response = data.get('response') or {}
+        docs = response.get('docs') or []
+        total = int(response.get('numFound') or 0)
+    except Exception:
+        return None
+    if not docs:
+        result = {'name': name, 'rows': [], 'more': False, 'total': total}
+        _pdf_cache_put(key, result)
+        return result
+    ids = [str(doc.get('identifier') or '') for doc in docs]
+    # archive.org answers one metadata request per item, so ask for them together and
+    # keep whatever arrives inside the budget rather than letting one slow item stall
+    # the whole page.
+    extras = [None] * len(ids)
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
+            jobs = {pool.submit(_pdf_files, identifier): index for index, identifier in enumerate(ids)}
+            done, pending = concurrent.futures.wait(jobs, timeout=6.0)
+            for job in done:
+                if job.exception() is None:
+                    extras[jobs[job]] = job.result()
+            for job in pending:
+                job.cancel()
+    except Exception:
+        pass
+    rows = []
+    for doc, extra in zip(docs, extras):
+        if not extra or not doc.get('identifier'):
+            continue
+        if len(rows) >= PDF_ROWS:
+            break
+        identifier = str(doc.get('identifier'))
+        creator = doc.get('creator')
+        if isinstance(creator, list):
+            creator = creator[0] if creator else ''
+        creator = str(creator or '')
+        if '://' in creator or creator.lower().startswith('www.'):
+            creator = ''
+        title = str(doc.get('title') or identifier)
+        if ' ' not in title and '_' in title:
+            # archive.org sometimes files a book under its identifier; underscores read badly.
+            title = title.replace('_', ' ')
+        rows.append({
+            'id': identifier,
+            'title': title[:200],
+            'creator': creator[:120],
+            'year': str(doc.get('year') or '')[:10],
+            'cover': 'https://archive.org/services/img/' + urllib.parse.quote(identifier),
+            'pdf': 'https://archive.org/download/' + urllib.parse.quote(identifier) + '/'
+                   + urllib.parse.quote(extra['pdf']),
+            'text': extra['text'],
+        })
+    result = {'name': name, 'rows': rows, 'more': total > page * PDF_ROWS, 'total': total}
+    _pdf_cache_put(key, result)
+    return result
+
+
+PDF_JS = """
+(function(){
+  var langEl=document.getElementById('pdf-lang');
+  var list=document.getElementById('pdf-list');
+  var statusEl=document.getElementById('pdf-status');
+  var moreBtn=document.getElementById('pdf-more');
+  if(!langEl||!list||!statusEl||!moreBtn){return;}
+  var page=1, busy=false, seen={};
+  function setStatus(text){ statusEl.textContent=text; }
+  function make(tag,cls,text){ var e=document.createElement(tag); if(cls){e.className=cls;} if(text!=null){e.textContent=text;} return e; }
+  function buildRow(book){
+    var li=make('li','aj-music-row aj-pdf-row');
+    var cover=make('div','aj-pdf-cover');
+    var img=make('img');
+    img.src=book.cover; img.alt=''; img.width=52; img.height=68; img.loading='lazy';
+    img.setAttribute('referrerpolicy','no-referrer');
+    cover.appendChild(img);
+    var meta=make('div','aj-music-meta');
+    meta.appendChild(make('h3',null,book.title));
+    var sub=[book.creator,book.year].filter(function(v){return !!v;}).join(' - ');
+    meta.appendChild(make('p',null,sub||'Internet Archive'));
+    var actions=make('div','aj-pdf-actions');
+    var open=make('a','aj-btn aj-play','Open');
+    open.href=book.pdf; open.target='_blank'; open.rel='noopener';
+    open.setAttribute('aria-label','Open '+book.title+' as a PDF in a new tab');
+    var dl=make('a','aj-btn aj-dl','Download');
+    dl.href=book.pdf; dl.setAttribute('download','');
+    dl.setAttribute('aria-label','Download '+book.title+' as a PDF');
+    actions.appendChild(open); actions.appendChild(dl);
+    li.appendChild(cover); li.appendChild(meta); li.appendChild(actions);
+    return li;
+  }
+  function load(reset){
+    if(busy){return;}
+    busy=true; moreBtn.disabled=true;
+    if(reset){ page=1; seen={}; list.replaceChildren(); setStatus('Loading books.'); }
+    var name=langEl.options[langEl.selectedIndex]?langEl.options[langEl.selectedIndex].text:langEl.value;
+    fetch('/api/pdfbooks?lang='+encodeURIComponent(langEl.value)+'&page='+page)
+      .then(function(r){return r.json();})
+      .then(function(data){
+        if(!data||!data.ok){ setStatus('The book list could not load. Check the connection and try again.'); moreBtn.hidden=true; return; }
+        var added=0;
+        (data.books||[]).forEach(function(book){
+          if(seen[book.id]){return;}
+          seen[book.id]=1; list.appendChild(buildRow(book)); added++;
+        });
+        var count=list.querySelectorAll('li').length;
+        if(!count){
+          setStatus('No PDF books were found in '+data.name+'. Try another language.');
+          moreBtn.hidden=true;
+          return;
+        }
+        setStatus(count+(count===1?' book':' books')+' in '+data.name+'.');
+        moreBtn.hidden=!data.more;
+      })
+      .catch(function(){ setStatus('The book list could not load. Check the connection and try again.'); moreBtn.hidden=true; })
+      .then(function(){ busy=false; moreBtn.disabled=false; });
+  }
+  langEl.addEventListener('change', function(){ load(true); });
+  moreBtn.addEventListener('click', function(){ page=page+1; load(false); });
+  load(true);
+})();
+"""
+
+
+def pdf_books_page(settings):
+    # The list is fetched by the browser after the shell renders, so a slow archive.org
+    # never holds up the page itself.
+    parts = [start_page(settings, 'pdfbooks', 'PDF Books'), '<h2>Book Library</h2>', library_tabs('pdfbooks'),
+             '<section class="aj-card">',
+             '<div class="aj-field aj-pdf-lang"><label for="pdf-lang">Select Language</label>'
+             '<select id="pdf-lang">'
+             + ''.join('<option value="' + code + '">' + name + '</option>' for code, name in PDF_LANGUAGES)
+             + '</select></div>',
+             '<p class="aj-note aj-music-status" id="pdf-status" role="status" aria-live="polite" '
+             'aria-atomic="true"></p>',
+             '<ul id="pdf-list" class="aj-music-list" role="list" aria-label="PDF books"></ul>',
+             '<p><button class="aj-btn" type="button" id="pdf-more" hidden>Load more</button></p>',
+             '<p class="aj-note">Books come from the Internet Archive. Open shows the PDF in a new tab, '
+             'and Download saves it.</p>',
+             '<noscript><p class="aj-note">The PDF book list needs JavaScript. Turn JavaScript on to browse '
+             'the books.</p></noscript>',
+             '</section>']
+    return ''.join(parts) + finish_page(PDF_JS)
 # Children's listening for the Kids page. Two sources only: LibriVox's public-domain
 # children's recordings, and the two Malayalam children's collections on the Internet
 # Archive. Audio streams from the Internet Archive; nothing is copied here.
@@ -4293,6 +4538,7 @@ def artist_page(settings):
              '</div>',
              '<p class="aj-note aj-music-status" id="artist-status" role="status" aria-live="polite" '
              'aria-atomic="true"></p>',
+             '<div class="aj-artist-player" id="artist-player" hidden></div>',
              ]
     for language in languages:
         for entry in ARTIST_LIBRARY[language]:
@@ -4398,12 +4644,11 @@ ARTIST_JS = """
     addExtraSongs(showBlock(langEl.value, artistEl.value), artistEl.value);
   });
   var currentRow=null, ytPlayer=null, ytPlaying=false, ytTimer=null, ytData=null, ytWait=null;
-  // The video plays inside the song row's picture slot, which is deliberately smaller
-  // than the 200x200 px minimum YouTube documents for embedded players. Ajeesh asked
-  // for the video in the row instead of a large block above the list, and accepted
-  // that smaller size, so the row grows only as far as the slot needs.
+  var playerEl=document.getElementById('artist-player');
+  // The player is a block above the song list, the full width of the content area, and
+  // only exists while a song is playing. It is not squeezed into the row: YouTube asks
+  // for an embedded player of at least 200x200 px and a row thumbnail is far smaller.
   function rowButton(row){ return row?row.querySelector('button[data-video]'):null; }
-  function rowSlot(row){ return row?row.querySelector('.aj-row-video'):null; }
   function labelButton(row, text, name){
     var b=rowButton(row);
     if(!b){return;}
@@ -4413,10 +4658,6 @@ ARTIST_JS = """
   function restoreRow(row){
     if(!row){return;}
     row.classList.remove('aj-playing');
-    var slot=rowSlot(row);
-    if(slot){ slot.hidden=true; slot.innerHTML=''; }
-    var art=row.querySelector('.aj-music-art');
-    if(art){ art.hidden=false; }
     var b=rowButton(row);
     if(b){ labelButton(row,'Play','Play '+b.getAttribute('data-title')+' by '+b.getAttribute('data-artist')); }
   }
@@ -4437,10 +4678,16 @@ ARTIST_JS = """
     a.setAttribute('aria-label','Open '+ytData.title+' by '+ytData.artist+' on YouTube');
     meta.appendChild(a);
   }
+  function hidePlayer(){
+    if(!playerEl){return;}
+    playerEl.hidden=true;
+    playerEl.replaceChildren();
+  }
   function destroyPlayer(){
     clearTimeout(ytTimer);
     ytPlaying=false;
     if(ytPlayer){ try{ ytPlayer.destroy(); }catch(e){} ytPlayer=null; }
+    hidePlayer();
   }
   function stopAll(){
     destroyPlayer();
@@ -4462,11 +4709,13 @@ ARTIST_JS = """
     ytTimer=setTimeout(function(){ if(!ytPlaying){ fail(); } }, 12000);
   }
   function mount(){
-    if(!currentRow||!ytData){return;}
-    var slot=rowSlot(currentRow);
-    if(!slot){return;}
+    if(!currentRow||!ytData||!playerEl){return;}
+    var wrap=document.createElement('div');
+    wrap.className='aj-yt-wrap';
     var holder=document.createElement('div');
-    slot.appendChild(holder);
+    wrap.appendChild(holder);
+    playerEl.replaceChildren(wrap);
+    playerEl.hidden=false;
     ytPlayer=new window.YT.Player(holder,{
       videoId:ytData.video,
       host:'https://www.youtube-nocookie.com',
@@ -4476,7 +4725,7 @@ ARTIST_JS = """
       events:{
         onReady:function(e){
           try{
-            var frame=slot.querySelector('iframe');
+            var frame=wrap.querySelector('iframe');
             if(frame){ frame.setAttribute('title','YouTube video: '+ytData.title+' by '+ytData.artist); }
             e.target.playVideo();
           }catch(err){}
@@ -4523,10 +4772,6 @@ ARTIST_JS = """
     currentRow=row;
     ytPlaying=false;
     row.classList.add('aj-playing');
-    var art=row.querySelector('.aj-music-art');
-    if(art){ art.hidden=true; }
-    var slot=rowSlot(row);
-    if(slot){ slot.hidden=false; slot.innerHTML=''; }
     clearFallback(row);
     setStatus('Loading '+ytData.title+' by '+ytData.artist+'\u2026');
     arm();
@@ -6714,6 +6959,28 @@ def kids_batch():
     return _json({'rows': kid_rows(items), 'next': following, 'note': note})
 
 
+@app.route('/api/pdfbooks')
+def pdfbooks_api():
+    if not load_settings()['site_open']:
+        return _json({'ok': False}, 503)
+    lang = (request.args.get('lang') or '').strip().lower()
+    if lang not in PDF_LANG_NAMES:
+        return _json({'ok': False, 'error': 'unknown language'}, 400)
+    page = request.args.get('page', type=int) or 1
+    if not 1 <= page <= 40:
+        return _json({'ok': False, 'error': 'bad page'}, 400)
+    result = pdf_book_page(lang, page)
+    if result is None:
+        return _json({'ok': False, 'error': 'archive.org could not be read'}, 502)
+    return _json({'ok': True, 'lang': lang, 'name': result['name'], 'page': page,
+                  'total': result['total'], 'more': result['more'], 'books': result['rows']})
+
+
+@app.route("/pdf-books")
+def pdf_books():
+    return view_page(pdf_books_page)
+
+
 @app.route('/api/books/batch')
 def books_batch():
     if not load_settings()['site_open']:
@@ -6749,7 +7016,7 @@ def feedback():
 
 
 SITEMAP_PAGES = [
-    '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/books', '/kids', '/download', '/tools',
+    '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
     '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/speech', '/about', '/developer', '/projects', '/feedback',

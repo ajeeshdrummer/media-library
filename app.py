@@ -123,7 +123,7 @@ DEFAULT_SETTINGS = {
     "telegram": "",
     "feedback_number": "+919633997151",
     "jamendo_client_id": "",
-    "mail": "ajeshdrummer@gmail.com",
+    "mail": "ajeeshdrummer@gmail.com",
     "donate_label": "Donate",
     "donate_note": "If this app helps you, you can support it here.",
     "donate_url": "",
@@ -1384,7 +1384,16 @@ body[data-sec=home] .aj-brand h1{color:var(--accent)}
 @media(max-width:350px){.aj-wrap{padding-inline:12px}.aj-music-row{grid-template-columns:36px minmax(0,1fr) 138px;gap:6px}.aj-music-art,.aj-music-art img{width:36px;height:36px}.aj-music-actions .aj-btn{font-size:.7rem}}
 .aj-music-row.aj-artist-row{grid-template-columns:44px minmax(0,1fr) 96px;align-items:center}
 .aj-artist-heading{margin:20px 0 0;font-size:1.1rem;color:var(--accent)}
-.aj-artist-player{margin:14px 0 4px;background:#0d1420;border:1px solid #30333b;border-radius:12px;padding:8px}
+.aj-row-media{position:relative;width:44px;height:44px;transition:width .22s ease,height .22s ease}
+.aj-row-media .aj-music-art{position:absolute;inset:0}
+.aj-row-media .aj-music-art img{width:100%;height:100%}
+.aj-row-video{position:absolute;inset:0;background:#000;border-radius:6px;overflow:hidden}
+.aj-row-video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.aj-music-row.aj-artist-row{transition:grid-template-columns .22s ease}
+.aj-music-row.aj-artist-row.aj-playing{grid-template-columns:88px minmax(0,1fr) 96px}
+.aj-music-row.aj-artist-row.aj-playing .aj-row-media{width:88px;height:88px}
+.aj-row-fallback{display:inline-block;margin:8px 0 0;min-height:50px;line-height:1.3;text-align:center}
+@media(max-width:350px){.aj-music-row.aj-artist-row.aj-playing{grid-template-columns:72px minmax(0,1fr) 88px}.aj-music-row.aj-artist-row.aj-playing .aj-row-media{width:72px;height:72px}}
 .aj-yt{display:block;width:100%;aspect-ratio:16/9;border:0;border-radius:8px;background:#000}
 .aj-yt-wrap{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden;margin:0 0 4px}
 .aj-yt-wrap iframe,.aj-yt-wrap>div{position:absolute;inset:0;width:100%;height:100%;border:0}
@@ -4252,9 +4261,9 @@ def artist_song_row(artist, song):
     title = esc(song['title'])
     thumb = 'https://i.ytimg.com/vi/' + song['video'] + '/mqdefault.jpg'
     return ('<li class="aj-music-row aj-artist-row">'
-            '<div class="aj-music-art" aria-hidden="true"><span>&#9835;</span>'
+            '<div class="aj-row-media"><div class="aj-music-art" aria-hidden="true"><span>&#9835;</span>'
             '<img src="' + esc(thumb) + '" alt="" width="44" height="44" loading="lazy" '
-            'referrerpolicy="no-referrer"></div>'
+            'referrerpolicy="no-referrer"></div><div class="aj-row-video" hidden></div></div>'
             '<div class="aj-music-meta"><h3>' + title + '</h3><p>' + esc(artist) + ' - '
             + esc(song['credit']) + '</p></div>'
             '<button class="aj-btn aj-play" type="button" aria-label="Play ' + title + ' by ' + esc(artist)
@@ -4284,9 +4293,7 @@ def artist_page(settings):
              '</div>',
              '<p class="aj-note aj-music-status" id="artist-status" role="status" aria-live="polite" '
              'aria-atomic="true"></p>',
-             '<div class="aj-artist-player" id="artist-player">'
-             '<p class="aj-note" id="artist-player-note">Nothing is playing yet. Choose a song below.</p>'
-             '</div>']
+             ]
     for language in languages:
         for entry in ARTIST_LIBRARY[language]:
             shown = language == default_lang and entry['artist'] == first_artist
@@ -4311,8 +4318,6 @@ ARTIST_JS = """
   var langEl=document.getElementById('artist-lang');
   var artistEl=document.getElementById('artist-name');
   var statusEl=document.getElementById('artist-status');
-  var player=document.getElementById('artist-player');
-  var note=document.getElementById('artist-player-note');
   var dataEl=document.getElementById('artist-data');
   var blocks=[].slice.call(document.querySelectorAll('.aj-artist-block'));
   if(!langEl||!artistEl||!dataEl||!blocks.length){return;}
@@ -4362,7 +4367,7 @@ ARTIST_JS = """
           have[song.video]=1;
           var li=document.createElement('li');
           li.className='aj-music-row aj-artist-row';
-          li.innerHTML='<div class="aj-music-art" aria-hidden="true"><span>&#9835;</span></div>'
+          li.innerHTML='<div class="aj-row-media"><div class="aj-music-art" aria-hidden="true"><span>&#9835;</span></div><div class="aj-row-video" hidden></div></div>'
             +'<div class="aj-music-meta"><h3></h3><p></p></div>'
             +'<button class="aj-btn aj-play" type="button">Play</button>';
           li.querySelector('h3').textContent=song.title;
@@ -4380,6 +4385,7 @@ ARTIST_JS = """
       .catch(function(){});
   }
   langEl.addEventListener('change', function(){
+    stopAll();
     var names=fillArtists(langEl.value);
     refresh(false);
     setStatus(names.length+(names.length===1?' artist':' artists')+' in '+langEl.value+'.');
@@ -4387,92 +4393,117 @@ ARTIST_JS = """
     addExtraSongs(block, artistEl.value);
   });
   artistEl.addEventListener('change', function(){
+    stopAll();
     refresh(true);
     addExtraSongs(showBlock(langEl.value, artistEl.value), artistEl.value);
   });
-  var ytPlayer=null, ytPlaying=false, ytTimer=null, ytCurrent=null, ytWait=null;
-  function ytFallbackLink(){
-    var fb=document.getElementById('artist-fallback');
-    if(!fb){
-      fb=document.createElement('a');
-      fb.id='artist-fallback';
-      fb.className='aj-btn aj-artist-fallback';
-      fb.target='_blank';
-      fb.rel='noopener noreferrer';
-      player.appendChild(fb);
-    }
-    fb.href='https://www.youtube.com/watch?v='+encodeURIComponent(ytCurrent.video);
-    fb.textContent='Open '+ytCurrent.title+' on YouTube';
-    return fb;
+  var currentRow=null, ytPlayer=null, ytPlaying=false, ytTimer=null, ytData=null, ytWait=null;
+  // The video plays inside the song row's picture slot, which is deliberately smaller
+  // than the 200x200 px minimum YouTube documents for embedded players. Ajeesh asked
+  // for the video in the row instead of a large block above the list, and accepted
+  // that smaller size, so the row grows only as far as the slot needs.
+  function rowButton(row){ return row?row.querySelector('button[data-video]'):null; }
+  function rowSlot(row){ return row?row.querySelector('.aj-row-video'):null; }
+  function labelButton(row, text, name){
+    var b=rowButton(row);
+    if(!b){return;}
+    b.textContent=text;
+    b.setAttribute('aria-label',name);
   }
-  function ytFail(){
-    if(!ytCurrent){return;}
+  function restoreRow(row){
+    if(!row){return;}
+    row.classList.remove('aj-playing');
+    var slot=rowSlot(row);
+    if(slot){ slot.hidden=true; slot.innerHTML=''; }
+    var art=row.querySelector('.aj-music-art');
+    if(art){ art.hidden=false; }
+    var b=rowButton(row);
+    if(b){ labelButton(row,'Play','Play '+b.getAttribute('data-title')+' by '+b.getAttribute('data-artist')); }
+  }
+  function clearFallback(row){
+    var fb=row?row.querySelector('.aj-row-fallback'):null;
+    if(fb&&fb.parentNode){ fb.parentNode.removeChild(fb); }
+  }
+  function showFallback(row){
+    clearFallback(row);
+    var meta=row?row.querySelector('.aj-music-meta'):null;
+    if(!meta||!ytData){return;}
+    var a=document.createElement('a');
+    a.className='aj-btn aj-row-fallback';
+    a.target='_blank';
+    a.rel='noopener noreferrer';
+    a.href='https://www.youtube.com/watch?v='+encodeURIComponent(ytData.video);
+    a.textContent='Open on YouTube';
+    a.setAttribute('aria-label','Open '+ytData.title+' by '+ytData.artist+' on YouTube');
+    meta.appendChild(a);
+  }
+  function destroyPlayer(){
     clearTimeout(ytTimer);
-    setStatus('This song could not play here. Open '+ytCurrent.title+' by '+ytCurrent.artist+' on YouTube instead.');
-    if(note){ note.textContent='The player could not start this video inside the page.'; }
-    ytFallbackLink();
+    ytPlaying=false;
+    if(ytPlayer){ try{ ytPlayer.destroy(); }catch(e){} ytPlayer=null; }
   }
-  function ytArm(){
+  function stopAll(){
+    destroyPlayer();
+    if(currentRow){ restoreRow(currentRow); }
+    currentRow=null;
+    ytData=null;
+  }
+  function fail(){
+    if(!ytData||!currentRow){return;}
+    var row=currentRow, song=ytData;
+    destroyPlayer();
+    restoreRow(row);
+    ytData=song;
+    showFallback(row);
+    setStatus('This song could not play here. Open '+song.title+' by '+song.artist+' on YouTube instead.');
+  }
+  function arm(){
     clearTimeout(ytTimer);
-    ytTimer=setTimeout(function(){ if(!ytPlaying){ ytFail(); } }, 12000);
+    ytTimer=setTimeout(function(){ if(!ytPlaying){ fail(); } }, 12000);
   }
-  function ytMount(){
-    if(!ytCurrent){return;}
-    if(ytPlayer&&ytPlayer.loadVideoById){
-      ytPlaying=false;
-      ytPlayer.loadVideoById(ytCurrent.video);
-      ytArm();
-      return;
-    }
-    var wrap=document.createElement('div');
-    wrap.className='aj-yt-wrap';
+  function mount(){
+    if(!currentRow||!ytData){return;}
+    var slot=rowSlot(currentRow);
+    if(!slot){return;}
     var holder=document.createElement('div');
-    wrap.appendChild(holder);
-    player.insertBefore(wrap, player.firstChild);
+    slot.appendChild(holder);
     ytPlayer=new window.YT.Player(holder,{
-      videoId:ytCurrent.video,
+      videoId:ytData.video,
       host:'https://www.youtube-nocookie.com',
       width:'100%',
       height:'100%',
       playerVars:{autoplay:1,playsinline:1,rel:0},
       events:{
-        onReady:function(e){ try{ e.target.playVideo(); }catch(err){} },
+        onReady:function(e){
+          try{
+            var frame=slot.querySelector('iframe');
+            if(frame){ frame.setAttribute('title','YouTube video: '+ytData.title+' by '+ytData.artist); }
+            e.target.playVideo();
+          }catch(err){}
+        },
         onStateChange:function(e){
           if(e.data===1){
             ytPlaying=true;
             clearTimeout(ytTimer);
-            var fb=document.getElementById('artist-fallback');
-            if(fb&&fb.parentNode){ fb.parentNode.removeChild(fb); }
-            if(note){ note.textContent='Playing '+ytCurrent.title+' by '+ytCurrent.artist+', inside this page. The video stays on YouTube.'; }
-            setStatus('Playing '+ytCurrent.title+' by '+ytCurrent.artist+'.');
-          } else if(e.data===0){
-            setStatus('Finished '+ytCurrent.title+' by '+ytCurrent.artist+'.');
+            clearFallback(currentRow);
+            labelButton(currentRow,'Pause','Pause '+ytData.title+' by '+ytData.artist);
+            setStatus('Playing '+ytData.title+' by '+ytData.artist+'.');
           } else if(e.data===2){
-            setStatus('Paused '+ytCurrent.title+' by '+ytCurrent.artist+'.');
+            ytPlaying=false;
+            labelButton(currentRow,'Resume','Resume '+ytData.title+' by '+ytData.artist);
+            setStatus('Paused '+ytData.title+' by '+ytData.artist+'.');
+          } else if(e.data===0){
+            var song=ytData;
+            setStatus('Finished '+song.title+' by '+song.artist+'.');
+            stopAll();
           }
         },
-        onError:function(){ ytFail(); }
+        onError:function(){ fail(); }
       }
     });
-    ytArm();
+    arm();
   }
-  function ytPlain(){
-    if(!ytCurrent){return;}
-    clearTimeout(ytTimer);
-    var wrap=document.createElement('div');
-    wrap.className='aj-yt-wrap';
-    var frame=document.createElement('iframe');
-    frame.setAttribute('allow','accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture');
-    frame.setAttribute('allowfullscreen','');
-    frame.title='YouTube player: '+ytCurrent.title+' by '+ytCurrent.artist;
-    frame.src='https://www.youtube-nocookie.com/embed/'+encodeURIComponent(ytCurrent.video)+'?autoplay=1&playsinline=1&rel=0';
-    wrap.appendChild(frame);
-    player.insertBefore(wrap, player.firstChild);
-    setStatus('Trying to play '+ytCurrent.title+' by '+ytCurrent.artist+'. If nothing starts, open it on YouTube with the link below.');
-    if(note){ note.textContent='This page could not confirm that the player started.'; }
-    ytFallbackLink();
-  }
-  function ytLoad(cb){
+  function loadApi(cb){
     if(window.YT&&window.YT.Player){ cb(false); return; }
     if(!ytWait){
       ytWait=[];
@@ -4485,20 +4516,35 @@ ARTIST_JS = """
     }
     ytWait.push(cb);
   }
+  function playRow(row, button){
+    ytData={ video:button.getAttribute('data-video'),
+             title:button.getAttribute('data-title'),
+             artist:button.getAttribute('data-artist') };
+    currentRow=row;
+    ytPlaying=false;
+    row.classList.add('aj-playing');
+    var art=row.querySelector('.aj-music-art');
+    if(art){ art.hidden=true; }
+    var slot=rowSlot(row);
+    if(slot){ slot.hidden=false; slot.innerHTML=''; }
+    clearFallback(row);
+    setStatus('Loading '+ytData.title+' by '+ytData.artist+'\u2026');
+    arm();
+    loadApi(function(failed){ if(failed){ fail(); } else { mount(); } });
+  }
   blocks.forEach(function(block){
     block.addEventListener('click', function(event){
       var button=event.target.closest?event.target.closest('button[data-video]'):null;
       if(!button){return;}
-      ytCurrent={
-        video:button.getAttribute('data-video'),
-        title:button.getAttribute('data-title'),
-        artist:button.getAttribute('data-artist')
-      };
-      ytPlaying=false;
-      setStatus('Loading '+ytCurrent.title+' by '+ytCurrent.artist+'\u2026');
-      if(note){ note.textContent=''; }
-      ytArm();
-      ytLoad(function(failed){ if(failed){ ytPlain(); } else { ytMount(); } });
+      var row=button.closest('li');
+      if(!row){return;}
+      if(row===currentRow&&ytPlayer){
+        if(ytPlaying){ try{ ytPlayer.pauseVideo(); }catch(e){} }
+        else { try{ ytPlayer.playVideo(); }catch(e){} }
+        return;
+      }
+      stopAll();
+      playRow(row, button);
     });
   });
   refresh(false);

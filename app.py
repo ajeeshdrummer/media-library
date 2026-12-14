@@ -1774,7 +1774,7 @@ TOOL_KEYS = {'metronome', 'tone', 'tuner', 'tap', 'decibel', 'recorder', 'timer'
 
 def _nav(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
-            ('tracks', '/tracks', 'Tracks'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'), ('kids', '/kids', 'Kids'), ('download', '/download', 'Download'), ('tools', '/tools', 'Tools'), ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
+            ('tracks', '/tracks', 'Tracks'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'), ('kids', '/kids', 'Kids'), ('download', '/download', 'Download'), ('tools', '/tools', 'Tools'), ('projects', '/projects', 'My Projects')]
     current = 'tracks' if here in ('music', 'songs') else ('tools' if here in TOOL_KEYS else here)
     items = ''.join(
         '<li><a href="' + href + '"' + (' aria-current="page"' if current == key else '') + '>' + name + '</a></li>'
@@ -1896,7 +1896,8 @@ def start_page(settings, here, title):
 
 def finish_page(script=''):
     return ('</main><footer class="aj-footer"><a class="aj-footer-link" href="/about">About this site</a>'
-            '<a class="aj-footer-link" href="/feedback">Suggest a new feature</a></footer>'
+            '<a class="aj-footer-link" href="/feedback">Suggest a new feature</a>'
+            '<a class="aj-footer-link" href="/developer">Developer</a></footer>'
             '</div>' + ('<script>' + script + '</script>' if script else '') + '</body></html>')
 
 

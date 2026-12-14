@@ -1464,8 +1464,8 @@ def _head(title):
 
 def _nav(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
-            ('tracks', '/tracks', 'Tracks'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'), ('kids', '/kids', 'Kids'), ('download', '/download', 'Download'), ('metronome', '/metronome', 'Metronome'), ('tone', '/tone', 'Tone'), ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
-    current = 'tracks' if here in ('music', 'songs') else here
+            ('tracks', '/tracks', 'Tracks'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'), ('kids', '/kids', 'Kids'), ('download', '/download', 'Download'), ('tools', '/tools', 'Tools'), ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
+    current = 'tracks' if here in ('music', 'songs') else ('tools' if here in ('metronome', 'tone') else here)
     return '<nav class="aj-nav" aria-label="Main"><ul>' + ''.join(
         '<li><a href="' + href + '"' + (' aria-current="page"' if current == key else '') + '>' + name + '</a></li>'
         for key, href, name in tabs if (key != 'projects' or settings['show_projects']) and (key != 'tone' or settings.get('show_tone', True))) + '</ul></nav>'
@@ -1499,8 +1499,8 @@ NAV_PREFETCH_JS = """
 def _prefetch_paths(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
             ('tracks', '/tracks', 'Tracks'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'),
-            ('download', '/download', 'Download'), ('metronome', '/metronome', 'Metronome'),
-            ('tone', '/tone', 'Tone'), ('projects', '/projects', 'My Projects'),
+            ('download', '/download', 'Download'), ('tools', '/tools', 'Tools'),
+            ('projects', '/projects', 'My Projects'),
             ('developer', '/developer', 'Developer')]
     return [href for key, href, _ in tabs if key != here and (key != 'projects' or settings['show_projects']) and (key != 'tone' or settings.get('show_tone', True))]
 
@@ -1587,6 +1587,22 @@ def track_tabs(here):
     return ('<nav class="aj-subtabs" aria-label="Tracks">' + ''.join(
         '<a href="' + href + '"' + (' aria-current="page"' if here == key else '') + '>' + name + '</a>'
         for key, href, name in TRACK_TABS) + '</nav>')
+
+
+TOOL_TABS = [('metronome', '/metronome', 'Metronome'), ('tone', '/tone', 'Tone')]
+
+
+def tool_tabs(settings, here):
+    """The two tabs inside Tools. Tone drops out when the admin switch turns it off."""
+    items = [(key, href, name) for key, href, name in TOOL_TABS if key != 'tone' or settings.get('show_tone', True)]
+    return ('<nav class="aj-subtabs" aria-label="Tools">' + ''.join(
+        '<a href="' + href + '"' + (' aria-current="page"' if here == key else '') + '>' + name + '</a>'
+        for key, href, name in items) + '</nav>')
+
+
+def tools_page(settings):
+    return (start_page(settings, 'tools', 'Tools') + '<h2>Tools</h2>'
+            + tool_tabs(settings, 'tools') + finish_page())
 
 
 def tracks_page(settings):
@@ -3638,6 +3654,7 @@ def metronome_page(settings):
                       for n in METRONOME_PRESETS)
     page = [start_page(settings, 'metronome', 'Metronome'),
             '<h2>Metronome</h2>',
+            tool_tabs(settings, 'metronome'),
             '<p class="aj-lead">A steady click for practice and for playing live.</p>',
             '<div class="aj-metro">',
             '<p class="aj-note aj-music-status" id="metro-status" role="status" aria-live="polite" aria-atomic="true"></p>',
@@ -3963,6 +3980,7 @@ def tone_page(settings):
                                 for value, name, semis in TONE_SCALES) + ']'
     page = [start_page(settings, 'tone', 'Tone'),
             '<h2>Tone</h2>',
+            tool_tabs(settings, 'tone'),
             '<p class="aj-lead">A tone generator, a scale player and a hearing sweep.</p>',
             '<div class="aj-tone">',
             '<p class="aj-note aj-tone-safety">' + esc(TONE_SAFETY) + '</p>',
@@ -4401,6 +4419,11 @@ def music_batch():
         return _json({'ok': False}, 400)
     tracks, notes, following = load_music(settings, page, sources)
     return _json({'rows': music_rows(tracks), 'notes': notes, 'next': following})
+
+
+@app.route("/tools")
+def tools():
+    return view_page(tools_page)
 
 
 @app.route("/metronome")

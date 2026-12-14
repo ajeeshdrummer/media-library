@@ -1288,7 +1288,7 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-nav-scroll{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:thin;padding:7px 2px 2px}
 .aj-nav-scroll:focus-visible{outline:none;box-shadow:0 0 0 3px #000,0 0 0 7px #FFFFFF}
 .aj-nav ul{display:flex;flex-wrap:nowrap;gap:6px;width:max-content;margin:0;padding:0}
-.aj-nav a{justify-content:center;border-color:transparent;text-align:center;padding:5px 7px;color:#e0e4eb;font-size:clamp(.73rem,2.8vw,.87rem);line-height:1.25;white-space:nowrap}
+.aj-nav a{justify-content:center;border-color:transparent;text-align:center;padding:5px 7px;min-width:50px;color:#e0e4eb;font-size:clamp(.73rem,2.8vw,.87rem);line-height:1.25;white-space:nowrap}
 .aj-nav a[aria-current=page]{background:#171b24;border-color:var(--accent);color:#fff;text-decoration:underline;text-underline-offset:4px}
 @media(max-width:360px){.aj-nav ul{column-gap:3px}.aj-nav a{padding-inline:5px;font-size:.70rem}}
 .aj-tool-readout{font-size:2.4rem;font-weight:800;margin:4px 0 2px;color:var(--accent);font-variant-numeric:tabular-nums;line-height:1.1}
@@ -1592,7 +1592,7 @@ PAGE_PATHS = {
     'contrast': '/tools/contrast', 'dictate': '/tools/speech',
 }
 PAGE_META = {
-    'home': 'Text to speech, Internet Archive music and songs, radio, books, children\'s stories and thirteen '
+    'home': 'Text to speech, Internet Archive music and songs, radio, books, children\'s stories and a set of '
             'browser tools, all free and with no account.',
     'speech': 'Turn text into speech in English, Malayalam, Hindi, Tamil, Telugu or Kannada with Microsoft Edge '
               'voices, then play it or download it.',
@@ -1608,8 +1608,9 @@ PAGE_META = {
     'kids': 'Children\'s stories and songs: LibriVox recordings, plus Malayalam children\'s stories and songs '
             'from the Internet Archive.',
     'download': 'A page for saving video or audio from a link. It is under maintenance at the moment.',
-    'tools': 'Thirteen small tools that run in your own browser, from a tuner and metronome to a QR code maker '
-             'and a password generator.',
+    'tools': 'Small tools that run in your own browser: tap tempo, a decibel meter, a recorder, a stopwatch '
+              'and timer, a word counter, a password generator, a QR code maker, a unit converter, a contrast '
+              'checker and speech to text.',
     'metronome': 'A steady metronome from 20 to 300 beats per minute, with beat counts and subdivisions, running '
                  'in your browser.',
     'tone': 'A tone generator with notes, octaves, wave shapes, scale playback and a hearing sweep.',
@@ -1943,7 +1944,8 @@ HOME_FEATURES = (
      'Type or paste up to 1,000 characters, choose a language and a voice, then press Play to hear it and '
      'Download to save the audio as a file.'),
     ('Music World',
-     'The music part of the site, with two tabs, Tracks and Songs, and the music tools under them.'),
+     'The music part of the site, with two tabs, Tracks and Songs, and the music tools under them: the '
+     'Metronome, the Tuner and the Tone generator.'),
     ('Tracks',
      'Play free, openly licensed music and download a track where its licence allows it.'),
     ('Songs',
@@ -2177,10 +2179,35 @@ ABOUT_SECTIONS = (
 )
 
 
+PRIVACY_PARAGRAPHS = (
+    'AJ Library does not keep a copy of the text you type. Your words are used to translate the text when '
+    'a different language is chosen, and to make the audio, and then the site lets go of them. Nothing you '
+    'type is stored, and no record of what it said is kept.',
+    'It does keep counts. Each visit, each speech made and each download adds one to a number. Next to those '
+    'numbers it stores a short scrambled code made from your IP address, at most 500 of them, so repeat '
+    'visits are not counted as new people. The last 50 attempts are listed with the time, the language, the '
+    'voice, how many characters were sent and whether it worked. The words themselves are never in that '
+    'list. All of it sits in a temporary file on the server, which is lost when the server restarts, and it '
+    'is what the admin page shows as usage.',
+    'Your text does travel to other companies to make the audio. Translation and the free standard voice go '
+    "to Google. The Microsoft Edge voices go to Microsoft. The Gemini voices go to Google's Gemini service. "
+    'ElevenLabs is only used if it has been switched on with its own key. Those services make the audio on '
+    'their own systems and may keep their own records. This site cannot see those records or delete them.',
+    'The visitor number in the header comes from a third-party counting service, which is called once per '
+    'browser. It sets a small cookie and a browser storage flag so the same person is not counted twice. The '
+    'company that hosts the site may also keep its own standard request records, which the app does not '
+    'control.',
+    'The feedback form sends nothing to this site. It puts your words into a WhatsApp message on your own '
+    'phone, and nothing leaves until you press send there.',
+)
+
+
 def about_page(settings):
     body = ''.join('<section class="aj-card"><h2>' + esc(title) + '</h2><p>' + esc(text) + '</p></section>'
                    for title, text in ABOUT_SECTIONS)
-    return start_page(settings, 'about', 'About') + body + finish_page()
+    privacy = ('<section class="aj-card"><h2>Privacy</h2>'
+               + ''.join('<p>' + esc(text) + '</p>' for text in PRIVACY_PARAGRAPHS) + '</section>')
+    return start_page(settings, 'about', 'About') + body + privacy + finish_page()
 
 
 def feedback_number(settings):
@@ -4579,13 +4606,21 @@ TOOLS_INDEX = [
 TOOL_PATHS = {key: href for key, href, _name in TOOLS_INDEX}
 
 
+# The metronome, the tuner and the tone generator are music tools. They keep their own
+# addresses and their place in the Music World card, but the Tools page lists the other
+# tools only, so nothing musical appears there.
+MUSIC_TOOL_KEYS = ('metronome', 'tone', 'tuner')
+
+
 def _tool_items(settings):
-    return [(key, href, name) for key, href, name in TOOLS_INDEX if key != 'tone' or settings.get('show_tone', True)]
+    """The tools listed on the Tools page."""
+    return [(key, href, name) for key, href, name in TOOLS_INDEX if key not in MUSIC_TOOL_KEYS]
 
 
 def tool_tabs(settings, here):
     """The inner tabs on a tool page: the tool you are on, then the way back to all of them."""
-    items = _tool_items(settings)
+    items = [(key, href, name) for key, href, name in TOOLS_INDEX
+             if key != 'tone' or settings.get('show_tone', True)]
     current = next(((key, href, name) for key, href, name in items if key == here), None)
     out = ['<nav class="aj-subtabs" aria-label="Tools">']
     if current:

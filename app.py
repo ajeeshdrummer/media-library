@@ -1216,6 +1216,11 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-stats dt{color:#A9BCD0;font-size:.95rem}
 .aj-stats dd{margin:4px 0 0;font-size:1.5rem;font-weight:800;color:#FFD400}
 .aj-qr{width:100%;max-width:280px;height:auto;display:block;margin:14px auto;background:#fff;border-radius:12px}
+.aj-cc-boxes{margin:16px 0;padding:16px;border-radius:12px;border:2px solid #3C4A5A}
+.aj-cc-boxes p{margin:0 0 10px}
+.aj-cc-boxes p:last-child{margin:0}
+.aj-cc-large{font-size:1.5rem;font-weight:700}
+input[type=color]{width:100%;height:52px;padding:4px;background:#000;border:3px solid #3C4A5A;border-radius:12px}
 input[type=checkbox]{width:22px;height:22px;margin:0 10px 0 0;vertical-align:middle;accent-color:#4DA3FF}
 .aj-topavatar{margin:2px 0 8px}
 .aj-avatar-mini{width:40px;height:40px;border-radius:50%;object-fit:cover;object-position:50% 45%;border:2px solid #4DA3FF;background:#0C0C0C;display:block}
@@ -4166,6 +4171,9 @@ TOOLS_INDEX = [
     ('words', '/tools/words', 'Word counter'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
+    ('convert', '/tools/converter', 'Unit converter'),
+    ('contrast', '/tools/contrast', 'Colour contrast checker'),
+    ('speech', '/tools/speech', 'Speech to text'),
 ]
 
 TOOL_PATHS = {key: href for key, href, _name in TOOLS_INDEX}
@@ -4870,6 +4878,233 @@ def qr_page(settings):
             '<a class="aj-btn aj-project-open" id="qr-download" href="#" download>Download the QR code</a></div>',
             '</section>']
     return start_page(settings, 'tools', 'QR code generator') + ''.join(body) + finish_page(QR_JS)
+# Wave 2 tools. Two of them are pure arithmetic in the browser. Speech to text uses the
+# browser's own engine, which in Chrome means the audio goes to the browser's speech
+# service, so the page says that plainly.
+
+# ---------------------------------------------------------------- unit converter
+CONVERT_JS = """
+(function(){
+  var cat=document.getElementById('cv-category'), from=document.getElementById('cv-from');
+  var to=document.getElementById('cv-to'), input=document.getElementById('cv-value');
+  var out=document.getElementById('cv-result'), status=document.getElementById('cv-status');
+  if(!cat) return;
+  var UNITS={
+    length:{name:'Length', units:{mm:['Millimetres',0.001],cm:['Centimetres',0.01],m:['Metres',1],
+      km:['Kilometres',1000],inch:['Inches',0.0254],ft:['Feet',0.3048],yard:['Yards',0.9144],
+      mile:['Miles',1609.344],nautical:['Nautical miles',1852]}},
+    weight:{name:'Weight', units:{mg:['Milligrams',0.000001],g:['Grams',0.001],kg:['Kilograms',1],
+      tonne:['Tonnes',1000],ounce:['Ounces',0.028349523125],pound:['Pounds',0.45359237],
+      stone:['Stone',6.35029318]}},
+    volume:{name:'Volume', units:{ml:['Millilitres',0.001],litre:['Litres',1],
+      cup:['Cups (240 ml)',0.24],pint:['Pints (UK)',0.56826125],gallon:['Gallons (US)',3.785411784],
+      tbsp:['Tablespoons',0.015],tsp:['Teaspoons',0.005]}},
+    area:{name:'Area', units:{sqm:['Square metres',1],sqft:['Square feet',0.09290304],
+      sqkm:['Square kilometres',1000000],acre:['Acres',4046.8564224],hectare:['Hectares',10000],
+      sqmile:['Square miles',2589988.110336]}},
+    speed:{name:'Speed', units:{ms:['Metres per second',1],kmh:['Kilometres per hour',0.277777778],
+      mph:['Miles per hour',0.44704],knot:['Knots',0.514444444]}},
+    time:{name:'Time', units:{sec:['Seconds',1],min:['Minutes',60],hour:['Hours',3600],
+      day:['Days',86400],week:['Weeks',604800]}},
+    data:{name:'Data', units:{byte:['Bytes',1],kb:['Kilobytes',1000],mb:['Megabytes',1000000],
+      gb:['Gigabytes',1000000000],kib:['Kibibytes',1024],mib:['Mebibytes',1048576],gib:['Gibibytes',1073741824]}},
+    temperature:{name:'Temperature', units:{c:['Celsius',1],f:['Fahrenheit',1],k:['Kelvin',1]}}
+  };
+  function unitsFor(key){ var u=UNITS[key].units, list=[]; for(var k in u){ list.push([k,u[k][0]]); } return list; }
+  function fill(select, key, chosen){
+    select.innerHTML='';
+    unitsFor(key).forEach(function(pair){
+      var o=document.createElement('option'); o.value=pair[0]; o.textContent=pair[1];
+      if(pair[0]===chosen) o.selected=true;
+      select.appendChild(o);
+    });
+  }
+  function temp(v, fromU, toU){
+    var c = fromU==='c'?v:(fromU==='f'?(v-32)*5/9:v-273.15);
+    if(toU==='c') return c;
+    if(toU==='f') return c*9/5+32;
+    return c+273.15;
+  }
+  function update(){
+    var key=cat.value, units=UNITS[key].units;
+    var raw=(input.value||'').replace(',','.').trim();
+    var value=Number(raw);
+    if(raw===''||isNaN(value)){ out.textContent='-'; if(status) status.textContent='Type a number to convert.'; return; }
+    var result;
+    if(key==='temperature'){ result=temp(value, from.value, to.value); }
+    else { result=value*units[from.value][1]/units[to.value][1]; }
+    var rounded=Math.abs(result)>=1000?result.toFixed(2):(Math.abs(result)>=1?result.toFixed(4):result.toPrecision(6));
+    rounded=String(Number(rounded));
+    out.textContent=rounded;
+    if(status) status.textContent=value+' '+units[from.value][0].toLowerCase()+' is '+rounded+' '+units[to.value][0].toLowerCase()+'.';
+  }
+  cat.addEventListener('change',function(){
+    fill(from, cat.value); fill(to, cat.value);
+    if(UNITS[cat.value].units.m) { from.value='m'; to.value='ft'; }
+    update();
+  });
+  from.addEventListener('change',update); to.addEventListener('change',update); input.addEventListener('input',update);
+  fill(from,'length','m'); fill(to,'length','ft');
+  update();
+})();
+"""
+
+
+def converter_page(settings):
+    body = ['<h2>Unit converter</h2>', tool_tabs(settings, 'convert'),
+            '<section class="aj-card">',
+            _status('cv-status'),
+            '<div class="aj-field"><label for="cv-category">What to convert</label>'
+            '<select id="cv-category"><option value="length">Length</option><option value="weight">Weight</option>'
+            '<option value="volume">Volume</option><option value="area">Area</option><option value="speed">Speed</option>'
+            '<option value="time">Time</option><option value="data">Data</option>'
+            '<option value="temperature">Temperature</option></select></div>',
+            '<div class="aj-field"><label for="cv-value">Amount</label>'
+            '<input id="cv-value" type="text" inputmode="decimal" value="1"></div>',
+            '<div class="aj-two"><div class="aj-field"><label for="cv-from">From</label><select id="cv-from"></select></div>'
+            '<div class="aj-field"><label for="cv-to">To</label><select id="cv-to"></select></div></div>',
+            '<p class="aj-tool-readout" id="cv-result">-</p>',
+            '<p class="aj-tool-sub">The answer</p>',
+            '</section>']
+    return start_page(settings, 'tools', 'Unit converter') + ''.join(body) + finish_page(CONVERT_JS)
+
+
+# ---------------------------------------------------------------- colour contrast
+CONTRAST_JS = """
+(function(){
+  var fg=document.getElementById('cc-fg'), bg=document.getElementById('cc-bg');
+  var fgText=document.getElementById('cc-fg-text'), bgText=document.getElementById('cc-bg-text');
+  var ratioEl=document.getElementById('cc-ratio'), status=document.getElementById('cc-status');
+  var sample=document.getElementById('cc-sample'), normal=document.getElementById('cc-normal');
+  var large=document.getElementById('cc-large'), boxes=document.getElementById('cc-boxes');
+  if(!fg) return;
+  function clean(value){ var v=(value||'').trim().replace('#',''); if(/^[0-9a-fA-F]{3}$/.test(v)){ v=v[0]+v[0]+v[1]+v[1]+v[2]+v[2]; } return /^[0-9a-fA-F]{6}$/.test(v)?('#'+v.toLowerCase()):null; }
+  function channel(c){ c=c/255; return c<=0.03928?c/12.92:Math.pow((c+0.055)/1.055,2.4); }
+  function luminance(hex){
+    var r=parseInt(hex.substr(1,2),16), g=parseInt(hex.substr(3,2),16), b=parseInt(hex.substr(5,2),16);
+    return 0.2126*channel(r)+0.7152*channel(g)+0.0722*channel(b);
+  }
+  function ratio(a,b){ var l1=luminance(a), l2=luminance(b); var hi=Math.max(l1,l2), lo=Math.min(l1,l2); return (hi+0.05)/(lo+0.05); }
+  function update(){
+    var a=clean(fgText.value)||clean(fg.value), b=clean(bgText.value)||clean(bg.value);
+    if(!a||!b){ if(status) status.textContent='Enter two colours as six digit hex, like 1A1A1A.'; return; }
+    fg.value=a; bg.value=b; fgText.value=a; bgText.value=b;
+    var r=Math.round(ratio(a,b)*100)/100;
+    if(ratioEl) ratioEl.textContent=r.toFixed(2);
+    if(sample){ sample.style.color=a; sample.style.background=b; }
+    if(normal) normal.textContent = r>=7 ? 'Normal text: passes AAA' : (r>=4.5 ? 'Normal text: passes AA, fails AAA' : 'Normal text: fails AA');
+    if(large) large.textContent = r>=4.5 ? 'Large text: passes AAA' : (r>=3 ? 'Large text: passes AA, fails AAA' : 'Large text: fails AA');
+    if(boxes){ boxes.style.color=a; boxes.style.background=b; }
+    if(status) status.textContent='Contrast ratio '+r.toFixed(2)+' to 1. '+normal.textContent.replace('Normal text: ','')+'.';
+  }
+  fg.addEventListener('input',function(){ fgText.value=fg.value; update(); });
+  bg.addEventListener('input',function(){ bgText.value=bg.value; update(); });
+  fgText.addEventListener('input',function(){ var v=clean(fgText.value); if(v){ fg.value=v; } update(); });
+  bgText.addEventListener('input',function(){ var v=clean(bgText.value); if(v){ bg.value=v; } update(); });
+  update();
+})();
+"""
+
+
+def contrast_page(settings):
+    body = ['<h2>Colour contrast checker</h2>', tool_tabs(settings, 'contrast'),
+            '<section class="aj-card">',
+            _status('cc-status'),
+            '<div class="aj-two"><div class="aj-field"><label for="cc-fg">Text colour</label>'
+            '<input id="cc-fg" type="color" value="#ffffff">'
+            '<input id="cc-fg-text" type="text" value="#ffffff" aria-label="Text colour as hex"></div>'
+            '<div class="aj-field"><label for="cc-bg">Background colour</label>'
+            '<input id="cc-bg" type="color" value="#000000">'
+            '<input id="cc-bg-text" type="text" value="#000000" aria-label="Background colour as hex"></div></div>',
+            '<p class="aj-tool-readout" id="cc-ratio">21.00</p>',
+            '<p class="aj-tool-sub">Contrast ratio to 1</p>',
+            '<p class="aj-note" id="cc-normal"></p>',
+            '<p class="aj-note" id="cc-large"></p>',
+            '<div class="aj-cc-boxes" id="cc-boxes"><p id="cc-sample">Small text looks like this.</p>'
+            '<p class="aj-cc-large">Large text looks like this.</p></div>',
+            '<p class="aj-note">WCAG asks for 4.5 to 1 for normal text and 3 to 1 for large text. '
+            'AAA asks for 7 to 1 and 4.5 to 1.</p>',
+            '</section>']
+    return start_page(settings, 'tools', 'Colour contrast checker') + ''.join(body) + finish_page(CONTRAST_JS)
+
+
+# ---------------------------------------------------------------- speech to text
+SPEECH_JS = """
+(function(){
+  var start=document.getElementById('stt-start'), stop=document.getElementById('stt-stop');
+  var status=document.getElementById('stt-status'), text=document.getElementById('stt-text');
+  var lang=document.getElementById('stt-lang'), copy=document.getElementById('stt-copy');
+  var clear=document.getElementById('stt-clear');
+  if(!start) return;
+  var Engine=window.SpeechRecognition||window.webkitSpeechRecognition, rec=null, listening=false;
+  function show(t){ if(status) status.textContent=t; }
+  if(!Engine){
+    start.disabled=true;
+    show('This browser cannot turn speech into text. Chrome and Edge can; Firefox and Safari usually cannot.');
+    return;
+  }
+  start.addEventListener('click',function(){
+    if(listening) return;
+    try{ rec=new Engine(); }catch(e){ show('This browser could not start speech to text.'); return; }
+    rec.lang=lang.value; rec.continuous=true; rec.interimResults=true;
+    var finalText=(text.value?text.value+' ':'');
+    var watchdog=setTimeout(function(){
+      if(!listening){ start.disabled=false; stop.disabled=true;
+        show('Speech to text did not start. Check the internet connection and try again.'); }
+    },6000);
+    rec.onstart=function(){ clearTimeout(watchdog); listening=true; start.disabled=true; stop.disabled=false; show('Listening. Speak normally.'); };
+    rec.onresult=function(event){
+      var interim='';
+      for(var i=event.resultIndex;i<event.results.length;i++){
+        var piece=event.results[i][0].transcript;
+        if(event.results[i].isFinal){ finalText+=piece+' '; } else { interim+=piece; }
+      }
+      text.value=(finalText+interim).replace(/\\s+/g,' ').trim();
+      if(interim) show('Hearing: '+interim);
+    };
+    rec.onerror=function(event){
+      clearTimeout(watchdog);
+      var reason=event.error==='not-allowed'?'The microphone was not allowed. Allow it in the browser and try again.'
+        :(event.error==='no-speech'?'Nothing was heard. Try again and speak a little louder.'
+        :(event.error==='network'?'The browser could not reach its speech service. Check the internet connection.'
+        :(event.error==='audio-capture'?'No microphone was found.'
+        :'Speech to text stopped: '+event.error+'.')));
+      show(reason);
+    };
+    rec.onend=function(){ clearTimeout(watchdog); listening=false; start.disabled=false; stop.disabled=true;
+      show('Stopped. Your words are in the box below; nothing was sent to this site.'); };
+    try{ rec.start(); }catch(e){ show('Speech to text is already starting.'); }
+  });
+  stop.addEventListener('click',function(){ if(rec&&listening){ rec.stop(); } });
+  copy.addEventListener('click',function(){
+    if(!text.value){ show('There is no text to copy yet.'); return; }
+    function fallback(){ text.select(); try{ document.execCommand('copy'); show('Text copied.'); }catch(e){ show('Select the text and copy it yourself.'); } }
+    if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(text.value).then(function(){ show('Text copied.'); }, fallback); } else { fallback(); }
+  });
+  clear.addEventListener('click',function(){ text.value=''; show('Cleared.'); });
+  stop.disabled=true;
+})();
+"""
+
+
+def speech_to_text_page(settings):
+    body = ['<h2>Speech to text</h2>', tool_tabs(settings, 'speech'),
+            '<section class="aj-card">',
+            '<p class="aj-note">Uses the speech engine built into your browser. In Chrome that means the audio '
+            'goes to the browser\'s own speech service, not to this site; this site keeps none of it.</p>',
+            _status('stt-status'),
+            '<div class="aj-field"><label for="stt-lang">Language you will speak</label>'
+            '<select id="stt-lang"><option value="en-IN">English (India)</option><option value="ml-IN">Malayalam</option>'
+            '<option value="hi-IN">Hindi</option><option value="ta-IN">Tamil</option><option value="te-IN">Telugu</option>'
+            '<option value="kn-IN">Kannada</option><option value="en-US">English (United States)</option></select></div>',
+            '<button class="aj-btn aj-play" id="stt-start" type="button">Start listening</button>',
+            '<button class="aj-btn aj-contact" id="stt-stop" type="button">Stop listening</button>',
+            '<div class="aj-field"><label for="stt-text">Your words</label>'
+            '<textarea id="stt-text" rows="6" placeholder="Your speech appears here. You can also type in this box."></textarea></div>',
+            '<button class="aj-btn aj-project-open" id="stt-copy" type="button">Copy the text</button>',
+            '<button class="aj-btn" id="stt-clear" type="button">Clear the text</button>',
+            '</section>']
+    return start_page(settings, 'tools', 'Speech to text') + ''.join(body) + finish_page(SPEECH_JS)
 
 
 ADMIN_JS = """
@@ -5319,6 +5554,21 @@ def tools_password():
 @app.route("/tools/qr")
 def tools_qr():
     return view_page(qr_page)
+
+
+@app.route("/tools/converter")
+def tools_converter():
+    return view_page(converter_page)
+
+
+@app.route("/tools/contrast")
+def tools_contrast():
+    return view_page(contrast_page)
+
+
+@app.route("/tools/speech")
+def tools_speech():
+    return view_page(speech_to_text_page)
 
 
 @app.route("/metronome")

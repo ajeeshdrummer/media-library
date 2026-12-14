@@ -1174,13 +1174,29 @@ BASE_CSS = """
 *,*::before,*::after{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:#000;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Malayalam",sans-serif;font-size:18px;line-height:1.55}
+/* One accent colour per section, all checked against the black and near-black surfaces
+   at WCAG AA or better (worst is 8.6:1). Colour never carries meaning on its own: the
+   current tab keeps its aria-current, its box and its underline, and every heading says
+   its own name in words. */
+body{--accent:#FFD400}
+body[data-sec=home]{--accent:#FFD400}
+body[data-sec=tts]{--accent:#7CC8FF}
+body[data-sec=tracks]{--accent:#D8A7FF}
+body[data-sec=radio]{--accent:#FFA657}
+body[data-sec=books]{--accent:#5FE3B0}
+body[data-sec=kids]{--accent:#FF9CDA}
+body[data-sec=download]{--accent:#9BE36B}
+body[data-sec=tools]{--accent:#4FE0D8}
+body[data-sec=projects]{--accent:#9FB4FF}
+body[data-sec=developer]{--accent:#FF8A8A}
 .aj-top{height:8px;background:linear-gradient(90deg,#FFD400 0%,#FF5DA2 33%,#4DA3FF 66%,#45E08A 100%)}
 .aj-wrap{max-width:760px;margin:0 auto;padding:22px 18px 60px}
-.aj-head{margin:14px 0 26px}
+.aj-head{margin:14px 0 26px;padding-bottom:14px;border-bottom:3px solid var(--accent)}
 h1{font-size:clamp(1.9rem,7vw,2.7rem);line-height:1.15;margin:0 0 10px;color:#FFD400;letter-spacing:.2px}
 .aj-lead{font-size:1.12rem;color:#DDE7F3;margin:0}
 .aj-card{background:#0C0C0C;border:2px solid #262626;border-radius:18px;padding:18px;margin:0 0 20px}
-.aj-card h2{font-size:1.25rem;margin:0 0 14px;color:#8FD4FF}
+.aj-card h2{font-size:1.25rem;margin:0 0 14px;color:var(--accent)}
+main h2{color:var(--accent)}
 label{display:block;font-weight:700;font-size:1.08rem;color:#F2F7FF;margin:0 0 8px}
 .aj-hint{color:#A9BCD0;font-size:.98rem;margin:8px 0 0}
 textarea,input[type=password],input[type=text],input[type=url],input[type=email],select{width:100%;background:#000;color:#fff;border:3px solid #3C4A5A;border-radius:14px;padding:14px;font-size:1.12rem;font-family:inherit;line-height:1.5}
@@ -1195,10 +1211,10 @@ textarea:focus-visible,input:focus-visible,select:focus-visible,button:focus-vis
 .aj-btn+.aj-btn{margin-top:14px}
 .aj-play{background:#FFD400;color:#000}
 .aj-download{background:#FF3B30;color:#fff}
-.aj-contact{background:#101820;color:#fff;border-color:#4DA3FF}
+.aj-contact{background:#101820;color:#fff;border-color:var(--accent)}
 .aj-donate{background:#45E08A;color:#04220F}
 .aj-btn[aria-disabled=true],.aj-btn:disabled{opacity:.55;cursor:not-allowed}
-.aj-status{margin:16px 0 0;padding:14px 16px;border-left:8px solid #4DA3FF;background:#0A1622;border-radius:10px;font-size:1.05rem;white-space:pre-line;min-height:60px}
+.aj-status{margin:16px 0 0;padding:14px 16px;border-left:8px solid var(--accent);background:#0A1622;border-radius:10px;font-size:1.05rem;white-space:pre-line;min-height:60px}
 .aj-status[data-kind=error]{border-left-color:#FF3B30;background:#1F0A0A}
 .aj-status[data-kind=ok]{border-left-color:#45E08A;background:#04170C}
 .aj-status:empty,.aj-alert:empty{min-height:0;padding:0;border-left-width:0;background:transparent;margin:0}
@@ -1234,29 +1250,29 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-skip{position:absolute;left:-9999px;top:0;background:#FFD400;color:#000;padding:14px 18px;border-radius:0 0 12px 0;font-weight:800;z-index:9}
 .aj-skip:focus{left:0;outline:none;box-shadow:0 0 0 3px #000,0 0 0 7px #FFFFFF}
 .aj-alert{margin:16px 0 0;padding:14px 16px;border-left:8px solid #FF3B30;background:#1F0A0A;border-radius:10px;font-size:1.05rem;white-space:pre-line}
-.aj-card h2{font-size:1.2rem;margin:0 0 14px;color:#8FD4FF}
+.aj-card h2{font-size:1.2rem;margin:0 0 14px;color:var(--accent)}
 .aj-nav{margin:0 0 18px}
 .aj-nav ul{list-style:none;margin:0;padding:0;display:flex;gap:12px;flex-wrap:wrap}
 .aj-nav a{display:inline-flex;align-items:center;min-height:52px;padding:10px 16px;border:2px solid #4DA3FF;border-radius:12px;color:#9BD3FF;text-decoration:none;font-weight:700}
-.aj-project h3{font-size:1.2rem;margin:0 0 8px;color:#8FD4FF}
-.aj-project-open{background:#4DA3FF;color:#001018;margin-top:12px;text-decoration:none}
+.aj-project h3{font-size:1.2rem;margin:0 0 8px;color:var(--accent)}
+.aj-project-open{background:var(--accent);color:#001018;margin-top:12px;text-decoration:none}
 .aj-visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .aj-project-edit{border:2px solid #262626;border-radius:14px;padding:14px;margin:0 0 16px}
-.aj-project-edit legend{font-weight:800;padding:0 6px;color:#8FD4FF}
+.aj-project-edit legend{font-weight:800;padding:0 6px;color:var(--accent)}
 .aj-inline-form{margin:0 0 10px}
 .aj-nav{border-bottom:1px solid #30333b;padding-bottom:8px;margin-bottom:26px}
 .aj-nav ul{display:flex;flex-wrap:wrap;gap:5px}
 .aj-nav a{justify-content:center;border-color:transparent;text-align:center;padding:5px 7px;color:#e0e4eb;font-size:clamp(.73rem,2.8vw,.87rem);line-height:1.25;white-space:nowrap}
-.aj-nav a[aria-current=page]{background:#171b24;border-color:#6389bd;color:#fff;text-decoration:underline;text-underline-offset:4px}
+.aj-nav a[aria-current=page]{background:#171b24;border-color:var(--accent);color:#fff;text-decoration:underline;text-underline-offset:4px}
 @media(max-width:360px){.aj-nav ul{column-gap:3px}.aj-nav a{padding-inline:5px;font-size:.70rem}}
-.aj-tool-readout{font-size:2.4rem;font-weight:800;margin:4px 0 2px;color:#FFD400;font-variant-numeric:tabular-nums;line-height:1.1}
+.aj-tool-readout{font-size:2.4rem;font-weight:800;margin:4px 0 2px;color:var(--accent);font-variant-numeric:tabular-nums;line-height:1.1}
 .aj-tool-sub{color:#A9BCD0;margin:0 0 18px;font-size:.98rem}
 .aj-meter{height:14px;background:#101820;border:2px solid #3C4A5A;border-radius:8px;overflow:hidden;margin:0 0 18px}
 .aj-meter span{display:block;height:100%;width:0;background:linear-gradient(90deg,#45E08A,#FFD400,#FF3B30)}
 .aj-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0}
 .aj-stats div{background:#101820;border:2px solid #262626;border-radius:12px;padding:12px}
 .aj-stats dt{color:#A9BCD0;font-size:.95rem}
-.aj-stats dd{margin:4px 0 0;font-size:1.5rem;font-weight:800;color:#FFD400}
+.aj-stats dd{margin:4px 0 0;font-size:1.5rem;font-weight:800;color:var(--accent)}
 .aj-qr{width:100%;max-width:280px;height:auto;display:block;margin:14px auto;background:#fff;border-radius:12px}
 .aj-cc-boxes{margin:16px 0;padding:16px;border-radius:12px;border:2px solid #3C4A5A}
 .aj-cc-boxes p{margin:0 0 10px}
@@ -1271,8 +1287,9 @@ input[type=checkbox]{width:22px;height:22px;margin:0 10px 0 0;vertical-align:mid
 @media(max-width:340px){.aj-avatar{width:120px;height:120px}}
 .aj-subtabs{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 16px}
 .aj-subtabs a{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:8px 22px;border:2px solid #3C4A5A;border-radius:12px;color:#e0e4eb;font-weight:700;font-size:1.05rem;text-decoration:none}
-.aj-subtabs a[aria-current=page]{background:#171b24;border-color:#6389bd;color:#fff;text-decoration:underline;text-underline-offset:4px}
+.aj-subtabs a[aria-current=page]{background:#171b24;border-color:var(--accent);color:#fff;text-decoration:underline;text-underline-offset:4px}
 .aj-brand h1{color:#f6f8fc;letter-spacing:-.04em}
+body[data-sec=home] .aj-brand h1{color:var(--accent)}
 .aj-byline{color:#aab6c7;margin:5px 0 0;font-size:.97rem}
 .aj-users{color:#bcc8d6;margin:0 0 4px;font-size:.9rem;line-height:1.35;overflow-wrap:normal;word-break:normal}
 [hidden]{display:none!important}
@@ -1798,8 +1815,25 @@ USERS_JS = """
 """
 
 
+SECTION_OF = {'music': 'tracks', 'songs': 'tracks', 'speech': 'tts',
+              'about': 'home', 'feedback': 'developer'}
+for _tool_key in TOOL_KEYS:
+    SECTION_OF[_tool_key] = 'tools'
+SECTION_NAMES = {'home': 'Home', 'tts': 'Text to Speech', 'tracks': 'Tracks', 'radio': 'Radio',
+                 'books': 'Books', 'kids': 'Kids', 'download': 'Download', 'tools': 'Tools',
+                 'projects': 'My Projects', 'developer': 'Developer'}
+
+
+def section_for(key):
+    """Which top-level section a page belongs to, so it gets that section's colour."""
+    if not key:
+        return 'home'
+    return SECTION_OF.get(key, key if key in SECTION_NAMES else 'home')
+
+
 def start_page(settings, here, title):
-    return (_head(APP_TITLE + ' | ' + title, here, PAGE_META.get(here, '')) + '<body><div class="aj-top" aria-hidden="true"></div>'
+    return (_head(APP_TITLE + ' | ' + title, here, PAGE_META.get(here, ''))
+            + '<body data-sec="' + section_for(here) + '"><div class="aj-top" aria-hidden="true"></div>'
             '<a class="aj-skip" href="#aj-main">Skip to main content</a><div class="aj-wrap">'
             '<header class="aj-head">' + AVATAR_MINI_HTML + _nav(settings, here) + (AVATAR_HTML if here == 'home' else '') + '<div class="aj-brand"><h1>AJ Library</h1>'
             + USERS_LINE + '<p class="aj-byline">Developed by Ajeesh</p></div></header><main id="aj-main" tabindex="-1">'

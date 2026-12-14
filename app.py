@@ -128,13 +128,14 @@ DEFAULT_SETTINGS = {
     "donate_note": "If this app helps you, you can support it here.",
     "donate_url": "",
     "show_engine": True,
+    "engine_device": True,
     "engine_gemini": True,
     "engine_free": True,
     "engine_eleven": False,
     "engine_microsoft": True,
     "azure_key": "",
     "azure_region": "",
-    "default_engine": "microsoft",
+    "default_engine": "device",
     "eleven_key": "",
     "eleven_model": "eleven_multilingual_v2",
     "eleven_voice": "",
@@ -170,6 +171,7 @@ SWITCH_GROUPS = [
     (
         "Speech engines",
         [
+            ("engine_device", "The device's own voices (free, no limit)"),
             ("engine_gemini", "Gemini voices"),
             ("engine_free", "Free voices, no key"),
             ("engine_eleven", "ElevenLabs voices"),
@@ -197,7 +199,7 @@ TEXT_FIELDS = [
     ("play_color", "Play button colour", "A colour code such as #FFD400 for yellow"),
     ("download_color", "Download button colour", "A colour code such as #FF3B30 for red"),
     ("daily_cap", "Speeches allowed per day", "A whole number, or 0 for no limit"),
-    ("default_engine", "Default engine", "One of: gemini, free, eleven"),
+    ("default_engine", "Default engine", "One of: device, gemini, free, eleven"),
     ("eleven_key", "ElevenLabs API key", "Leave blank to keep ElevenLabs switched off"),
     ("azure_key", "Azure Speech key (not needed for Edge voices)", "Leave blank. Only for a paid Azure Speech resource."),
     ("azure_region", "Azure Speech region (not needed for Edge voices)", "Leave blank. Only for a paid Azure Speech resource."),
@@ -388,15 +390,26 @@ def permanent_line(values):
 
 
 ENGINE_NAMES = {
+    "device": "Device voice",
     "gemini": "Gemini",
     "eleven": "ElevenLabs",
     "microsoft": "Microsoft Edge voices",
     "free": "Free voices (no key for speech)",
 }
+# The labels on the Text to Speech page, where a visitor has to be able to tell the
+# free unlimited device voice from the cloud voices that cost a daily count.
+ENGINE_LABELS = {
+    "device": "Device voice",
+    "gemini": "Gemini voice",
+    "eleven": "ElevenLabs voice",
+    "microsoft": "Microsoft Edge voice",
+    "free": "Free standard voice",
+}
 # Microsoft Edge neural voices. They come from the same service the Edge browser reads
 # pages with, so they need no key and no account. Male first, then female.
 # Short names for the status line, where a long label would be read out twice.
 ENGINE_SHORT = {
+    "device": "Device voice",
     "gemini": "Gemini",
     "eleven": "ElevenLabs",
     "microsoft": "Microsoft Edge",
@@ -418,6 +431,9 @@ def pick_default(preference, choices):
 
 
 def engine_voices(engine, language="en-IN"):
+    if engine == "device":
+        # The device voices live in the visitor's browser, so the list is filled in there.
+        return [("auto", "Device voice for this language")]
     if engine == "free":
         return [("auto", "Standard voice for this language")]
     if engine == "eleven":
@@ -440,6 +456,7 @@ def azure_region(settings):
 
 def available_engines(settings):
     enabled = {
+        "device": settings.get("engine_device", True),
         "gemini": settings.get("engine_gemini", True),
         "eleven": settings.get("engine_eleven") and engine_key(settings, "ELEVEN_KEY") and re.fullmatch(r"[A-Za-z0-9_-]{1,100}", settings.get("eleven_voice", "")),
         "microsoft": settings.get("engine_microsoft", True),
@@ -1430,10 +1447,41 @@ PUBLIC_JS = """
   var counter=document.getElementById('aj-counter');
   var direct=document.getElementById('aj-direct');
   var directLabel=document.getElementById('aj-direct-label');
+  var deviceHint=document.getElementById('aj-device-hint');
+  var cloudHint=document.getElementById('aj-cloud-hint');
   var blobUrl=null, lastName='aj-speech', busy=false, unlocked=false;
+
+  var cloudEngine=form.getAttribute('data-cloud-engine')||'';
+  var synth=window.speechSynthesis||null;
+  var deviceOk=!!(synth&&window.SpeechSynthesisUtterance);
+  var deviceVoices=[];
+  var speaking=false;
 
   var SILENT='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQAAAAA=';
 
+  function isDevice(){return !!(engineEl&&engineEl.value==='device');}
+  function langLabel(){
+    if(!langEl){return 'this language';}
+    if(langEl.options&&langEl.options.length){return langEl.options[langEl.selectedIndex].text||langEl.value;}
+    return langEl.value||'this language';
+  }
+  function stopSpeech(){
+    speaking=false;
+    if(synth){try{synth.cancel();}catch(e){}}
+  }
+  function loadDeviceVoices(){
+    if(!deviceOk){return;}
+    try{var list=synth.getVoices();if(list&&list.length){deviceVoices=list;}}catch(e){}
+  }
+  function deviceListFor(code){
+    var want=(code||'').toLowerCase(), base=want.split('-')[0], exact=[], loose=[];
+    for(var i=0;i<deviceVoices.length;i++){
+      var v=deviceVoices[i], vl=(v.lang||'').toLowerCase();
+      if(vl===want){exact.push(v);}
+      else if(base&&vl.split('-')[0]===base){loose.push(v);}
+    }
+    return exact.concat(loose);
+  }
   function setStatus(message,kind){
     if(kind==='error'){
       if(alertEl){alertEl.textContent=message;}
@@ -1463,16 +1511,49 @@ PUBLIC_JS = """
     unlocked=true;
     try{audioEl.src=SILENT;var p=audioEl.play();if(p&&p.catch){p.catch(function(){});}}catch(e){}
   }
-  function syncDirect(){if(directLabel) directLabel.hidden=engineEl.value!=='free';}
+  function syncDirect(){if(directLabel) directLabel.hidden=!(engineEl&&engineEl.value==='free');}
+  function syncHints(){
+    var device=isDevice();
+    if(deviceHint) deviceHint.hidden=!device;
+    if(cloudHint) cloudHint.hidden=device;
+  }
   function invalidateAudio(){
+    stopSpeech();
     if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl=null; }
     if (audioEl) { audioEl.pause(); audioEl.removeAttribute('src'); audioEl.hidden=true; }
     if (statusEl) statusEl.textContent='';
   }
-  function refreshVoices() {
+  function fillDeviceVoices(){
+    if(!voiceEl) return;
+    var list=deviceListFor(langEl?langEl.value:'');
+    var current=voiceEl.value;
+    voiceEl.replaceChildren();
+    if(list.length){
+      for(var i=0;i<list.length;i++){
+        var v=list[i];
+        voiceEl.add(new Option(v.name+' ('+v.lang+')', v.voiceURI));
+      }
+      var picked=false;
+      for(var j=0;j<list.length;j++){ if(list[j].voiceURI===current){ voiceEl.value=current; picked=true; } }
+      if(!picked) voiceEl.value=list[0].voiceURI;
+    } else {
+      voiceEl.add(new Option(deviceOk?'Device voice for this language':'No device voice in this browser','auto'));
+    }
+  }
+  function refreshVoices(quiet) {
     invalidateAudio();
     syncDirect();
+    syncHints();
     if (!engineEl || !voiceEl || !voiceDataEl) return;
+    if (engineEl.value === 'device') {
+      fillDeviceVoices();
+      if (!quiet) {
+        var n = voiceEl.options.length;
+        if (deviceVoices.length) setStatus('Voice list updated. ' + n + (n === 1 ? ' device voice.' : ' device voices.'));
+        else setStatus('The device voices are not listed yet. Press Play and this browser will use the best voice it has for ' + langLabel() + '.');
+      }
+      return;
+    }
     var map=JSON.parse(voiceDataEl.textContent);
     var list=(map[engineEl.value]||{})[langEl.value]||[];
     var current=voiceEl.value;
@@ -1481,29 +1562,30 @@ PUBLIC_JS = """
     var choices=list.map(function(entry){return entry[0];});
     if (choices.includes(current)) voiceEl.value=current;
     else if (choices.includes(voiceDataEl.dataset.default)) voiceEl.value=voiceDataEl.dataset.default;
-    setStatus('Voice list updated. '+list.length+(list.length===1?' voice.':' voices.'));
+    if (!quiet) setStatus('Voice list updated. '+list.length+(list.length===1?' voice.':' voices.'));
   }
   syncDirect();
+  syncHints();
   textEl.addEventListener('input', invalidateAudio);
   if(voiceEl) voiceEl.addEventListener('change', invalidateAudio);
   if(direct) direct.addEventListener('change', invalidateAudio);
-  if (engineEl) engineEl.addEventListener('change', refreshVoices);
-  if (langEl) langEl.addEventListener('change', refreshVoices);
+  if (engineEl) engineEl.addEventListener('change', function(){ refreshVoices(false); });
+  if (langEl) langEl.addEventListener('change', function(){ refreshVoices(false); });
   if(textEl&&counter){
     textEl.addEventListener('input',function(){counter.textContent=textEl.value.length+' of '+textEl.maxLength+' characters';});
   }
-  function payload(mode){
+  function payload(mode,engineOverride,voiceOverride){
     return JSON.stringify({
       text:textEl?textEl.value:'',
       language:langEl?langEl.value:'en-IN',
-      engine:engineEl?engineEl.value:'',
-      voice:voiceEl?voiceEl.value:'',
+      engine:engineOverride||(engineEl?engineEl.value:''),
+      voice:(typeof voiceOverride==='string')?voiceOverride:(voiceEl?voiceEl.value:''),
       read_as_written:!!(direct&&!directLabel.hidden&&direct.checked),
       mode:mode
     });
   }
-  function ask(mode){
-    return fetch('/api/speak',{method:'POST',headers:{'Content-Type':'application/json'},body:payload(mode)})
+  function ask(mode,engineOverride,voiceOverride){
+    return fetch('/api/speak',{method:'POST',headers:{'Content-Type':'application/json'},body:payload(mode,engineOverride,voiceOverride)})
       .then(function(r){return r.json().catch(function(){return {ok:false,message:'Something went wrong. Please try again.'};});})
       .catch(function(){return {ok:false,message:'Could not reach the server. Check your internet connection.'};});
   }
@@ -1512,10 +1594,63 @@ PUBLIC_JS = """
     for(var i=0;i<len;i++){bytes[i]=binary.charCodeAt(i);}
     return new Blob([bytes],{type:mime||'audio/mpeg'});
   }
+  function saveBlob(data){
+    var blob=toBlob(data.audio,data.mime);
+    var url=URL.createObjectURL(blob);
+    var a=document.createElement('a');
+    a.href=url;a.download=data.filename||'aj-speech.mp3';document.body.appendChild(a);a.click();document.body.removeChild(a);
+    setTimeout(function(){URL.revokeObjectURL(url);},20000);
+  }
+  function speakOnDevice(){
+    var value=textEl?textEl.value.trim():'';
+    if(!value){setStatus('Type or paste some text first.','error');if(textEl){textEl.focus();}return;}
+    if(speaking){stopSpeech();setStatus('Stopped reading.','');return;}
+    loadDeviceVoices();
+    var list=deviceListFor(langEl?langEl.value:'');
+    var chosen=null;
+    for(var i=0;i<list.length;i++){ if(voiceEl&&list[i].voiceURI===voiceEl.value){chosen=list[i];break;} }
+    if(!chosen&&list.length){chosen=list[0];}
+    if(!chosen&&deviceVoices.length){
+      setStatus('This device has no ' + langLabel() + ' voice, so it cannot read this text aloud. Choose a cloud voice to hear it.','error');
+      return;
+    }
+    stopSpeech();
+    var utterance;
+    try{
+      utterance=new SpeechSynthesisUtterance(value);
+      utterance.lang=(chosen&&chosen.lang)||(langEl?langEl.value:'');
+      if(chosen){try{utterance.voice=chosen;}catch(e){}}
+      utterance.onstart=function(){
+        speaking=true;
+        setStatus('Reading on this device' + (chosen?(' with '+chosen.name):(' with the best voice this browser has for ' + langLabel())) + '. Nothing is sent over the internet.','ok');
+      };
+      utterance.onend=function(){speaking=false;setStatus('Finished reading.','ok');};
+      utterance.onerror=function(event){
+        speaking=false;
+        var why=event&&event.error?event.error:'';
+        if(why==='language-unavailable'||why==='voice-unavailable'||why==='synthesis-failed'||why==='synthesis-unavailable'){
+          setStatus('This device could not speak ' + langLabel() + ' with its own voice. Choose a cloud voice to hear it.','error');
+        } else {
+          setStatus('The device voice stopped before the end' + (why?(' ('+why+')'):'') + '. Choose a cloud voice to try again.','error');
+        }
+      };
+      setStatus('Starting the device voice.','');
+      synth.speak(utterance);
+    }
+    catch(e){
+      speaking=false;
+      setStatus('This device could not start its own voice. Choose a cloud voice to hear it.','error');
+    }
+  }
   if(form){
     form.addEventListener('submit',function(event){
       event.preventDefault();
       if(busy){return;}
+      if(isDevice()){
+        if(!deviceOk){setStatus('This browser cannot use the device voice. Choose a cloud voice instead.','error');return;}
+        speakOnDevice();
+        return;
+      }
       unlock();
       var value=textEl?textEl.value.trim():'';
       if(!value){setStatus('Type or paste some text first.','error');if(textEl){textEl.focus();}return;}
@@ -1529,7 +1664,7 @@ PUBLIC_JS = """
         blobUrl=URL.createObjectURL(blob);
         lastName=data.filename||'aj-speech.mp3';
         if(audioEl){audioEl.hidden=false;audioEl.src=blobUrl;var p=audioEl.play();if(p&&p.catch){p.catch(function(){});}}
-        var msg=(data.message||'Audio ready.')+'\\nSpoken in '+data.language+'. Voice '+data.voice+'.'+(data.engine_name?(' Engine: '+data.engine_name+'.'):'');
+        var msg=(data.message||'Audio ready.')+' Spoken in '+data.language+'. Voice '+data.voice+'.'+(data.engine_name?(' Engine: '+data.engine_name+'.'):'');
         setStatus(msg,'ok');
       });
     });
@@ -1547,20 +1682,61 @@ PUBLIC_JS = """
       unlock();
       var value=textEl?textEl.value.trim():'';
       if(!value){setStatus('Type or paste some text first.','error');return;}
+      if(isDevice()){
+        if(!cloudEngine){
+          setStatus('The device voice cannot be saved as a file, and no cloud voice is switched on, so no file can be made.','error');
+          return;
+        }
+        setBusy(true);
+        setStatus('The device voice cannot be saved as a file. Making the file with a cloud voice instead. This one counts against the daily limit.','');
+        ask('download',cloudEngine,'').then(function(data){
+          setBusy(false);
+          if(!data.ok){setStatus(data.message||'Something went wrong. Please try again.','error');return;}
+          saveBlob(data);
+          setStatus('Download started. This file was made with a cloud voice, because the device voice cannot be saved.','ok');
+        });
+        return;
+      }
       setBusy(true);
       setStatus('Making the file. This can take a few seconds.','');
       ask('download').then(function(data){
         setBusy(false);
         if(!data.ok){setStatus(data.message||'Something went wrong. Please try again.','error');return;}
-        var blob=toBlob(data.audio,data.mime);
-        var url=URL.createObjectURL(blob);
-        var a=document.createElement('a');
-        a.href=url;a.download=data.filename||'aj-speech.mp3';document.body.appendChild(a);a.click();document.body.removeChild(a);
-        setTimeout(function(){URL.revokeObjectURL(url);},20000);
+        saveBlob(data);
         setStatus('Download started. The audio file is saving to your phone.','ok');
       });
     });
   }
+
+  // Device voices: the list often arrives late, and on iOS it can be empty until the
+  // first interaction, so it is loaded again on voiceschanged, after short delays and
+  // at the moment Play is pressed.
+  loadDeviceVoices();
+  if(deviceOk){
+    // Late-arriving voices must only fill the voice list. They must never stop a reading
+    // that is already playing or wipe the status message while it is being read out.
+    var voicesReady=function(){
+      loadDeviceVoices();
+      if(isDevice()&&voiceEl&&(!deviceVoices.length||voiceEl.options.length<deviceVoices.length)) fillDeviceVoices();
+    };
+    try{ synth.addEventListener('voiceschanged',voicesReady); }catch(e){}
+    try{ synth.onvoiceschanged=voicesReady; }catch(e){}
+    setTimeout(voicesReady,600);
+    setTimeout(voicesReady,1800);
+  } else {
+    var deviceOption=engineEl?engineEl.querySelector('option[value="device"]'):null;
+    if(deviceOption){deviceOption.disabled=true;}
+    if(isDevice()){
+      if(cloudEngine){
+        engineEl.value=cloudEngine;
+        refreshVoices(true);
+        setStatus('This browser cannot use the device voice, so the cloud voices will be used instead.','');
+      } else {
+        setStatus('This browser cannot use the device voice, and no cloud voice is switched on.','error');
+      }
+    }
+  }
+  if(isDevice()){refreshVoices(true);}
 })();
 """
 
@@ -1594,8 +1770,8 @@ PAGE_PATHS = {
 PAGE_META = {
     'home': 'Text to speech, Internet Archive music and songs, radio, books, children\'s stories and a set of '
             'browser tools, all free and with no account.',
-    'speech': 'Turn text into speech in English, Malayalam, Hindi, Tamil, Telugu or Kannada with Microsoft Edge '
-              'voices, then play it or download it.',
+    'speech': 'Turn text into speech in English, Malayalam, Hindi, Tamil, Telugu or Kannada. The phone own '
+              'voice is free and unlimited; the cloud voices sound better and are limited by a daily count.',
     'tracks': 'Music World: Tracks, openly licensed music you can download, and Songs, Christian songs from '
               'the Internet Archive, plus the metronome, tuner and tone generator.',
     'music': 'Play free, openly licensed music from independent artists, and download a track where its licence '
@@ -2263,11 +2439,20 @@ def public_page(settings):
     languages = enabled_languages(settings) or LANGUAGES
     default_lang = pick_default(settings['default_language'], [row[0] for row in languages])
     engines = available_engines(settings)
-    default_engine = pick_default(settings['default_engine'], engines)
+    # A file needs a cloud voice. Prefer the ones that need no key, so a download works on a
+    # fresh install: Microsoft Edge voices first, then the free standard voice.
+    cloud_engine = next((name for name in ('microsoft', 'free', 'gemini', 'eleven')
+                         if name in engines), '')
+    # The device voice is the default. If the admin has switched it off, fall back to a cloud
+    # voice that needs no key rather than to one that may have none.
+    default_engine = settings['default_engine'] if settings['default_engine'] in engines else (
+        cloud_engine or (engines[0] if engines else ''))
+    device_on = 'device' in engines
     parts = [start_page(settings, 'speech', 'Text to Speech'), '<section class="aj-card"><h2>Text to Speech</h2>']
     if settings.get('show_banner') and settings.get('banner_text'):
         parts.append('<p class="aj-banner"><strong>Announcement:</strong> ' + esc(settings['banner_text']) + '</p>')
-    parts.append('<p>Type or paste text, listen to it as audio, and download it.</p><form id="aj-form" novalidate>'
+    parts.append('<p>Type or paste text, listen to it as audio, and download it.</p>'
+                 '<form id="aj-form" novalidate data-cloud-engine="' + esc(cloud_engine) + '">'
                  '<div class="aj-field"><label for="aj-text">Text to speak</label>'
                  f'<textarea id="aj-text" rows="6" maxlength="{MAX_CHARS}" aria-describedby="aj-text-hint"></textarea>'
                  f'<p class="aj-hint" id="aj-text-hint">Up to {MAX_CHARS} characters</p>'
@@ -2284,14 +2469,35 @@ def public_page(settings):
         parts.append(select_box('aj-voice', 'Voice', engine_voices(default_engine, default_lang), settings['default_voice']))
     parts.append('</div>')
     if settings['show_engine']:
-        options = [(engine, ENGINE_NAMES[engine]) for engine in engines]
-        parts.append(select_box('aj-engine', 'Engine', options or [('', 'No engines are available')], default_engine, not engines))
+        groups = []
+        if device_on:
+            groups.append('<optgroup label="On this device: free and unlimited">'
+                          '<option value="device"' + (' selected' if default_engine == 'device' else '') + '>'
+                          + esc(ENGINE_LABELS['device']) + '</option></optgroup>')
+        others = [name for name in engines if name != 'device']
+        if others:
+            groups.append('<optgroup label="Cloud voices: higher quality, daily limit">'
+                          + ''.join('<option value="' + esc(name) + '"'
+                                    + (' selected' if name == default_engine else '') + '>'
+                                    + esc(ENGINE_LABELS[name]) + '</option>' for name in others)
+                          + '</optgroup>')
+        parts.append('<div class="aj-field"><label for="aj-engine">Engine</label>'
+                     '<select id="aj-engine"' + ('' if groups else ' disabled') + '>'
+                     + (''.join(groups) or '<option value="">No engines are available</option>')
+                     + '</select></div>')
     else:
         parts.append('<input type="hidden" id="aj-engine" value="' + esc(default_engine) + '">')
+    parts.append('<p class="aj-hint" id="aj-device-hint"' + ('' if default_engine == 'device' else ' hidden') + '>'
+                 'The device voice is free and unlimited. It reads your text exactly as you typed it, without '
+                 'translating it, and it cannot be saved as a file.</p>')
+    parts.append('<p class="aj-hint" id="aj-cloud-hint"' + (' hidden' if default_engine == 'device' else '') + '>'
+                 'Cloud voices sound better and are limited by a daily count. They translate the text into the '
+                 'chosen language first, then speak it.</p>')
     if 'free' in engines:
         parts.append('<label id="aj-direct-label" class="aj-switch" hidden><input type="checkbox" id="aj-direct">'
                      'My text is already in the selected language. Read it without translation.</label>')
-    data = {engine: {code: engine_voices(engine, code) for code, _, _ in languages} for engine in engines}
+    data = {engine: {code: engine_voices(engine, code) for code, _, _ in languages}
+            for engine in engines if engine != 'device'}
     parts.append('<script type="application/json" id="aj-voice-data" data-default="' + esc(settings['default_voice']) + '">'
                  + json.dumps(data).replace('<', '\\u003c') + '</script>')
     parts.append('<div class="aj-alert" id="aj-alert" role="alert"></div>'
@@ -6266,6 +6472,12 @@ def api_speak():
     if not engines or (engine and engine not in engines):
         return _json({"ok": False, "message": "That engine is not available. Choose an enabled engine."}, 403)
     engine = engine or pick_default(settings["default_engine"], engines)
+    if engine == "device":
+        # The device voice never reaches the server. A request that still names it is
+        # answered with a cloud voice, because that is the only way a file can be made.
+        engine = next((name for name in engines if name != "device"), "")
+        if not engine:
+            return _json({"ok": False, "message": "No cloud voice is switched on, so no audio file can be made."}, 403)
 
     voice = str(data.get("voice") or "").strip()
     if engine == "gemini":

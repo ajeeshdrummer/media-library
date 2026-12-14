@@ -34,6 +34,9 @@ import wave
 from flask import Flask, Response, redirect, request, session, url_for
 
 APP_TITLE = "AJ Library"
+# The one place the public address lives. Change SITE_URL here, or set it in Vercel, and
+# the canonical links, the Open Graph tags, robots.txt and sitemap.xml all follow.
+SITE_URL = (os.environ.get("SITE_URL") or "https://media-library-flax.vercel.app").rstrip("/")
 
 MAX_CHARS = 1000
 MAX_BODY_BYTES = 20000
@@ -1476,10 +1479,87 @@ def project_url(value):
     return ''
 
 
-def _head(title):
-    return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            '<meta name="theme-color" content="#000000"><title>' + esc(title) + '</title><style>' + BASE_CSS + '</style></head>')
+# Every public page: its path and its own one-line description. Nothing here claims
+# anything the page does not do.
+PAGE_PATHS = {
+    'home': '/', 'speech': '/tts', 'tracks': '/tracks', 'music': '/music', 'songs': '/songs',
+    'radio': '/radio', 'books': '/books', 'kids': '/kids', 'download': '/download', 'tools': '/tools',
+    'metronome': '/metronome', 'tone': '/tone', 'about': '/about', 'developer': '/developer',
+    'projects': '/projects', 'feedback': '/feedback', 'admin': '/admin',
+    'tuner': '/tools/tuner', 'tap': '/tools/tap', 'decibel': '/tools/decibel',
+    'recorder': '/tools/recorder', 'timer': '/tools/timer', 'words': '/tools/words',
+    'password': '/tools/password', 'qr': '/tools/qr', 'convert': '/tools/converter',
+    'contrast': '/tools/contrast', 'dictate': '/tools/speech',
+}
+PAGE_META = {
+    'home': 'Text to speech, Internet Archive music and songs, radio, books, children\'s stories and thirteen '
+            'browser tools, all free and with no account.',
+    'speech': 'Turn text into speech in English, Malayalam, Hindi, Tamil, Telugu or Kannada with Microsoft Edge '
+              'voices, then play it or download it.',
+    'tracks': 'The listening pages: Music, openly licensed tracks you can download, and Songs, Christian songs '
+              'from the Internet Archive.',
+    'music': 'Play free, openly licensed music from independent artists, and download a track where its licence '
+             'allows it.',
+    'songs': 'Christian songs from the Internet Archive in 23 languages, including Malayalam, Tamil, Hindi and '
+             'English. Pick a language and press Play.',
+    'radio': 'Live radio stations by language, played in your browser. Pick a language and press Play.',
+    'books': 'Free public-domain audiobooks from LibriVox, streamed from the Internet Archive, playing one '
+             'section after another.',
+    'kids': 'Children\'s stories and songs: LibriVox recordings, plus Malayalam children\'s stories and songs '
+            'from the Internet Archive.',
+    'download': 'A page for saving video or audio from a link. It is under maintenance at the moment.',
+    'tools': 'Thirteen small tools that run in your own browser, from a tuner and metronome to a QR code maker '
+             'and a password generator.',
+    'metronome': 'A steady metronome from 20 to 300 beats per minute, with beat counts and subdivisions, running '
+                 'in your browser.',
+    'tone': 'A tone generator with notes, octaves, wave shapes, scale playback and a hearing sweep.',
+    'tuner': 'A tuner that listens to one note and shows the nearest note and whether it is sharp or flat. '
+             'Nothing is recorded.',
+    'tap': 'Tap a button in time and read the tempo in beats per minute.',
+    'decibel': 'A rough loudness reading from the microphone, with a plain warning that it is not a calibrated '
+               'instrument.',
+    'recorder': 'Record from the microphone, play it back and download the file. The recording stays on your '
+                'device.',
+    'timer': 'A stopwatch and a countdown timer with an alarm, both running in your browser.',
+    'words': 'Count the words and characters in your text and see how long it takes to read.',
+    'password': 'Make a random password with the length and character types you choose, then copy it.',
+    'qr': 'Turn a link or any text into a QR code you can scan or download.',
+    'convert': 'Convert length, weight, volume, area, speed, time, data and temperature.',
+    'contrast': 'Check the contrast between two colours and see whether the pair passes WCAG AA or AAA.',
+    'dictate': 'Dictate with the speech engine built into your browser, then copy the text.',
+    'about': 'What AJ Library is, who made it, and how it handles your text.',
+    'developer': 'Who makes AJ Library, how the site is built, and the admin login for the person who runs it.',
+    'projects': 'Small side projects by Ajeesh, including an image describer that runs on Telegram.',
+    'feedback': 'Suggest a feature or report a problem with AJ Library. Every message is read.',
+}
+OG_IMAGE = SITE_URL + '/avatar.jpg'
+
+
+def _head(title, key='', description='', noindex=False):
+    path = PAGE_PATHS.get(key, '/')
+    url = SITE_URL + ('' if path == '/' else path)
+    parts = ['<!doctype html><html lang="en"><head><meta charset="utf-8">',
+             '<meta name="viewport" content="width=device-width,initial-scale=1">',
+             '<meta name="theme-color" content="#000000">',
+             '<title>' + esc(title) + '</title>']
+    if description:
+        parts.append('<meta name="description" content="' + esc(description) + '">')
+    if noindex:
+        parts.append('<meta name="robots" content="noindex, nofollow">')
+    else:
+        parts.append('<link rel="canonical" href="' + esc(url) + '">')
+        parts.append('<meta property="og:type" content="website">')
+        parts.append('<meta property="og:site_name" content="' + esc(APP_TITLE) + '">')
+        parts.append('<meta property="og:title" content="' + esc(title) + '">')
+        parts.append('<meta property="og:description" content="' + esc(description) + '">')
+        parts.append('<meta property="og:url" content="' + esc(url) + '">')
+        parts.append('<meta property="og:image" content="' + esc(OG_IMAGE) + '">')
+        parts.append('<meta name="twitter:card" content="summary">')
+        parts.append('<meta name="twitter:title" content="' + esc(title) + '">')
+        parts.append('<meta name="twitter:description" content="' + esc(description) + '">')
+        parts.append('<meta name="twitter:image" content="' + esc(OG_IMAGE) + '">')
+    parts.append('<style>' + BASE_CSS + '</style></head>')
+    return ''.join(parts)
 
 
 # His photo, cropped to the face and embedded, so the page needs no second request and
@@ -1606,10 +1686,14 @@ AVATAR_HTML = ('<div class="aj-profile"><img class="aj-avatar" alt="Ajeesh" widt
                'decoding="async" src="data:image/jpeg;base64,' + AVATAR_JPEG_B64 + '"></div>')
 
 
+TOOL_KEYS = {'metronome', 'tone', 'tuner', 'tap', 'decibel', 'recorder', 'timer', 'words',
+             'password', 'qr', 'convert', 'contrast', 'dictate'}
+
+
 def _nav(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
             ('tracks', '/tracks', 'Tracks'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'), ('kids', '/kids', 'Kids'), ('download', '/download', 'Download'), ('tools', '/tools', 'Tools'), ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
-    current = 'tracks' if here in ('music', 'songs') else ('tools' if here in ('metronome', 'tone') else here)
+    current = 'tracks' if here in ('music', 'songs') else ('tools' if here in TOOL_KEYS else here)
     return '<nav class="aj-nav" aria-label="Main"><ul>' + ''.join(
         '<li><a href="' + href + '"' + (' aria-current="page"' if current == key else '') + '>' + name + '</a></li>'
         for key, href, name in tabs if (key != 'projects' or settings['show_projects']) and (key != 'tone' or settings.get('show_tone', True))) + '</ul></nav>'
@@ -1676,7 +1760,7 @@ USERS_JS = """
 
 
 def start_page(settings, here, title):
-    return (_head(APP_TITLE + ' | ' + title) + '<body><div class="aj-top" aria-hidden="true"></div>'
+    return (_head(APP_TITLE + ' | ' + title, here, PAGE_META.get(here, '')) + '<body><div class="aj-top" aria-hidden="true"></div>'
             '<a class="aj-skip" href="#aj-main">Skip to main content</a><div class="aj-wrap">'
             '<header class="aj-head">' + AVATAR_MINI_HTML + _nav(settings, here) + (AVATAR_HTML if here == 'home' else '') + '<div class="aj-brand"><h1>AJ Library</h1>'
             + USERS_LINE + '<p class="aj-byline">Developed by Ajeesh</p></div></header><main id="aj-main" tabindex="-1">'
@@ -1822,7 +1906,7 @@ def feedback_page(settings):
         body.append(f'<div class="aj-field"><label for="fb-{name}">{label}</label><input id="fb-{name}" name="{name}" type="{kind}" autocomplete="{auto}" maxlength="{size}"' + (' required' if required else '') + '></div>')
     body.append('<label for="fb-feedback">Feedback</label><textarea id="fb-feedback" name="feedback" maxlength="600" required></textarea>'
                 '<p class="aj-alert" id="feedback-alert" role="alert"></p><button class="aj-btn aj-project-open" type="submit"' + ('' if number else ' disabled') + '>Send</button></form></section>')
-    return start_page(settings, '', 'Suggest a new feature') + ''.join(body) + finish_page(FEEDBACK_JS if number else '')
+    return start_page(settings, 'feedback', 'Suggest a new feature') + ''.join(body) + finish_page(FEEDBACK_JS if number else '')
 
 
 def select_box(id_, label, options, selected, disabled=False):
@@ -4173,7 +4257,7 @@ TOOLS_INDEX = [
     ('qr', '/tools/qr', 'QR code generator'),
     ('convert', '/tools/converter', 'Unit converter'),
     ('contrast', '/tools/contrast', 'Colour contrast checker'),
-    ('speech', '/tools/speech', 'Speech to text'),
+    ('dictate', '/tools/speech', 'Speech to text'),
 ]
 
 TOOL_PATHS = {key: href for key, href, _name in TOOLS_INDEX}
@@ -4294,7 +4378,7 @@ def tuner_page(settings):
             '<button class="aj-btn aj-play" id="tuner-start" type="button">Start listening</button>',
             '<button class="aj-btn aj-contact" id="tuner-stop" type="button">Stop listening</button>',
             '</section>']
-    return start_page(settings, 'tools', 'Tuner') + ''.join(body) + finish_page(TUNER_JS)
+    return start_page(settings, 'tuner', 'Tuner') + ''.join(body) + finish_page(TUNER_JS)
 
 
 # ---------------------------------------------------------------- tap tempo
@@ -4331,7 +4415,7 @@ def tap_page(settings):
             '<button class="aj-btn aj-play" id="tap-button" type="button">Tap</button>',
             '<button class="aj-btn aj-contact" id="tap-reset" type="button">Clear</button>',
             '</section>']
-    return start_page(settings, 'tools', 'Tap tempo') + ''.join(body) + finish_page(TAP_JS)
+    return start_page(settings, 'tap', 'Tap tempo') + ''.join(body) + finish_page(TAP_JS)
 
 
 # ---------------------------------------------------------------- decibel meter
@@ -4399,7 +4483,7 @@ def decibel_page(settings):
             '<button class="aj-btn aj-play" id="db-start" type="button">Start listening</button>',
             '<button class="aj-btn aj-contact" id="db-stop" type="button">Stop listening</button>',
             '</section>']
-    return start_page(settings, 'tools', 'Decibel meter') + ''.join(body) + finish_page(DECIBEL_JS)
+    return start_page(settings, 'decibel', 'Decibel meter') + ''.join(body) + finish_page(DECIBEL_JS)
 
 
 # ---------------------------------------------------------------- recorder
@@ -4459,7 +4543,7 @@ def recorder_page(settings):
             '<audio id="rec-audio" controls hidden></audio>',
             '<a class="aj-btn aj-project-open" id="rec-download" href="#" download hidden>Download the recording</a>',
             '</section>']
-    return start_page(settings, 'tools', 'Recorder') + ''.join(body) + finish_page(RECORDER_JS)
+    return start_page(settings, 'recorder', 'Recorder') + ''.join(body) + finish_page(RECORDER_JS)
 
 
 # ---------------------------------------------------------------- stopwatch and timer
@@ -4566,7 +4650,7 @@ def timer_page(settings):
             '<button class="aj-btn aj-contact" id="cd-stop" type="button">Stop</button>',
             '<button class="aj-btn" id="cd-reset" type="button">Reset</button>',
             '</section>']
-    return start_page(settings, 'tools', 'Stopwatch and timer') + ''.join(body) + finish_page(TIMER_JS)
+    return start_page(settings, 'timer', 'Stopwatch and timer') + ''.join(body) + finish_page(TIMER_JS)
 
 
 # ---------------------------------------------------------------- word counter
@@ -4605,7 +4689,7 @@ def words_page(settings):
             '<div><dt>Characters without spaces</dt><dd id="words-chars-ns">0</dd></div>'
             '<div><dt>Reading time</dt><dd id="words-read">0 seconds</dd></div></dl>',
             '</section>']
-    return start_page(settings, 'tools', 'Word counter') + ''.join(body) + finish_page(WORDS_JS)
+    return start_page(settings, 'words', 'Word counter') + ''.join(body) + finish_page(WORDS_JS)
 
 
 # ---------------------------------------------------------------- password generator
@@ -4668,7 +4752,7 @@ def password_page(settings):
             '<button class="aj-btn aj-play" id="pw-make" type="button">Make a password</button>',
             '<button class="aj-btn aj-contact" id="pw-copy" type="button">Copy the password</button>',
             '</section>']
-    return start_page(settings, 'tools', 'Password generator') + ''.join(body) + finish_page(PASSWORD_JS)
+    return start_page(settings, 'password', 'Password generator') + ''.join(body) + finish_page(PASSWORD_JS)
 # QR code generator, written from scratch so the page needs no library and no network.
 # Byte mode, error correction level M, versions 1 to 10 (about 200 characters).
 QR_JS = """
@@ -4877,7 +4961,7 @@ def qr_page(settings):
             'aria-label="QR code for the text you typed"></canvas>'
             '<a class="aj-btn aj-project-open" id="qr-download" href="#" download>Download the QR code</a></div>',
             '</section>']
-    return start_page(settings, 'tools', 'QR code generator') + ''.join(body) + finish_page(QR_JS)
+    return start_page(settings, 'qr', 'QR code generator') + ''.join(body) + finish_page(QR_JS)
 # Wave 2 tools. Two of them are pure arithmetic in the browser. Speech to text uses the
 # browser's own engine, which in Chrome means the audio goes to the browser's speech
 # service, so the page says that plainly.
@@ -4966,7 +5050,7 @@ def converter_page(settings):
             '<p class="aj-tool-readout" id="cv-result">-</p>',
             '<p class="aj-tool-sub">The answer</p>',
             '</section>']
-    return start_page(settings, 'tools', 'Unit converter') + ''.join(body) + finish_page(CONVERT_JS)
+    return start_page(settings, 'convert', 'Unit converter') + ''.join(body) + finish_page(CONVERT_JS)
 
 
 # ---------------------------------------------------------------- colour contrast
@@ -5025,7 +5109,7 @@ def contrast_page(settings):
             '<p class="aj-note">WCAG asks for 4.5 to 1 for normal text and 3 to 1 for large text. '
             'AAA asks for 7 to 1 and 4.5 to 1.</p>',
             '</section>']
-    return start_page(settings, 'tools', 'Colour contrast checker') + ''.join(body) + finish_page(CONTRAST_JS)
+    return start_page(settings, 'contrast', 'Colour contrast checker') + ''.join(body) + finish_page(CONTRAST_JS)
 
 
 # ---------------------------------------------------------------- speech to text
@@ -5088,7 +5172,7 @@ SPEECH_JS = """
 
 
 def speech_to_text_page(settings):
-    body = ['<h2>Speech to text</h2>', tool_tabs(settings, 'speech'),
+    body = ['<h2>Speech to text</h2>', tool_tabs(settings, 'dictate'),
             '<section class="aj-card">',
             '<p class="aj-note">Uses the speech engine built into your browser. In Chrome that means the audio '
             'goes to the browser\'s own speech service, not to this site; this site keeps none of it.</p>',
@@ -5104,7 +5188,7 @@ def speech_to_text_page(settings):
             '<button class="aj-btn aj-project-open" id="stt-copy" type="button">Copy the text</button>',
             '<button class="aj-btn" id="stt-clear" type="button">Clear the text</button>',
             '</section>']
-    return start_page(settings, 'tools', 'Speech to text') + ''.join(body) + finish_page(SPEECH_JS)
+    return start_page(settings, 'dictate', 'Speech to text') + ''.join(body) + finish_page(SPEECH_JS)
 
 
 ADMIN_JS = """
@@ -5133,7 +5217,7 @@ SELECT_FIELDS = ["default_language", "default_voice"]
 
 
 def admin_login_page(error=""):
-    parts = [_head("Admin - " + APP_TITLE), '<body>\n<div class="aj-top"></div>\n'
+    parts = [_head("Admin - " + APP_TITLE, "admin", "", noindex=True), '<body>\n<div class="aj-top"></div>\n'
              '<a class="aj-skip" href="#pw">Skip to the password box</a>\n<div class="aj-wrap">\n']
     parts.append(AVATAR_MINI_HTML + _nav(load_settings(), "admin"))
     parts.append('<h1>AJ Library</h1>' + USERS_LINE + '<p class="aj-byline">Developed by Ajeesh</p>'
@@ -5183,7 +5267,7 @@ def _switch_row(key, label, settings):
 
 def admin_settings_page(settings, saved=False, write_ok=True):
     usage = read_usage()
-    parts = [_head("Admin - " + APP_TITLE), '<body>\n<div class="aj-top"></div>\n'
+    parts = [_head("Admin - " + APP_TITLE, "admin", "", noindex=True), '<body>\n<div class="aj-top"></div>\n'
              '<a class="aj-skip" href="#aj-settings-start">Skip to the settings</a>\n<div class="aj-wrap">\n']
     parts.append(AVATAR_MINI_HTML + _nav(load_settings(), "admin"))
     parts.append('<h1>AJ Library</h1>' + USERS_LINE + '<p class="aj-byline">Developed by Ajeesh</p>'
@@ -5416,7 +5500,7 @@ def admin_settings_page(settings, saved=False, write_ok=True):
 
 
 def admin_disabled_page():
-    parts = [_head("Admin - " + APP_TITLE), '<body>\n<div class="aj-top"></div>\n<div class="aj-wrap">\n']
+    parts = [_head("Admin - " + APP_TITLE, "admin", "", noindex=True), '<body>\n<div class="aj-top"></div>\n<div class="aj-wrap">\n']
     parts.append(AVATAR_MINI_HTML + _nav(load_settings(), "admin"))
     parts.append('<h1>AJ Library</h1>' + USERS_LINE + '<p class="aj-byline">Developed by Ajeesh</p>'
              '<script>' + USERS_JS + '</script><main><h2>Admin is off</h2>')
@@ -5672,6 +5756,52 @@ def developer():
 def feedback():
     # The browser assembles the WhatsApp draft; never save form fields on the server.
     return Response(feedback_page(load_settings()), mimetype="text/html")
+
+
+SITEMAP_PAGES = [
+    '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/books', '/kids', '/download', '/tools',
+    '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
+    '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
+    '/tools/contrast', '/tools/speech', '/about', '/developer', '/projects', '/feedback',
+]
+
+
+@app.route("/sitemap.xml")
+def sitemap():
+    live = load_settings()
+    hidden = set()
+    if not live['show_projects']:
+        hidden.add('/projects')
+    if not live.get('show_tone', True):
+        hidden.add('/tone')
+    rows = ''.join('<url><loc>' + esc(SITE_URL + ('' if path == '/' else path)) + '</loc></url>'
+                   for path in SITEMAP_PAGES if path not in hidden)
+    body = ('<?xml version="1.0" encoding="UTF-8"?>'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + rows + '</urlset>')
+    response = Response(body, mimetype="application/xml")
+    response.headers["Cache-Control"] = "public, max-age=0, s-maxage=3600"
+    return response
+
+
+@app.route("/robots.txt")
+def robots():
+    body = ('User-agent: *\n'
+            'Allow: /\n'
+            'Disallow: /admin\n'
+            'Disallow: /api/\n'
+            '\n'
+            'Sitemap: ' + SITE_URL + '/sitemap.xml\n')
+    response = Response(body, mimetype="text/plain")
+    response.headers["Cache-Control"] = "public, max-age=0, s-maxage=3600"
+    return response
+
+
+@app.route("/avatar.jpg")
+def avatar():
+    """The same photo the pages embed, served as a real file for link previews."""
+    response = Response(base64.b64decode(AVATAR_JPEG_B64), mimetype="image/jpeg")
+    response.headers["Cache-Control"] = "public, max-age=86400, s-maxage=604800, immutable"
+    return response
 
 
 @app.route("/api/health")

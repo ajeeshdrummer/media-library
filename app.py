@@ -1222,6 +1222,8 @@ textarea{min-height:170px;resize:vertical}
 textarea::placeholder,input::placeholder{color:#8A9AAB;opacity:1}
 select{min-height:56px}
 input[type=password],input[type=text],input[type=url],input[type=email]{min-height:56px}
+input[type=file]{min-height:56px;width:100%;background:#000;color:#fff;border:3px solid #3C4A5A;border-radius:14px;padding:10px;font-size:1rem;font-family:inherit}
+input[type=file]::file-selector-button{min-height:44px;margin-right:10px;padding:8px 12px;border-radius:10px;border:2px solid #3C4A5A;background:#101820;color:#fff;font-size:1rem;font-family:inherit}
 textarea:focus,input:focus,select:focus{outline:none;border-color:#4DA3FF}
 textarea:focus-visible,input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible{outline:none;box-shadow:0 0 0 3px #000,0 0 0 7px #FFFFFF}
 .aj-field{margin:0 0 20px}
@@ -1789,7 +1791,7 @@ PAGE_PATHS = {
     'projects': '/projects', 'feedback': '/feedback', 'admin': '/admin',
     'tuner': '/tools/tuner', 'tap': '/tools/tap', 'decibel': '/tools/decibel',
     'recorder': '/tools/recorder', 'timer': '/tools/timer', 'words': '/tools/words',
-    'password': '/tools/password', 'qr': '/tools/qr', 'convert': '/tools/converter',
+    'password': '/tools/password', 'qr': '/tools/qr', 'convert': '/tools/converter', 'images': '/tools/images',
     'contrast': '/tools/contrast', 'dictate': '/tools/speech',
 }
 PAGE_META = {
@@ -1830,6 +1832,8 @@ PAGE_META = {
     'words': 'Count the words and characters in your text and see how long it takes to read.',
     'password': 'Make a random password with the length and character types you choose, then copy it.',
     'qr': 'Turn a link or any text into a QR code you can scan or download.',
+    'images': 'Make a PDF from photos or screenshots, and compress, resize or change the format of an image. '
+              'Everything happens in your own browser; nothing is uploaded.',
     'convert': 'Convert length, weight, volume, area, speed, time, data and temperature.',
     'contrast': 'Check the contrast between two colours and see whether the pair passes WCAG AA or AAA.',
     'dictate': 'Dictate with the speech engine built into your browser, then copy the text.',
@@ -1993,7 +1997,7 @@ AVATAR_HTML = ('<div class="aj-profile"><img class="aj-avatar" alt="Ajeesh" widt
 
 
 TOOL_KEYS = {'metronome', 'tone', 'tuner', 'tap', 'decibel', 'recorder', 'timer', 'words',
-             'password', 'qr', 'convert', 'contrast', 'dictate'}
+             'password', 'qr', 'convert', 'contrast', 'dictate', 'images'}
 
 
 def _nav(settings, here):
@@ -5466,6 +5470,7 @@ TOOLS_INDEX = [
     ('words', '/tools/words', 'Word counter'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
+    ('images', '/tools/images', 'Image tools'),
     ('convert', '/tools/converter', 'Unit converter'),
     ('contrast', '/tools/contrast', 'Colour contrast checker'),
     ('dictate', '/tools/speech', 'Speech to text'),
@@ -6983,6 +6988,233 @@ def kids_batch():
     return _json({'rows': kid_rows(items), 'next': following, 'note': note})
 
 
+
+
+# ---------------------------------------------------------------- image tools
+# Everything here runs in the browser: the picture never leaves the phone. The PDF is
+# written by hand, one JPEG per page, which is the simplest thing that always works.
+IMAGES_JS = """
+(function(){
+  var status=document.getElementById('img-status');
+  function say(text){ if(status){ status.textContent=text; } }
+  function size(bytes){
+    if(bytes<1024){ return bytes+' bytes'; }
+    if(bytes<1048576){ return (bytes/1024).toFixed(0)+' KB'; }
+    return (bytes/1048576).toFixed(1)+' MB';
+  }
+  function download(blob, name){
+    var url=URL.createObjectURL(blob);
+    var a=document.createElement('a');
+    a.href=url; a.download=name;
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){ URL.revokeObjectURL(url); if(a.parentNode){a.parentNode.removeChild(a);} }, 5000);
+  }
+  function loadImage(file){
+    return new Promise(function(resolve, reject){
+      if(!file || file.type.indexOf('image/')!==0){
+        reject(new Error((file&&file.name?file.name:'That file')+' is not an image.'));
+        return;
+      }
+      var url=URL.createObjectURL(file);
+      var img=new Image();
+      img.onload=function(){ resolve({img:img, url:url}); };
+      img.onerror=function(){ URL.revokeObjectURL(url); reject(new Error((file.name||'That file')+' could not be opened as an image.')); };
+      img.src=url;
+    });
+  }
+  function canvasFor(img, maxSide){
+    var w=img.naturalWidth, h=img.naturalHeight;
+    if(maxSide && Math.max(w,h)>maxSide){
+      var scale=maxSide/Math.max(w,h);
+      w=Math.round(w*scale); h=Math.round(h*scale);
+    }
+    var canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,w); canvas.height=Math.max(1,h);
+    var ctx=canvas.getContext('2d');
+    ctx.fillStyle='#ffffff';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(img,0,0,canvas.width,canvas.height);
+    return canvas;
+  }
+  function toBlob(canvas, type, quality){
+    return new Promise(function(resolve, reject){
+      canvas.toBlob(function(blob){
+        if(!blob){ reject(new Error('The browser could not make that file.')); return; }
+        resolve(blob);
+      }, type, quality);
+    });
+  }
+  function strBytes(text){
+    var u8=new Uint8Array(text.length);
+    for(var i=0;i<text.length;i++){ u8[i]=text.charCodeAt(i)&0xff; }
+    return u8;
+  }
+  function buildPdf(images){
+    var chunks=[], total=0;
+    function push(part){
+      var u8=(typeof part==='string')?strBytes(part):part;
+      chunks.push(u8); total+=u8.length; return total;
+    }
+    var offsets={};
+    push('%PDF-1.4\\n%\\u00e2\\u00e3\\u00cf\\u00d3\\n');
+    var count=images.length;
+    var catalog=1, pages=2;
+    var pageNums=[], contentNums=[], imageNums=[];
+    for(var i=0;i<count;i++){ pageNums.push(3+i*3); contentNums.push(4+i*3); imageNums.push(5+i*3); }
+    var kids=pageNums.map(function(n){ return n+' 0 R'; }).join(' ');
+    offsets[catalog]=total;
+    push(catalog+' 0 obj\\n<< /Type /Catalog /Pages '+pages+' 0 R >>\\nendobj\\n');
+    offsets[pages]=total;
+    push(pages+' 0 obj\\n<< /Type /Pages /Kids ['+kids+'] /Count '+count+' >>\\nendobj\\n');
+    var A4W=595.28, A4H=841.89;
+    for(var j=0;j<count;j++){
+      var im=images[j];
+      var landscape=im.w>im.h;
+      var pw=landscape?A4H:A4W, ph=landscape?A4W:A4H;
+      var scale=Math.min(pw/im.w, ph/im.h);
+      var dw=im.w*scale, dh=im.h*scale;
+      var dx=(pw-dw)/2, dy=(ph-dh)/2;
+      var content='q '+dw.toFixed(2)+' 0 0 '+dh.toFixed(2)+' '+dx.toFixed(2)+' '+dy.toFixed(2)+' cm /Im0 Do Q';
+      offsets[pageNums[j]]=total;
+      push(pageNums[j]+' 0 obj\\n<< /Type /Page /Parent '+pages+' 0 R /MediaBox [0 0 '+
+        pw.toFixed(2)+' '+ph.toFixed(2)+'] /Resources << /XObject << /Im0 '+imageNums[j]+' 0 R >> >> '+
+        '/Contents '+contentNums[j]+' 0 R >>\\nendobj\\n');
+      offsets[contentNums[j]]=total;
+      push(contentNums[j]+' 0 obj\\n<< /Length '+content.length+' >>\\nstream\\n'+content+'\\nendstream\\nendobj\\n');
+      offsets[imageNums[j]]=total;
+      push(imageNums[j]+' 0 obj\\n<< /Type /XObject /Subtype /Image /Width '+im.w+' /Height '+im.h+
+        ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+im.data.length+' >>\\nstream\\n');
+      push(im.data);
+      push('\\nendstream\\nendobj\\n');
+    }
+    var xrefAt=total, maxObj=3*count+2;
+    var table='xref\\n0 '+(maxObj+1)+'\\n0000000000 65535 f \\n';
+    for(var k=1;k<=maxObj;k++){
+      var off=offsets[k]||0;
+      table+=('0000000000'+off).slice(-10)+' 00000 n \\n';
+    }
+    push(table);
+    push('trailer\\n<< /Size '+(maxObj+1)+' /Root '+catalog+' 0 R >>\\nstartxref\\n'+xrefAt+'\\n%%EOF\\n');
+    var out=new Uint8Array(total), at=0;
+    for(var m=0;m<chunks.length;m++){ out.set(chunks[m], at); at+=chunks[m].length; }
+    return out;
+  }
+
+  var pdfInput=document.getElementById('img-pdf-files');
+  var pdfButton=document.getElementById('img-pdf-make');
+  var pdfQuality=document.getElementById('img-pdf-quality');
+  if(pdfButton&&pdfInput){
+    pdfButton.addEventListener('click', function(){
+      var files=pdfInput.files;
+      if(!files||!files.length){ say('Choose at least one picture first.'); return; }
+      pdfButton.disabled=true;
+      say('Making the PDF from '+files.length+(files.length===1?' picture':' pictures')+'.');
+      var quality=parseFloat(pdfQuality&&pdfQuality.value||'0.85');
+      var images=[];
+      var chain=Promise.resolve();
+      Array.prototype.forEach.call(files, function(file){
+        chain=chain.then(function(){
+          return loadImage(file).then(function(loaded){
+            var canvas=canvasFor(loaded.img, 2200);
+            URL.revokeObjectURL(loaded.url);
+            return toBlob(canvas, 'image/jpeg', quality).then(function(blob){
+              return blob.arrayBuffer().then(function(buf){
+                images.push({w:canvas.width, h:canvas.height, data:new Uint8Array(buf)});
+              });
+            });
+          });
+        });
+      });
+      chain.then(function(){
+        if(!images.length){ throw new Error('No pictures could be read.'); }
+        var pdf=buildPdf(images);
+        var blob=new Blob([pdf], {type:'application/pdf'});
+        download(blob, 'AJ-Library-images.pdf');
+        say('Made a PDF with '+images.length+(images.length===1?' page':' pages')+', '+size(blob.size)+'. It is saved in your downloads.');
+      }).catch(function(err){
+        say(err&&err.message?err.message:'The PDF could not be made.');
+      }).then(function(){ pdfButton.disabled=false; });
+    });
+  }
+
+  var oneInput=document.getElementById('img-one-file');
+  var oneButton=document.getElementById('img-one-make');
+  var oneFormat=document.getElementById('img-one-format');
+  var oneQuality=document.getElementById('img-one-quality');
+  var oneSize=document.getElementById('img-one-size');
+  if(oneButton&&oneInput){
+    oneButton.addEventListener('click', function(){
+      var file=oneInput.files&&oneInput.files[0];
+      if(!file){ say('Choose a picture first.'); return; }
+      var format=(oneFormat&&oneFormat.value)||'image/jpeg';
+      var quality=parseFloat((oneQuality&&oneQuality.value)||'0.8');
+      var maxSide=parseInt((oneSize&&oneSize.value)||'0',10);
+      oneButton.disabled=true;
+      say('Working on '+file.name+'.');
+      loadImage(file).then(function(loaded){
+        var canvas=canvasFor(loaded.img, maxSide);
+        URL.revokeObjectURL(loaded.url);
+        return toBlob(canvas, format, quality).then(function(blob){
+          var ext=format==='image/png'?'png':(format==='image/webp'?'webp':'jpg');
+          var name=(file.name.replace(/\\.[^.]+$/,'')||'picture')+'-aj.'+ext;
+          download(blob, name);
+          var saved=file.size-blob.size;
+          var note=saved>0
+            ? 'Saved '+size(saved)+' ('+Math.round(saved*100/file.size)+'% smaller).'
+            : 'This one came out '+size(-saved)+' larger, because the original was already small or already compressed.';
+          say('Done: '+canvas.width+' by '+canvas.height+', '+size(blob.size)+' from '+size(file.size)+'. '+note+' Saved in your downloads.');
+        });
+      }).catch(function(err){
+        say(err&&err.message?err.message:'That picture could not be changed.');
+      }).then(function(){ oneButton.disabled=false; });
+    });
+  }
+})();
+"""
+
+
+def images_page(settings):
+    body = ['<h2>Image tools</h2>', tool_tabs(settings, 'images'),
+            '<section class="aj-card">',
+            '<h3>Pictures to PDF</h3>',
+            '<p class="aj-note">Choose one or more pictures. Each becomes one page of a PDF, in the order you '
+            'picked them. The pictures are turned into JPEG inside your browser.</p>',
+            '<div class="aj-field"><label for="img-pdf-files">Choose pictures</label>'
+            '<input id="img-pdf-files" type="file" accept="image/*" multiple></div>',
+            '<div class="aj-field"><label for="img-pdf-quality">Picture quality</label>'
+            '<select id="img-pdf-quality"><option value="0.95">Best (larger file)</option>'
+            '<option value="0.85" selected>Good</option><option value="0.7">Smaller file</option></select></div>',
+            '<p><button class="aj-btn aj-play" type="button" id="img-pdf-make">Make the PDF</button></p>',
+            '</section>',
+            '<section class="aj-card">',
+            '<h3>Compress, resize or change the format</h3>',
+            '<p class="aj-note">One picture at a time. Resizing to a smaller size and choosing a lower quality '
+            'is what makes a file smaller; a picture that is already small may not shrink at all, and this page '
+            'will say so plainly.</p>',
+            '<div class="aj-field"><label for="img-one-file">Choose a picture</label>'
+            '<input id="img-one-file" type="file" accept="image/*"></div>',
+            '<div class="aj-field"><label for="img-one-format">Save it as</label>'
+            '<select id="img-one-format"><option value="image/jpeg" selected>JPEG</option>'
+            '<option value="image/png">PNG</option><option value="image/webp">WebP</option></select></div>',
+            '<div class="aj-field"><label for="img-one-size">Longest side</label>'
+            '<select id="img-one-size"><option value="0" selected>Keep the original size</option>'
+            '<option value="2400">2400 pixels</option><option value="1600">1600 pixels</option>'
+            '<option value="1200">1200 pixels</option><option value="800">800 pixels</option></select></div>',
+            '<div class="aj-field"><label for="img-one-quality">JPEG or WebP quality</label>'
+            '<select id="img-one-quality"><option value="0.9">High</option>'
+            '<option value="0.8" selected>Medium</option><option value="0.6">Low, smallest file</option></select></div>',
+            '<p><button class="aj-btn aj-play" type="button" id="img-one-make">Make the file</button></p>',
+            '</section>',
+            _status('img-status'),
+            '<noscript><p class="aj-note">These tools need JavaScript. Turn JavaScript on to use them.</p></noscript>']
+    return start_page(settings, 'images', 'Image tools') + ''.join(body) + finish_page(IMAGES_JS)
+
+
+@app.route("/tools/images")
+def images_tool():
+    return view_page(images_page)
+
+
 @app.route('/api/pdfbooks')
 def pdfbooks_api():
     if not load_settings()['site_open']:
@@ -7041,6 +7273,7 @@ def feedback():
 
 SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/books', '/pdf-books', '/kids', '/download', '/tools',
+    '/tools/images',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
     '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/speech', '/about', '/developer', '/projects', '/feedback',

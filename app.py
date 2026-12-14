@@ -1191,7 +1191,7 @@ body[data-sec=projects]{--accent:#9FB4FF}
 body[data-sec=developer]{--accent:#FF8A8A}
 .aj-top{height:8px;background:linear-gradient(90deg,#FFD400 0%,#FF5DA2 33%,#4DA3FF 66%,#45E08A 100%)}
 .aj-wrap{max-width:760px;margin:0 auto;padding:22px 18px 60px}
-.aj-head{margin:14px 0 26px;padding-bottom:14px;border-bottom:3px solid var(--accent)}
+.aj-head{margin:4px 0 18px;padding-bottom:8px;border-bottom:3px solid var(--accent)}
 h1{font-size:clamp(1.9rem,7vw,2.7rem);line-height:1.15;margin:0 0 10px;color:#FFD400;letter-spacing:.2px}
 .aj-lead{font-size:1.12rem;color:#DDE7F3;margin:0}
 .aj-card{background:#0C0C0C;border:2px solid #262626;border-radius:18px;padding:18px;margin:0 0 20px}
@@ -1260,8 +1260,34 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-project-edit{border:2px solid #262626;border-radius:14px;padding:14px;margin:0 0 16px}
 .aj-project-edit legend{font-weight:800;padding:0 6px;color:var(--accent)}
 .aj-inline-form{margin:0 0 10px}
-.aj-nav{border-bottom:1px solid #30333b;padding-bottom:8px;margin-bottom:26px}
-.aj-nav ul{display:flex;flex-wrap:wrap;gap:5px}
+.aj-nav{margin:0}
+.aj-headtop{display:grid;grid-template-columns:40px minmax(0,1fr) 40px;align-items:center;gap:10px}
+.aj-headtop .aj-topavatar{margin:0}
+.aj-head-balance{display:block;width:40px;height:1px}
+.aj-brand{text-align:center;min-width:0}
+.aj-brand h1{font-size:clamp(1.55rem,6.4vw,2rem);margin:0;line-height:1.12}
+.aj-meta{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:1px 14px;margin:2px 0 0}
+/* The title rises and fades in once, the byline follows 180ms later, and the title keeps a
+   very slow, low glow in the section colour. Only opacity and transform move, so nothing
+   reflows and the tab bar cannot jump. The words are in the page from the first byte, so a
+   screen reader reads them before any of this runs. With reduced motion on, none of it runs
+   and the final state is simply there. */
+@keyframes ajRise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes ajGlow{
+  0%,100%{text-shadow:0 0 10px color-mix(in srgb, var(--accent) 12%, transparent)}
+  50%{text-shadow:0 0 24px color-mix(in srgb, var(--accent) 30%, transparent)}
+}
+.aj-head h1{animation:ajRise .6s ease-out both,ajGlow 14s ease-in-out 1.2s infinite}
+.aj-head .aj-byline{animation:ajRise .6s ease-out .18s both}
+@media (prefers-reduced-motion:reduce){
+  .aj-head h1,.aj-head .aj-byline{animation:none}
+  .aj-head h1{text-shadow:none}
+}
+.aj-byline{margin:0;font-size:.95rem}
+.aj-meta .aj-users{margin:0;font-size:.9rem}
+.aj-nav-scroll{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:thin;padding:7px 2px 2px}
+.aj-nav-scroll:focus-visible{outline:none;box-shadow:0 0 0 3px #000,0 0 0 7px #FFFFFF}
+.aj-nav ul{display:flex;flex-wrap:nowrap;gap:6px;width:max-content;margin:0;padding:0}
 .aj-nav a{justify-content:center;border-color:transparent;text-align:center;padding:5px 7px;color:#e0e4eb;font-size:clamp(.73rem,2.8vw,.87rem);line-height:1.25;white-space:nowrap}
 .aj-nav a[aria-current=page]{background:#171b24;border-color:var(--accent);color:#fff;text-decoration:underline;text-underline-offset:4px}
 @media(max-width:360px){.aj-nav ul{column-gap:3px}.aj-nav a{padding-inline:5px;font-size:.70rem}}
@@ -1282,7 +1308,7 @@ input[type=color]{width:100%;height:52px;padding:4px;background:#000;border:3px 
 input[type=checkbox]{width:22px;height:22px;margin:0 10px 0 0;vertical-align:middle;accent-color:#4DA3FF}
 .aj-topavatar{margin:2px 0 8px}
 .aj-avatar-mini{width:40px;height:40px;border-radius:50%;object-fit:cover;object-position:50% 45%;border:2px solid #4DA3FF;background:#0C0C0C;display:block}
-.aj-profile{display:flex;justify-content:center;margin:14px 0 2px}
+.aj-profile{display:flex;justify-content:center;margin:4px 0 14px}
 .aj-avatar{width:128px;height:128px;max-width:100%;border-radius:50%;object-fit:cover;object-position:50% 45%;border:3px solid #4DA3FF;background:#0C0C0C;display:block}
 @media(max-width:340px){.aj-avatar{width:120px;height:120px}}
 .aj-subtabs{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 16px}
@@ -1750,9 +1776,13 @@ def _nav(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
             ('tracks', '/tracks', 'Tracks'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'), ('kids', '/kids', 'Kids'), ('download', '/download', 'Download'), ('tools', '/tools', 'Tools'), ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
     current = 'tracks' if here in ('music', 'songs') else ('tools' if here in TOOL_KEYS else here)
-    return '<nav class="aj-nav" aria-label="Main"><ul>' + ''.join(
+    items = ''.join(
         '<li><a href="' + href + '"' + (' aria-current="page"' if current == key else '') + '>' + name + '</a></li>'
-        for key, href, name in tabs if (key != 'projects' or settings['show_projects']) and (key != 'tone' or settings.get('show_tone', True))) + '</ul></nav>'
+        for key, href, name in tabs if (key != 'projects' or settings['show_projects']) and (key != 'tone' or settings.get('show_tone', True)))
+    # One line, never wrapped. It scrolls sideways when it has to, and the scroll box is
+    # focusable and named so a keyboard or screen reader user can reach and move it.
+    return ('<nav class="aj-nav" aria-label="Main"><div class="aj-nav-scroll" role="region" '
+            'aria-label="Main sections" tabindex="0"><ul>' + items + '</ul></div></nav>')
 
 
 NAV_PREFETCH_JS = """
@@ -1787,6 +1817,23 @@ def _prefetch_paths(settings, here):
             ('projects', '/projects', 'My Projects'),
             ('developer', '/developer', 'Developer')]
     return [href for key, href, _ in tabs if key != here and (key != 'projects' or settings['show_projects']) and (key != 'tone' or settings.get('show_tone', True))]
+
+
+NAV_SCROLL_JS = """
+(function(){
+  var box=document.querySelector('.aj-nav-scroll');
+  if(!box) return;
+  var cur=box.querySelector('a[aria-current="page"]');
+  if(!cur) return;
+  function centre(){
+    var b=box.getBoundingClientRect(), r=cur.getBoundingClientRect();
+    var left=box.scrollLeft+(r.left-b.left)-(b.width-r.width)/2;
+    box.scrollLeft=left>0?left:0;
+  }
+  centre();
+  window.addEventListener('load', centre);
+})();
+"""
 
 
 USERS_LINE = ('<p class="aj-users" id="aj-users" hidden>AJ Library Users '
@@ -1835,9 +1882,15 @@ def start_page(settings, here, title):
     return (_head(APP_TITLE + ' | ' + title, here, PAGE_META.get(here, ''))
             + '<body data-sec="' + section_for(here) + '"><div class="aj-top" aria-hidden="true"></div>'
             '<a class="aj-skip" href="#aj-main">Skip to main content</a><div class="aj-wrap">'
-            '<header class="aj-head">' + AVATAR_MINI_HTML + _nav(settings, here) + (AVATAR_HTML if here == 'home' else '') + '<div class="aj-brand"><h1>AJ Library</h1>'
-            + USERS_LINE + '<p class="aj-byline">Developed by Ajeesh</p></div></header><main id="aj-main" tabindex="-1">'
-            '<script>' + (NAV_PREFETCH_JS % json.dumps(_prefetch_paths(settings, here))) + '</script>'
+            '<header class="aj-head">'
+            '<div class="aj-headtop">' + AVATAR_MINI_HTML
+            + '<div class="aj-brand"><h1>AJ Library</h1></div>'
+            '<span class="aj-head-balance" aria-hidden="true"></span></div>'
+            '<div class="aj-meta"><p class="aj-byline">Developed by Ajeesh</p>' + USERS_LINE + '</div>'
+            + _nav(settings, here) + '</header><main id="aj-main" tabindex="-1">'
+            + (AVATAR_HTML if here == 'home' else '')
+            + '<script>' + (NAV_PREFETCH_JS % json.dumps(_prefetch_paths(settings, here))) + '</script>'
+            '<script>' + NAV_SCROLL_JS + '</script>'
             '<script>' + USERS_JS + '</script>')
 
 

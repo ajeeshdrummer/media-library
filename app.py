@@ -136,6 +136,7 @@ DEFAULT_SETTINGS = {
     "eleven_model": "eleven_multilingual_v2",
     "eleven_voice": "",
     "show_projects": True,
+    "show_tone": True,
     "projects": [
         {
             "id": "photobot",
@@ -159,6 +160,7 @@ SWITCH_GROUPS = [
             ("show_download", "Download button"),
 
             ("show_projects", "My Projects page"),
+            ("show_tone", "Tone page"),
             ("show_engine", "Engine selector"),
         ],
     ),
@@ -1216,7 +1218,7 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-home-copy p{margin:0 0 1.15em}
 .aj-choices>div{min-width:0}
 .aj-choices select{min-width:0;padding-inline:8px;font-size:1rem}
-.aj-footer{margin-top:24px;border-top:1px solid #30333b;padding-top:12px}
+.aj-footer{margin-top:24px;border-top:1px solid #30333b;padding-top:12px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 18px}
 .aj-footer-link{display:inline-flex;align-items:center;min-height:52px;text-underline-offset:4px;padding-inline:6px}
 .aj-wrap input[type=tel]{width:100%;min-height:56px;padding:14px;background:#000;color:#fff;border:3px solid #3c4a5a;border-radius:14px;font:inherit}
 .aj-switch label{flex:1;min-height:52px;display:flex;align-items:center}
@@ -1459,10 +1461,10 @@ def _head(title):
 
 def _nav(settings, here):
     tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
-            ('music', '/music', 'Music'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'), ('songs', '/songs', 'Songs'), ('download', '/download', 'Download'), ('metronome', '/metronome', 'Metronome'), ('tone', '/tone', 'Tone'), ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
+            ('music', '/music', 'Music'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Books'), ('kids', '/kids', 'Kids'), ('songs', '/songs', 'Songs'), ('download', '/download', 'Download'), ('metronome', '/metronome', 'Metronome'), ('tone', '/tone', 'Tone'), ('projects', '/projects', 'My Projects'), ('developer', '/developer', 'Developer')]
     return '<nav class="aj-nav" aria-label="Main"><ul>' + ''.join(
         '<li><a href="' + href + '"' + (' aria-current="page"' if here == key else '') + '>' + name + '</a></li>'
-        for key, href, name in tabs if key != 'projects' or settings['show_projects']) + '</ul></nav>'
+        for key, href, name in tabs if (key != 'projects' or settings['show_projects']) and (key != 'tone' or settings.get('show_tone', True))) + '</ul></nav>'
 
 
 NAV_PREFETCH_JS = """
@@ -1496,7 +1498,7 @@ def _prefetch_paths(settings, here):
             ('songs', '/songs', 'Songs'), ('download', '/download', 'Download'), ('metronome', '/metronome', 'Metronome'),
             ('tone', '/tone', 'Tone'), ('projects', '/projects', 'My Projects'),
             ('developer', '/developer', 'Developer')]
-    return [href for key, href, _ in tabs if key != here and (key != 'projects' or settings['show_projects'])]
+    return [href for key, href, _ in tabs if key != here and (key != 'projects' or settings['show_projects']) and (key != 'tone' or settings.get('show_tone', True))]
 
 
 USERS_LINE = ('<p class="aj-users" id="aj-users" hidden>AJ Library Users '
@@ -1535,7 +1537,8 @@ def start_page(settings, here, title):
 
 
 def finish_page(script=''):
-    return ('</main><footer class="aj-footer"><a class="aj-footer-link" href="/feedback">Suggest a new feature</a></footer>'
+    return ('</main><footer class="aj-footer"><a class="aj-footer-link" href="/about">About this site</a>'
+            '<a class="aj-footer-link" href="/feedback">Suggest a new feature</a></footer>'
             '</div>' + ('<script>' + script + '</script>' if script else '') + '</body></html>')
 
 
@@ -1574,7 +1577,33 @@ def projects_page(settings):
 
 def developer_page(settings):
     return (start_page(settings, 'developer', 'Developer') + '<section class="aj-card"><h2>Developer</h2>'
-            '<p>More about the developer is coming soon.</p></section>' + finish_page())
+            '<p>AJ Library is made and maintained by Ajeesh, a drummer and musician from Kerala, India. '
+            'The <a href="/about">About page</a> says more about the site and why he built it.</p>'
+            '<p>The admin login is for him. It asks for a password before anything can be changed.</p>'
+            '<a class="aj-btn aj-project-open" href="/admin">Admin login</a>'
+            '</section>' + finish_page())
+
+
+ABOUT_SECTIONS = (
+    ('The site',
+     'AJ Library is a small set of tools that run in a web browser: text to speech, songs and music '
+     'from the Internet Archive, radio, books, a metronome and a tone generator. It is free to use '
+     'and needs no account. Some tools are finished, others are still being tested, and the site '
+     'runs on a temporary web address until it has its own domain.'),
+    ('The person behind it',
+     'AJ Library is made by Ajeesh, a drummer and musician from Kerala, India. He built it for his '
+     'own use, so that the things he listens to and the tools he uses every day sit in one place '
+     'and work with a screen reader. He is sharing it in case it is useful to someone else.'),
+    ('Getting in touch',
+     'The link at the bottom of every page opens a short form. Problems, ideas and requests all go '
+     'to the same place, and every message is read.'),
+)
+
+
+def about_page(settings):
+    body = ''.join('<section class="aj-card"><h2>' + esc(title) + '</h2><p>' + esc(text) + '</p></section>'
+                   for title, text in ABOUT_SECTIONS)
+    return start_page(settings, 'about', 'About') + body + finish_page()
 
 
 def feedback_number(settings):
@@ -2541,6 +2570,314 @@ def books_page(settings):
     page.append('<noscript><p class="aj-note">The book catalogue needs JavaScript to load. Turn JavaScript on to browse and play books.</p></noscript>')
     page.append('<audio id="book-player" hidden preload="none"></audio>')
     return ''.join(page) + finish_page(BOOKS_JS)
+# Children's listening for the Kids page. Two sources only: LibriVox's public-domain
+# children's recordings, and the two Malayalam children's collections on the Internet
+# Archive. Audio streams from the Internet Archive; nothing is copied here.
+KIDS_QUERY = ('mediatype:audio AND collection:librivoxaudio AND (subject:children* OR subject:juvenile*) '
+              'AND licenseurl:*publicdomain*')
+KIDS_PINNED = ('Childrens_Stories_in_Malayalam', 'MalayalamKidsSongs1-40')
+# The two Malayalam items carry long archive.org titles; these say the same thing plainly.
+KIDS_PINNED_NAMES = {
+    'Childrens_Stories_in_Malayalam': ("Malayalam Children's Stories", 'Told by Tom Litto'),
+    'MalayalamKidsSongs1-40': ('Malayalam Kids Songs', '40 Malayalam children\'s songs'),
+}
+KIDS_ROWS = 12
+KIDS_WAIT = 8.0
+KIDS_DEEP_LIMIT = 10000
+KIDS_SSR_BUDGET = {'search': 4.0, 'item': 4.0, 'total': 7.0}
+KIDS_API_BUDGET = {'search': 10.0, 'item': 6.0, 'total': 16.0}
+KIDS_CACHE_TTL = 6 * 3600
+KIDS_CACHE_MISS_TTL = 1800
+KIDS_CACHE_MAX = 6000
+KIDS_SEARCH_TTL = 1800
+KIDS_SEARCH_MAX = 200
+_KID_SLOTS = threading.BoundedSemaphore(24)
+_KID_CACHE = {}
+_KID_CACHE_LOCK = threading.Lock()
+_KID_INFLIGHT = {}
+_KID_INFLIGHT_LOCK = threading.Lock()
+_KID_SEARCH_CACHE = {}
+_KID_SEARCH_LOCK = threading.Lock()
+
+
+def _kid_cache_read(item_id):
+    with _KID_CACHE_LOCK:
+        entry = _KID_CACHE.get(item_id)
+        if not entry:
+            return False, None
+        expires, item = entry
+        if expires < time.time():
+            _KID_CACHE.pop(item_id, None)
+            return False, None
+        return True, item
+
+
+def _kid_cache_write(item_id, item):
+    now = time.time()
+    with _KID_CACHE_LOCK:
+        if len(_KID_CACHE) >= KIDS_CACHE_MAX:
+            for key in sorted(_KID_CACHE, key=lambda k: _KID_CACHE[k][0])[:KIDS_CACHE_MAX // 4]:
+                _KID_CACHE.pop(key, None)
+        _KID_CACHE[item_id] = (now + (KIDS_CACHE_TTL if item else KIDS_CACHE_MISS_TTL), item)
+
+
+def kids_search(page, deadline):
+    now = time.time()
+    with _KID_SEARCH_LOCK:
+        entry = _KID_SEARCH_CACHE.get(page)
+        if entry and entry[0] > now:
+            return entry[1]
+    params = urllib.parse.urlencode([
+        ('q', KIDS_QUERY), ('fl[]', 'identifier'), ('fl[]', 'title'), ('fl[]', 'creator'),
+        ('rows', str(KIDS_ROWS)), ('page', str(page)), ('output', 'json'), ('sort[]', 'downloads desc')])
+    _, raw = _book_get('https://archive.org/advancedsearch.php?' + params, 'application/json', 600001, deadline)
+    if len(raw) > 600000:
+        raise ValueError('Kids search response too large')
+    docs = json.loads(raw)['response']['docs']
+    docs = [doc for doc in docs if isinstance(doc.get('identifier'), str) and re.fullmatch(r'[\w.-]{1,120}', doc['identifier'])]
+    with _KID_SEARCH_LOCK:
+        if len(_KID_SEARCH_CACHE) >= KIDS_SEARCH_MAX:
+            for key in sorted(_KID_SEARCH_CACHE, key=lambda k: _KID_SEARCH_CACHE[k][0])[:KIDS_SEARCH_MAX // 4]:
+                _KID_SEARCH_CACHE.pop(key, None)
+        _KID_SEARCH_CACHE[page] = (now + KIDS_SEARCH_TTL, docs)
+    return docs
+
+
+def checked_kid(item_id, deadline):
+    """One row: title, subtitle, cover and the mp3 sections, or None if it cannot play."""
+    _, raw = _book_get('https://archive.org/metadata/' + item_id, 'application/json', 1500001, deadline)
+    if len(raw) > 1500000:
+        return None
+    catalog = json.loads(raw)
+    meta = catalog.get('metadata', {})
+    files = catalog.get('files', [])
+    pinned = item_id in KIDS_PINNED
+    if not pinned:
+        collection = meta.get('collection', [])
+        collection = [collection] if isinstance(collection, str) else collection
+        if 'librivoxaudio' not in [str(name) for name in collection if isinstance(name, str)]:
+            return None
+        if not re.fullmatch(r'https?://creativecommons\.org/(?:licenses/publicdomain|publicdomain/(?:mark|zero)/1\.0)/?',
+                             str(meta.get('licenseurl', '')).strip()):
+            return None
+    title = _book_title(meta.get('title'))
+    if not title:
+        return None
+    subtitle = _book_text(meta.get('creator'))[:160]
+    if pinned:
+        title, subtitle = KIDS_PINNED_NAMES.get(item_id, (title, subtitle or 'Malayalam children\'s recordings'))
+    if not subtitle:
+        return None
+    tracks = {}
+    for row in files:
+        filename, track = row.get('name', ''), str(row.get('track', '')).strip()
+        if row.get('format') not in ('VBR MP3', '128Kbps MP3', '64Kbps MP3') or not re.fullmatch(r'[\w .()\'-]{1,160}\.mp3', filename):
+            continue
+        numbered = re.fullmatch(r'(\d{1,3})(?:/\d{1,3})?', track)
+        index = int(numbered.group(1)) if numbered else len(tracks) + 1
+        tracks.setdefault(index, 'https://archive.org/download/' + item_id + '/' + urllib.parse.quote(filename))
+    if not tracks:
+        return None
+    sections = [url for _, url in sorted(tracks.items())][:120]
+    kind, sample = _book_get(sections[0], 'audio/mpeg', 1024, deadline, {'Range': 'bytes=0-1023'})
+    if kind not in ('audio/mpeg', 'audio/mp3') or not sample:
+        return None
+    cover = 'https://archive.org/download/' + item_id + '/__ia_thumb.jpg' if any(row.get('name') == '__ia_thumb.jpg' for row in files) else ''
+    return {'id': item_id, 'title': title, 'subtitle': subtitle, 'sections': sections, 'cover': cover}
+
+
+def kid_prefetch(page):
+    def run():
+        try:
+            kids_window(page, prefetch=False)
+        except Exception:
+            pass
+    try:
+        threading.Thread(target=run, daemon=True).start()
+    except RuntimeError:
+        pass
+
+
+def kids_window(page=1, prefetch=True, ssr=False):
+    """Return (rows, next_page, note) for one batch: the Malayalam items first, then LibriVox."""
+    with _KID_INFLIGHT_LOCK:
+        running = _KID_INFLIGHT.get(page)
+        mine = running is None
+        if mine:
+            running = threading.Event()
+            _KID_INFLIGHT[page] = running
+    try:
+        if not mine:
+            running.wait(timeout=KIDS_WAIT)
+        return _kid_window(page, prefetch, KIDS_SSR_BUDGET if ssr else KIDS_API_BUDGET)
+    finally:
+        if mine:
+            with _KID_INFLIGHT_LOCK:
+                _KID_INFLIGHT.pop(page, None)
+            running.set()
+
+
+def _kid_window(page, prefetch, budget):
+    if page * KIDS_ROWS >= KIDS_DEEP_LIMIT:
+        return [], 0, ''
+    started = time.monotonic()
+    candidates = []
+    if page == 1:
+        candidates.extend(KIDS_PINNED)
+    try:
+        for doc in kids_search(page, started + budget['search']):
+            if doc['identifier'] not in KIDS_PINNED:
+                candidates.append(doc['identifier'])
+    except Exception:
+        if not candidates:
+            return [], 0, 'The children\'s catalogue is loading slowly right now.'
+    if not candidates:
+        return [], 0, ''
+    deadline = started + budget['total']
+    item_deadline = min(deadline, time.monotonic() + budget['item'])
+    found, results, active = {}, queue.Queue(), 0
+
+    def check(index, item_id):
+        item = None
+        try:
+            item = checked_kid(item_id, item_deadline)
+        except Exception:
+            item = None
+        finally:
+            _KID_SLOTS.release()
+        results.put((index, item))
+
+    for index, item_id in enumerate(candidates):
+        cached, item = _kid_cache_read(item_id)
+        if cached:
+            if item:
+                found[index] = item
+            continue
+        if not _KID_SLOTS.acquire(blocking=False):
+            continue
+        try:
+            threading.Thread(target=check, args=(index, item_id), daemon=True).start()
+            active += 1
+        except RuntimeError:
+            _KID_SLOTS.release()
+    for _ in range(active):
+        try:
+            index, item = results.get(timeout=max(0, deadline - time.monotonic()))
+        except queue.Empty:
+            break
+        _kid_cache_write(candidates[index], item)
+        if item:
+            found[index] = item
+    rows = [found[index] for index in sorted(found)]
+    following = page + 1 if rows and page * KIDS_ROWS < KIDS_DEEP_LIMIT else 0
+    if following and prefetch:
+        kid_prefetch(following)
+    return rows, following, ''
+
+
+def kid_rows(items):
+    output = []
+    for item in items:
+        title = esc(item['title'])
+        image = ('<img src="' + esc(item['cover']) + '" alt="" width="44" height="44" loading="lazy" referrerpolicy="no-referrer">'
+                 if item['cover'] else '')
+        output.append('<li class="aj-music-row aj-radio-row aj-book-row" data-kid-id="' + esc(item['id']) + '">'
+                      + '<div class="aj-music-art" aria-hidden="true"><span>&#9835;</span>' + image + '</div>'
+                      + '<div class="aj-music-meta"><h3>' + title + '</h3><p>' + esc(item['subtitle']) + '</p></div>'
+                      + '<button class="aj-btn aj-play" type="button" aria-label="Play ' + title + '" data-kid="' + title
+                      + '" data-sections="' + esc(json.dumps(item['sections'])) + '">Play</button></li>')
+    return ''.join(output)
+
+
+KIDS_JS = """
+(function(){
+  const list=document.getElementById('kid-list'), audio=document.getElementById('kid-player');
+  const status=document.getElementById('kid-status'), sentinel=document.getElementById('kid-next');
+  const progress=document.getElementById('kid-progress'), end=document.getElementById('kid-end');
+  if(!list||!audio) return;
+  let active=null, sections=[], section=0, generation=0, timer;
+  function stop(){
+    generation++;clearTimeout(timer);
+    if(active){active.textContent='Play';active.setAttribute('aria-label','Play '+active.dataset.kid);active.closest('li').classList.remove('aj-book-active');}
+    active=null;audio.pause();audio.removeAttribute('src');audio.load();
+  }
+  function fail(button){stop();status.textContent='This part of '+button.dataset.kid+' could not play. Try another one.';}
+  async function playSection(){
+    const button=active, id=++generation;
+    clearTimeout(timer);audio.src=sections[section];
+    status.textContent='Loading '+button.dataset.kid+', part '+(section+1)+'.';
+    timer=setTimeout(()=>{if(id===generation)fail(button);},15000);
+    try{await audio.play();if(id===generation){clearTimeout(timer);status.textContent='Playing '+button.dataset.kid+', part '+(section+1)+' of '+sections.length+'.';}}
+    catch(e){if(id===generation)fail(button);}
+  }
+  list.addEventListener('click',event=>{
+    const button=event.target.closest('[data-kid]');if(!button)return;
+    if(active===button){stop();status.textContent='Stopped '+button.dataset.kid+'.';return;}
+    let parts=null;
+    try{parts=JSON.parse(button.dataset.sections||'[]');}catch(e){parts=null;}
+    if(!Array.isArray(parts)||!parts.length){status.textContent='This one has nothing playable right now. Try another.';return;}
+    stop();active=button;sections=parts;section=0;
+    button.textContent='Stop';button.setAttribute('aria-label','Stop '+button.dataset.kid);button.closest('li').classList.add('aj-book-active');
+    playSection();
+  });
+  audio.addEventListener('ended',()=>{if(!active)return;if(++section<sections.length)playSection();else{const title=active.dataset.kid;stop();status.textContent='Finished '+title+'.';}});
+  audio.addEventListener('error',()=>{if(active&&audio.error)fail(active);});
+  list.addEventListener('error',event=>{if(event.target.tagName==='IMG')event.target.hidden=true;},true);
+  const seen=new Set(Array.from(list.children,li=>li.dataset.kidId));
+  let page=Number(sentinel&&sentinel.dataset.page)||0, busy=false;
+  function showEnd(text){if(end){end.hidden=false;end.textContent=text;}progress.textContent=text;}
+  const observer=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting)) next();});
+  async function load(batchPage){
+    const cancel=new AbortController(), limit=setTimeout(()=>cancel.abort(),25000);
+    try{
+      const response=await fetch('/api/kids/batch?page='+batchPage,{signal:cancel.signal});
+      if(!response.ok) throw Error('bad status');
+      return await response.json();
+    }finally{clearTimeout(limit);}
+  }
+  async function next(){
+    if(busy||!page) return;
+    busy=true;observer.unobserve(sentinel);
+    const wasEmpty=!list.children.length;
+    let added=0, attempts=0, note='';
+    while(page&&attempts<3&&!added){
+      attempts++;
+      let data=null;
+      try{data=await load(page);}catch(e){data=null;}
+      if(!data){await new Promise(resolve=>setTimeout(resolve,1200));continue;}
+      note=data.note||note;
+      const batch=document.createElement('template');batch.innerHTML=data.rows||'';
+      for(const row of Array.from(batch.content.children)){
+        if(!seen.has(row.dataset.kidId)){seen.add(row.dataset.kidId);list.append(row);added++;}
+      }
+      page=Number(data.next)||0;
+    }
+    busy=false;
+    if(added) progress.textContent=wasEmpty?(added===1?'1 story loaded.':added+' stories loaded.'):(added===1?'1 more story loaded.':added+' more stories loaded.');
+    if(!page) showEnd(added?'End of the children\\'s list.':(note||'No more stories could be loaded right now. Scroll again to retry.'));
+    else if(added) observer.observe(sentinel);
+    else setTimeout(()=>{if(page) observer.observe(sentinel);},5000);
+  }
+  if(page){progress.textContent='Loading stories.';observer.observe(sentinel);}
+  list.addEventListener('focusin',event=>{
+    const row=event.target.closest('.aj-music-row');
+    if(row&&row===list.lastElementChild) next();
+  });
+})();
+"""
+
+
+def kids_page(settings):
+    # Shell first: the browser asks /api/kids/batch for rows, so the page never waits.
+    page = [start_page(settings, 'kids', 'Kids'), '<h2>Kids</h2>']
+    page.append('<p class="aj-note aj-music-status" id="kid-status" role="status" aria-live="polite" aria-atomic="true"></p>')
+    page.append('<ul id="kid-list" class="aj-music-list" role="list" aria-label="Children&#39;s stories and songs"></ul>')
+    page.append('<p id="kid-progress" class="aj-visually-hidden" role="status" aria-live="polite" aria-atomic="true"></p>')
+    page.append('<div id="kid-next" aria-hidden="true" data-page="1"></div>')
+    page.append('<p id="kid-end" class="aj-note" hidden>End of the children&#39;s list.</p>')
+    page.append('<noscript><p class="aj-note">The children&#39;s list needs JavaScript to load. Turn JavaScript on to browse and play.</p></noscript>')
+    page.append('<audio id="kid-player" hidden preload="none"></audio>')
+    return ''.join(page) + finish_page(KIDS_JS)
 
 # Malayalam Christian songs. The catalogue is queried from the Internet Archive search
 # API on every page load and every scroll batch, so new uploads appear with no file edit.
@@ -4062,6 +4399,8 @@ def songs_batch():
 
 @app.route("/tone")
 def tone():
+    if not load_settings().get('show_tone', True):
+        return redirect(url_for('home'))
     return view_page(tone_page)
 
 
@@ -4093,6 +4432,22 @@ def books():
     return view_page(books_page)
 
 
+@app.route("/kids")
+def kids():
+    return view_page(kids_page)
+
+
+@app.route('/api/kids/batch')
+def kids_batch():
+    if not load_settings()['site_open']:
+        return _json({'ok': False}, 503)
+    page = request.args.get('page', type=int)
+    if page is None or not 1 <= page <= 400:
+        return _json({'ok': False}, 400)
+    items, following, note = kids_window(page)
+    return _json({'rows': kid_rows(items), 'next': following, 'note': note})
+
+
 @app.route('/api/books/batch')
 def books_batch():
     if not load_settings()['site_open']:
@@ -4109,6 +4464,11 @@ def projects():
     if not load_settings()['show_projects']:
         return redirect(url_for('home'))
     return view_page(projects_page)
+
+
+@app.route("/about")
+def about():
+    return view_page(about_page)
 
 
 @app.route("/developer")

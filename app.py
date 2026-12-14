@@ -1069,6 +1069,18 @@ def eleven_speech(text, settings, trace, deadline):
         return None, None, None, 0, MSG["network"]
 
 
+# Microsoft is quick on a short sentence (about a second) and slower in proportion to the
+# text, so its slice grows with the text. What it must not do is eat the whole wait: the
+# free standard voice needs time left over, or a stall returns nothing at all.
+EDGE_SLICE_BASE = 3.0      # seconds for the connection and the first words
+EDGE_SLICE_PER_CHAR = 0.02 # Microsoft's own cost grows with the text
+EDGE_FALLBACK_ROOM = 3.0   # seconds kept back so the free voice can still speak
+EDGE_SLICE_MAX = 8.0       # a long passage still gets a bounded wait
+EDGE_CONNECT_TIMEOUT = 4   # seconds allowed for the websocket handshake
+EDGE_RECEIVE_TIMEOUT = 8   # seconds allowed for each read from the websocket
+EDGE_RETRIES = 1           # one fresh attempt inside the package, no long backoff
+
+
 def edge_speech(text, language, voice, trace, deadline):
     """Microsoft Edge neural voices, no key and no account.
 
@@ -1081,26 +1093,53 @@ def edge_speech(text, language, voice, trace, deadline):
     except Exception:
         trace.append({"try": "edge", "status": 0, "body": "edge-tts is not installed"})
         return None, None, None, 0, MSG["edge_setup"]
-    budget = max(1.0, deadline - time.time())
+    # Give Microsoft a slice sized to the text, and keep enough of the wait for the free
+    # standard voice. Before this, one stalled connection used the whole budget and the
+    # request came back with no audio at all.
+    room = deadline - time.time() - EDGE_FALLBACK_ROOM
+    want = min(EDGE_SLICE_BASE + len(text) * EDGE_SLICE_PER_CHAR, EDGE_SLICE_MAX)
+    budget = max(1.5, min(want, room))
     stop_at = time.time() + budget
 
     async def collect():
         audio = bytearray()
-        async for chunk in edge_tts.Communicate(text, voice).stream():
+        finished = False
+        try:
+            talker = edge_tts.Communicate(
+                text, voice,
+                connect_timeout=EDGE_CONNECT_TIMEOUT,
+                receive_timeout=EDGE_RECEIVE_TIMEOUT,
+                max_retries=EDGE_RETRIES,
+                retry_delay=0.25,
+            )
+        except TypeError:
+            # An older edge-tts without these settings still works, just with its own
+            # timeouts, and the wait below still bounds it.
+            talker = edge_tts.Communicate(text, voice)
+        async for chunk in talker.stream():
             if chunk.get("type") == "audio":
                 audio.extend(chunk.get("data") or b"")
             if time.time() > stop_at:
                 break
-        return bytes(audio)
+        else:
+            finished = True
+        return bytes(audio), finished
 
     try:
-        audio = asyncio.run(asyncio.wait_for(collect(), timeout=budget))
-        trace.append({"try": "edge:" + voice, "status": 200, "body": str(len(audio)) + " bytes"})
+        audio, finished = asyncio.run(asyncio.wait_for(collect(), timeout=budget))
+    except asyncio.TimeoutError:
+        trace.append({"try": "edge:" + voice, "status": 0, "body": "timed out after %.1fs" % budget})
+        return None, None, None, 0, MSG["edge_fail"]
     except Exception as exc:
         trace.append({"try": "edge:" + voice, "status": 0, "body": str(exc)[:200]})
         return None, None, None, 0, MSG["edge_fail"]
     if not audio:
         return None, None, None, 0, MSG["edge_fail"]
+    if not finished:
+        # Half a reading is worse than a different voice: never hand back a cut-off clip.
+        trace.append({"try": "edge:" + voice, "status": 0, "body": "stopped early after %d bytes" % len(audio)})
+        return None, None, None, 0, MSG["edge_fail"]
+    trace.append({"try": "edge:" + voice, "status": 200, "body": str(len(audio)) + " bytes"})
     return audio, "audio/mpeg", "mp3", 0, None
 
 

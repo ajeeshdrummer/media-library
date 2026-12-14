@@ -1411,6 +1411,7 @@ body[data-sec=home] .aj-brand h1{color:var(--accent)}
 .aj-music-row.aj-radio-row{grid-template-columns:44px minmax(0,1fr) 70px;align-items:center}
 .aj-book-active{background:#111a28}
 .aj-radio-row .aj-btn{padding:6px;font-size:.8rem;min-height:52px}
+.aj-radio-row .aj-music-meta p{margin:3px 0 0;font-size:.82rem;line-height:1.35}
 @media(max-width:350px){.aj-music-row.aj-radio-row{grid-template-columns:36px minmax(0,1fr) 70px}}
 .aj-download-format{margin:18px 0 0}
 .aj-download-format .aj-btn{background:#101820;color:#fff;border-color:#4DA3FF;font-size:1.05rem}
@@ -2813,195 +2814,397 @@ def music_page(settings):
     return ''.join(output) + finish_page(MUSIC_JS)
 
 
-# Radio Browser is a public directory. Pin the probe destinations to reviewed
-# station URLs rather than asking the server to fetch arbitrary directory entries.
-RADIO_DIRECTORY = 'https://de1.api.radio-browser.info/json/stations/search'
-RADIO_MALAYALAM_STREAMS = {
-    '15d870bb-86aa-4f97-8360-b586f71886d4': 'https://radio.digitalmalayali.in/listen/stream/radio.mp3',
-    '91cbe70e-4821-435d-9a7e-3e6396250ecd': 'https://sonic01.instainternet.com/8002/stream',
-    '4a4fb00f-a45f-4648-9a32-2ec4ac397f3b': 'https://s2.radio.co/s3801784f1/listen',
-    'a910a855-9b82-41f2-a965-c259f423943d': 'https://radiosavre.com:8020/radio.mp3',
-    'd77a176c-6a78-4020-9a2a-9e4bf2e22a93': 'https://ice31.securenetsystems.net/RADIOKERAL',
-    '09d62229-5ae1-4f15-8c8e-bd8ce2bd75f4': 'https://c30.radioboss.fm/stream/560',
-    '99bca372-5df5-43e3-b73f-3f6d93be0797': 'https://gains.reviveradio.net/proxy/revivemalayalam?mp=/stream',
-    '447391a1-ed82-459f-af1f-0c2bdc76d2d0': 'https://cast1.my-control-panel.com/proxy/radiomattoli/stream',
-    'cd8e6ad2-07a6-4807-a5fd-ce70ced08e03': 'https://peaceradio.out.airtime.pro/peaceradio_a',
-    'ab9989e8-1526-4937-8e34-6d1daec0efa9': 'https://usa8.fastcast4u.com/proxy/auralradio?mp=/1',
+# Live radio comes from the open Radio Browser directory (radio-browser.info), which
+# needs no key and is run by volunteers. The catalogue below was built from that
+# directory for each language and for country India, and kept only where the stream
+# answered with real audio (a station that will not play is worse than a missing one).
+# Each line is: language|votes|bitrate kbps|codec|country|name|stream url
+# The server only ever checks the pinned addresses below, so nobody can make it fetch
+# an address of their choosing.
+RADIO_CATALOG_TEXT = """malayalam|708|128|MP3|India|London Malayalam Radio|https://ais-edge105-live365-dal02.cdnstream.com/a50671
+malayalam|460|128|MP3|India|chitrahitsmalayalam|https://stream.zeno.fm/dubvcz3rkrhvv
+malayalam|378|128|MP3|India|malayalambhakthiradio|https://stream.zeno.fm/08e1vkshcc9uv
+malayalam|378|112|MP3|India|FM City 100.1|https://stream-151.zeno.fm/4yfsm0d8n98uv?zs=vPZ4f9KeRxm234lLg5HvXw
+malayalam|374|128|MP3|India|986malayalamradio|https://stream.zeno.fm/512rbf1e3qzuv
+malayalam|319|320|AAC|Bahrain|Live FM|https://stream.aiir.com/dbv0rxpwp6ytv
+malayalam|232|128|MP3|India|kjyesudas|https://stream.zeno.fm/9x1sw687nf9uv
+malayalam|217|128|MP3|India|Radio Digital Malayali|https://radio.digitalmalayali.in/listen/stream/radio.mp3
+malayalam|216|128|MP3|India|mala90|https://stream.zeno.fm/gm3g9amzm0hvv
+malayalam|214|128|MP3|India|Anbu FM Malayalam|https://stream.zeno.fm/8ca40byv4x8uv
+malayalam|152|128|MP3|India|AURAL OLDIES|https://stream.zeno.fm/anrf216cu68uv
+malayalam|144|128|MP3|India|Swaranjali|https://stream.zeno.fm/x7mve2vt01zuv
+malayalam|116|128|MP3|India|retro ma|https://stream-154.zeno.fm/b6augfmdanzuv
+malayalam|115|128|AAC+|American Samoa|Planet black|https://mp3.planetradio.de/plrchannels/hqblackbeats.aac
+malayalam|114|64|MP3|India|Radio Tirur|https://sonic01.instainternet.com/8002/stream
+malayalam|107|192|MP3|India|aaha-radio|https://s2.radio.co/s3801784f1/listen
+malayalam|106|128|MP3|India|Kalabhavan Mani Radio|https://stream.zeno.fm/s6hhy943w0hvv
+malayalam|105|128|MP3|India|Kancheeravam Radio|https://radiosavre.com:8020/radio.mp3
+malayalam|104|192|AAC|India|Radio Keral|https://ice31.securenetsystems.net/RADIOKERAL
+malayalam|98|128|MP3|India|Kaathoram Live|https://c30.radioboss.fm/stream/560
+malayalam|97|128|MP3|India|radiopalakkad|https://stream.zeno.fm/qgqrxfte41zuv
+malayalam|93|128|MP3|India|malysadan|https://stream-153.zeno.fm/8g9nvr1rkrhvv?zs=96ocfKngQau54X0QIaJgkA
+malayalam|92|128|MP3|India|reviveradiomalayalam|https://gains.reviveradio.net/proxy/revivemalayalam?mp=/stream
+malayalam|90|128|MP3|India|mohanlalhits|https://stream.zeno.fm/5vva7u4ts0quv
+malayalam|85|96|MP3|India|pranayamradio|https://stream.zeno.fm/g2zves9gdwzuv
+malayalam|83|128|MP3|India|auralmelodics|https://stream-159.zeno.fm/7fmywrmrga0uv
+malayalam|80|128|MP3|India|Radio Onattukara|https://stream.zeno.fm/fu94u25kqd0uv/;stream.mp3
+malayalam|79|320|MP3|India|radiomattoli|https://cast1.my-control-panel.com/proxy/radiomattoli/stream
+malayalam|75|128|MP3|India|Chmala|https://stream-159.zeno.fm/dubvcz3rkrhvv?zs=aVDxKzveQw22WcHIuNRafQ
+malayalam|74|112|MP3|India|N Radio Live|https://stream.zeno.fm/4yfsm0d8n98uv
+malayalam|69|128|MP3|India|radiovoxa|https://stream.zeno.fm/zrfx7zy2wwzuv.aac
+malayalam|68|128|MP3|India|malever|https://stream-158.zeno.fm/5u6gkp9sp0hvv
+malayalam|61|56|AAC|India|radiomythri|https://stream.zeno.fm/ekthuu9bfwzuv
+malayalam|60|320|OGG|India|radiomediavillage|https://443-1.autopo.st/183/stream
+malayalam|55|128|MP3|India|auralmelodies|https://stream.zeno.fm/7fmywrmrga0uv
+malayalam|53|64|AAC+|India|Hallos Radio|https://usa8.fastcast4u.com/proxy/auralradio?mp=/1
+malayalam|53|128|MP3|India|Southern Spice FM|https://stream.zeno.fm/g8cx7tggb3quv.aac
+malayalam|53|96|MP3|India|Peace Radio|https://peaceradio.out.airtime.pro/peaceradio_a
+malayalam|47|112|MP3|India|enteradio|https://cast1.my-control-panel.com/proxy/enteradio/stream
+malayalam|46|32|MP3|India|AR RADIO|https://free.rcast.net/200660
+malayalam|45|256|AAC|India|psalmsradio|https://s2.citrus3.com:8046/stream
+malayalam|44|128|MP3|India|auralradio|https://stream.zeno.fm/8ux50camqwzuv
+malayalam|43|128|MP3|India|lmrradio|https://ais-edge51-live365-dal02.cdnstream.com/a50671
+malayalam|36|128|AAC|India|worldtoworldradio|https://streaming.radio.co/s4f2cc35de/listen
+malayalam|34|128|MP3|India|Jesus Reigns Radio|https://gains.reviveradio.net/proxy/jesusreigns?mp=/stream
+malayalam|27|128|MP3|India|marymatharadio|https://stream.zeno.fm/g5ay9q4dgrruv
+malayalam|25|192|AAC+|India|amenradio|https://ice7.securenetsystems.net/AMENFM
+malayalam|20|128|MP3|India|dvnradio|https://ice31.securenetsystems.net/DVN
+malayalam|19|192|MP3|India|Shahimsha Online radio|https://radio.shahimsha.com/listen/shahimsha/radio.mp3
+malayalam|15|128|MP3|India|Ahalia FM|https://cast1.my-control-panel.com/proxy/ahaliafm/stream
+malayalam|4|128|MP3|India|Shaiva Lahari|https://radio.shaivam.org/listen/shaiva-lahari/radio.mp3
+malayalam|3|192|MP3|Australia|Oye Radio|https://stream.oye.radio/listen/oye_radio/radio.mp3
+malayalam|1|192|MP3|India|News Radio Malayalam (ന്യൂസ് റേഡിയോ മലയാളം)|https://a1.asurahosting.com/listen/news_radio_malayalam/radio.mp3
+malayalam|1|128|MP3|Kuwait|Translation of the Quran in Malayalam|https://serverkw.quran-uni.com:8060/;
+hindi|33513|128|MP3|India|MY RADIO DJ|https://stream.zeno.fm/84h97t3ewg0uv
+hindi|16382|128|MP3|India|Hits Of Lata Mangeshkar|https://stream.zeno.fm/g95zm67prfhvv
+hindi|15404|128|MP3|India|MY CLUB REMIX|https://stream.zeno.fm/u7eee0hyzp8uv
+hindi|13906|48|MP3|India|2B! Radio Sangam Shri Ram|https://dard.out.airtime.pro:8000/dard_a
+hindi|13326|128|MP3|India|Hits Of Mohammed Rafi|https://stream.zeno.fm/0zkr7x8ztm0uv
+hindi|8748|64|MP3|India|2B! Radio Sangam Devi Maa|https://ibadat.out.airtime.pro:8000/ibadat_a
+hindi|8504|128|MP3|India|Hindi Gold Radio|https://azuracast.vibesounds.in:8010/radio.mp3
+hindi|7489|128|MP3|India|Bollywood 2010's|https://drive.uber.radio/uber/bollywood2010s/icecast.audio
+hindi|5675|64|AAC+|India|Diverse FM|https://carol.epichosts.co.uk:8570/;
+hindi|5358|128|MP3|India|Radio Retro Bollywood 90s|https://stream-143.zeno.fm/fdgs82xkzhhvv
+hindi|5305|48|MP3|India|2B! Radio Sangam Ganesha|https://radio2bindia.out.airtime.pro:8000/radio2bindia_a
+hindi|4218|128|MP3|India|Bollywood_Dance|https://drive.uber.radio/uber/bollywooddance/icecast.audio
+hindi|4068|128|MP3|India|Radio Hungama Bollywood Dil Se|https://stream.zeno.fm/143d7gty24zuv
+hindi|3560|128|MP3|India|kishorekumarradio|https://stream.zeno.fm/0ghtfp8ztm0uv
+hindi|3367|128|MP3|Bangladesh|Radio Vivid Voice|https://stream.zeno.fm/xuin6ocdc2juv
+hindi|3136|48|MP3|Nepal|Hits FM 91.2|https://usa15.fastcast4u.com/proxy/hitsfm912?mp=/1
+hindi|2878|64|MP3|India|2B! Radio Sangam Guruvar|https://iskon2b.out.airtime.pro:8000/iskon2b_a
+hindi|2748|128|MP3|India|Mohammed Rafi|https://stream.zeno.fm/6yqvumgfxtzuv
+hindi|2290|128|MP3|India|bollywood 90s radio|https://stream-159.zeno.fm/rm4i9pdex3cuv?zt=eyJhbGciOiJIUzI1NiJ9.eyJzdHJlYW0iOiJybTRpOXBkZXgzY3V2IiwiaG9zdCI6InN0cmVhbS0xNTkuemVuby5mbSIsInJ0dGwiOjUsImp0aSI6IlMzMHdNYU40UUZtNml2WnR3UFRhSmciLCJpYXQiOjE
+hindi|2235|128|MP3|India|60sforever|https://stream.zeno.fm/btrks671ynhvv
+hindi|2084|128|MP3|India|Radio Retro Bollywood|https://stream.zeno.fm/v2zfmxef798uv
+hindi|1641|128|MP3|India|BIG 92.7 FM|https://stream.zeno.fm/dbstwo3dvhhtv
+hindi|1631|128|MP3|Nepal|Radio Audio|https://stream.zeno.fm/fvrx47wpg0quv
+hindi|1610|96|AAC|India|Tune India Radio|https://s2.radio.co/se5e166e2f/listen#.mp3
+hindi|1485|128|MP3|India|Classic Radio Bhakti Sangeet|https://stream.zeno.fm/epylmeu4zf7vv
+hindi|1475|128|MP3|India|Filmy Mirchi|https://stream-142.zeno.fm/6n6ewddtad0uv?zs=cKmM_ShzRUaR2AGnxhugOg
+hindi|1255|112|AAC|India|Mukesh Radio|https://stream-014.zeno.fm/mrcz5sus1p8uv
+hindi|1237|128|MP3|India|hitsofbollywood|https://node-08.zeno.fm/a2gyqzwpwfeuv.aac?rj-ttl=5&rj-tok=AAABc6yhYroA-BQkZAca7Yj0jA
+hindi|1224|128|MP3|India|Bollywood classic songs|https://node-12.zeno.fm/60ef4p33vxquv?rj-ttl=5&rj-tok=AAABc-OCFngAs_AvDsY_StEpMg
+hindi|1170|128|AAC|India|Bhajans Radio Guyana|https://s5.citrus3.com:8148/stream
+hindi|1070|128|AAC|India|Free FM Top 100 India|https://stream.zeno.fm/a5h7vfret68uv
+hindi|1021|32|AAC+|India|Radio 90.5 FM|https://ice42.securenetsystems.net/CR90
+hindi|930|0|MP3|India|Bhaktisudha|https://n0a.radiojar.com/cfqyfcspcv8uv
+hindi|918|64|AAC+|India|Gazal Radio London|https://streaming.webhostnepal.com/8018/stream
+hindi|896|48|MP3|India|Radio Krishna|https://millenniumhits.out.airtime.pro:8000/millenniumhits_a?fbclid=IwAR0qP_F8RgDCq3gX8g7U8Dmm_uZedtPrqxCf8iIDAW5Jcd5ktA0XMs6BJu4
+hindi|855|256|MP3|India|Radio Manpasand|https://c5.radioboss.fm:18125/stream
+hindi|782|128|MP3|India|goldenvoiceradio|https://stream.zeno.fm/s3sqemewrg0uv
+hindi|779|128|MP3|India|bhakti Sagar durga maa|https://stream.zeno.fm/syu0rdutvxhvv
+hindi|683|64|MP3|Pakistan|All4Masti|https://stream.zeno.fm/bahhkuge5zhvv
+hindi|676|128|MP3|India|Anbu FM Hindi|https://stream.zeno.fm/u7yaqq493v8uv
+hindi|662|64|AAC+|India|MixiFy Evergreen Hits|https://server.mixify.in:8010/
+hindi|655|128|MP3|India|Radio Active 90.4 FM|https://stream.zeno.fm/xwhhyc5nyk8uv
+hindi|646|128|MP3|India|Mohabbat Radio|https://stream.zeno.fm/t2ekq8zsgtzuv
+hindi|620|64|MP3|India|Jesus Alive Radio|https://stream.zenolive.com/qyb8s75nsceuv
+hindi|599|128|MP3|India|Agra Radio|https://stream.zeno.fm/m1krtxpk11zuv
+hindi|509|128|MP3|India|BMZ Radio|https://stream.zeno.fm/uy91e749fv8uv
+hindi|507|128|MP3|India|bollywoodandbeyond|https://s6.yesstreaming.net/proxy/john1237?mp=/live
+hindi|507|0|AAC|India|Hindvani FM|https://edge.iono.fm/xice/129_medium.aac
+hindi|500|128|MP3|India|Bollywood Workout|https://drive.uber.radio/uber/bollywoodworkout/icecast.audio
+hindi|473|128|MP3|India|Sandesh Radio|https://radio.garden/api/ara/content/listen/Myo7zNpV/channel.mp3?1667634784436
+hindi|461|128|MP3|India|Radio Rang|https://stream.zeno.fm/44r9x09cqchvv
+hindi|459|64|AAC|India|Easy 96 Radio|https://ice8.securenetsystems.net/EASY96
+hindi|456|64|AAC+|India|mixify|https://server.mixify.in/listen/listen/radio.mp3
+hindi|455|64|MP3|India|Bhakti World - Hanuman|https://2bhanuman.out.airtime.pro:8000/2bhanuman_a
+hindi|455|128|MP3|The United Arab Emirates|Radio Mirchi Dubai|https://eu8.fastcast4u.com/proxy/clyedupq/?mp=/1
+hindi|454|192|MP3|The Netherlands|Ujala Radio|https://stream2.ujala.nl/stream/2/listen.mp3
+hindi|447|128|MP3|India|Bollywood Alka yagnik|https://drive.uber.radio/uber/bollywoodalkayagnik/icecast.audio
+hindi|414|192|MP3|India|Lyca Radio 1458 AM|https://ads-direct.sharp-stream.com/1458.mp3
+hindi|412|128|MP3|India|Radio wow bollywood|https://stream.zeno.fm/d22wrdbst5quv.mp3
+hindi|398|256|MP3|India|Radio Udaan|https://stream.radioudaan.com/listen/radio_udaan/radio.mp3
+tamil|6529|128|MP3|India|Kalai Fm-TAMIL|https://stream.zenolive.com/2vghnwshsqzuv.aac
+tamil|2041|80|AAC|India|KS CHITRA|https://stream-46.zeno.fm/aad4e51qz7zuv?zs=KFvl1-YuQkuqY2m7VeO4hQ
+tamil|1562|128|MP3|India|JN FM TAMIL CLASSIC|https://stream.zeno.fm/qkdmq6d7kfhvv
+tamil|1313|128|MP3|India|90s-tamil-melodies|https://stream.zeno.fm/tqnws2eafwzuv.aac
+tamil|1084|128|MP3|India|sun-tamil-radio|https://stream.zeno.fm/yavek61461zuv.aac
+tamil|1066|128|MP3|India|evergreen-tamil-radio|https://stream.zeno.fm/2fhh49f3zf8uv
+tamil|1049|128|AAC|India|big-fm-tamil|https://stream.zeno.fm/r2gn1pgm4qruv
+tamil|930|128|MP3|India|M S Viswanathan FM|https://stream.zeno.fm/x7wc1xgllvsvv
+tamil|916|128|AAC|India|britishindiantamilradio|https://hello.citrus3.com:2020/stream/britishindiantamilradio
+tamil|900|128|MP3|India|friendstamilfm|https://usa15.fastcast4u.com/proxy/tammus00?mp=/;
+tamil|840|48|AAC+|Singapore|Oli 968 Radio|https://playerservices.streamtheworld.com/api/livestream-redirect/OLI968FMAAC.aac
+tamil|719|128|MP3|India|tamil-latest-hits-radio|https://stream.zeno.fm/dkxftg6k7tzuv
+tamil|644|128|MP3|India|Chillax FM|https://stream.zeno.fm/ohhsihm2byluv
+tamil|640|128|MP3|India|VSVP Tech FM|https://stream.zeno.fm/egprld1sdsvvv
+tamil|632|80|AAC|India|ks-chitra-radio|https://stream.zeno.fm/aad4e51qz7zuv
+tamil|626|128|AAC|India|cityfmtamil|https://stream.zeno.fm/r4znzpvskchvv
+tamil|531|128|MP3|India|instrumental-music-radio|https://azuracast.vibesounds.in:8030/radio.mp3
+tamil|528|192|MP3|Mauritius|Tamizen|https://c34.radioboss.fm:18023/stream
+tamil|518|64|MP3|India|tamil-panpalai|https://tamilpanpalai.radioca.st/ind
+tamil|513|96|MP3|India|vagai-tamil-fm|https://vtfm2020-vtfm.radioca.st/stream
+tamil|477|64|MP3|India|80s-tamil-hits|https://stream.zeno.fm/48w230kx8vzuv.aac
+tamil|383|128|MP3|India|89-4-tamil-fm|https://centova.aarenworld.com/proxy/894tamilfm/stream
+tamil|372|128|MP3|India|tamil-amuthu-trichy-radio|https://stream.zeno.fm/feyrkb9htp8uv
+tamil|327|128|MP3|India|friendstamilchatfm|https://usa3.fastcast4u.com/proxy/dhayanib?mp=/;
+tamil|319|320|AAC|Bahrain|Live FM|https://stream.aiir.com/dbv0rxpwp6ytv
+tamil|313|128|MP3|India|tamil-amuthu-mellisai-radio|https://stream.zeno.fm/bfh4ywts2f8uv
+tamil|296|192|AAC+|India|Vanavilfm - Radio Maestro|https://s7.yesstreaming.net:8092/stream
+tamil|286|128|MP3|India|tamil-2021-latest-hits|https://stream.zeno.fm/dkxftg6k7tzuv.aac
+tamil|275|128|MP3|Canada|CIRV-HD3 88.9 "Thaalam FM"(Tamil Stream) Toronto, ON|https://ec4.yesstreaming.net:1990/stream
+tamil|273|128|MP3|India|germantamilfm|https://gtr-unicast2u.radioca.st/stream
+tamil|272|128|MP3|India|sooriyanfm|https://radio.lotustechnologieslk.net:8006/;stream.mp3
+tamil|271|128|MP3|India|Covai FM|https://stream.zeno.fm/kzd2e3tx24zuv
+tamil|265|128|MP3|India|JN FM TAMIL|https://stream.zeno.fm/0wck59rarchvv
+tamil|262|128|AAC|India|vasantha-ragam-fm|https://stream.zeno.fm/xpbsngksa2zuv
+tamil|248|128|MP3|India|kummalamradio|https://kummalam.stream.laut.fm/kummalam
+tamil|247|128|MP3|India|ibctamil|https://rbx2.hnux.com/http://10454.cloudrad.io:6176/;stream.mp3
+tamil|244|128|MP3|India|tamilrockyfm|https://centova71.instainternet.com/proxy/tamilrockyfm?mp=/stream
+tamil|239|128|AAC|India|pollachifm|https://stream.zeno.fm/f29eh57d3qzuv
+tamil|239|128|MP3|India|tamilkaterumbufm|https://tamilkaterumbufm-prabak78.radioca.st/stream
+tamil|239|128|MP3|India|tamil-amuthu-madurai-radio|https://stream-156.zeno.fm/utmhndkgtp8uv?zs=J185Dl-ASQW-m1uTNJ2mUg
+tamil|236|32|MP3|India|tamil-amuthu-bakthi-radio|https://stream.zeno.fm/bpc3ucypmm0uv
+tamil|230|128|MP3|India|swiss-tamil-radio|https://usa19.fastcast4u.com/swiss
+tamil|227|128|MP3|India|tamilaruvifm|https://servidor18-4.brlogic.com:7740/live
+tamil|225|96|MP3|India|eye-tamil-radio|https://streams.radio.co/s937ac5492/listen
+tamil|220|128|MP3|India|isai-fm|https://stream.zeno.fm/7b78sdv2x1zuv
+tamil|219|128|MP3|India|slbc-tamil-national-service|https://stream.zeno.fm/xekhrn4zetzuv
+tamil|219|64|MP3|India|tubetamilfm|https://stream.zeno.fm/p5k41f436qzuv
+tamil|213|128|MP3|India|tamilcomedyradio|https://stream.zeno.fm/tmgktm50dzzuv
+tamil|210|112|AAC|India|mellisai-fm|https://stream.zeno.fm/e9hsbbbey4zuv
+tamil|199|128|MP3|India|americantamilradio|https://cp11.serverse.com/proxy/hgsmgluv?mp=/stream
+tamil|195|128|MP3|India|tamil-amuthu-nellai-radio|https://stream.zeno.fm/gdkvpstgtp8uv
+tamil|194|128|MP3|India|magizhchifm|https://usa15.fastcast4u.com/proxy/magizhchifm?mp=/1
+tamil|180|128|MP3|India|tamil-amuthu-kovilpatti-radio|https://stream.zeno.fm/4cmhxc3ktp8uv
+tamil|167|64|AAC+|India|Om Radio Singapore|https://playerservices.streamtheworld.com/api/livestream-redirect/OMRADIO_S01AAC_SC
+tamil|164|128|MP3|India|chellam-fm|https://sugu.radioca.st/stream/;stream/1
+tamil|160|320|MP3|India|imaifm|https://centova71.instainternet.com/proxy/imaifmradio?mp=/stream
+tamil|159|128|MP3|India|asal-fm|https://stream.zeno.fm/pzgws1kc41zuv
+tamil|155|128|MP3|India|subikshafm|https://usa8.fastcast4u.com/proxy/subikshafm?mp=/1
+tamil|144|32|MP3|India|tamil-amuthu-chennai-radio|https://stream.zeno.fm/k9e5pmbktp8uv
+tamil|144|128|MP3|India|cheemaifm|https://stream.zeno.fm/oogj1rc9cdctv
+telugu|920|128|MP3|India|ap 9 FM|https://stream.ap9fm.in/radio/8000/radio.mp3
+telugu|319|320|AAC|Bahrain|Live FM|https://stream.aiir.com/dbv0rxpwp6ytv
+telugu|123|64|MP3|India|Air telugu|https://stream-151.zeno.fm/7kbt507d3qzuv
+telugu|4|128|MP3|India|Shaiva Lahari|https://radio.shaivam.org/listen/shaiva-lahari/radio.mp3
+telugu|3|192|MP3|Australia|Oye Radio|https://stream.oye.radio/listen/oye_radio/radio.mp3
+telugu|2|128|MP3|The United States Of America|Voice of Truth Radio - Telugu|https://radio.truth.fm:8000/telugu
+telugu|2|128|MP3|Kuwait|Translation of the Quran in Telugu|https://serverkw.quran-uni.com:8130/;
+kannada|998|128|MP3|India|kannadahits|https://stream.zeno.fm/68snnbug8rhvv
+kannada|808|128|MP3|India|Radio AMR Kannada|https://stream.zenolive.com/7g8axtgtsg0uv
+kannada|613|128|MP3|India|Anbu FM Kannada|https://stream.zeno.fm/45f9c2byfy8uv
+kannada|338|128|MP3|India|Namm radio Kannada|https://stream.zenolive.com/bbs8prb015quv
+kannada|319|320|AAC|Bahrain|Live FM|https://stream.aiir.com/dbv0rxpwp6ytv
+kannada|313|128|MP3|India|amrradiokannada|https://stream.zeno.fm/7g8axtgtsg0uv
+kannada|95|128|MP3|India|sakkathradio|https://node-31.zeno.fm/fcsk9ryerd0uv?rj-ttl=5&rj-tok=AAABdXnVZ3sA-61zQpwDIgRWvw
+kannada|92|0|MP3|India|Radio Panchajanya|https://d3ctxlq1ktw2nl.cloudfront.net/staging/2023-8-27/24e94d7f-07dc-9d45-95d0-ddfbbda2b7ae.mp3
+kannada|88|128|MP3|India|nammradio|https://stream.zeno.fm/6quh1pfnt1duv
+kannada|68|128|MP3|India|nammradiogulf|https://stream.zeno.fm/kgw2tp5p1y5tv
+kannada|65|128|MP3|India|nammradious|https://stream.zeno.fm/kc4wg3ent1duv
+kannada|63|0|MP3|India|radiogirmit|https://stream.radiojar.com/g6dgm6m6p3hvv
+kannada|4|128|MP3|India|Shaiva Lahari|https://radio.shaivam.org/listen/shaiva-lahari/radio.mp3
+kannada|4|128|MP3|Kuwait|Translation of the Quran in Kannada|https://serverkw.quran-uni.com:8132/;
+kannada|3|192|MP3|Australia|Oye Radio|https://stream.oye.radio/listen/oye_radio/radio.mp3
+kannada|0|64|AAC+|India|RADIO daijiworld Konkani (कोन्कनि ಕೊ೦ಕಣಿ )|https://radio.garden/api/ara/content/listen/wnpDPXNr/channel.mp3
+english|16382|128|MP3|India|Hits Of Lata Mangeshkar|https://stream.zeno.fm/g95zm67prfhvv
+english|13326|128|MP3|India|Hits Of Mohammed Rafi|https://stream.zeno.fm/0zkr7x8ztm0uv
+english|1070|128|AAC|India|Free FM Top 100 India|https://stream.zeno.fm/a5h7vfret68uv
+english|620|64|MP3|India|Jesus Alive Radio|https://stream.zenolive.com/qyb8s75nsceuv
+english|135|192|MP3|India|RadioNev (24x Hits Music Station)|https://a7.asurahosting.com:8140/radio.mp3
+english|27|128|MP3|India|Pew Hits Desi|https://pewhits.duckdns.org/stream/pewhitsdesi
+english|25|128|MP3|India|Hindi Retro Hits Radio|https://stream-006.zeno.fm/v2zfmxef798uv
+english|14|192|MP3|India|News Radio (India)|https://a2.asurahosting.com:8160/radio.mp3
+english|14|320|MP3|India|Chillwave Radio|https://radio.rklab.co.in/stream.mp3
+english|13|128|MP3|India|93.5 jamshedpur|https://stream-281.surfernetwork.com/9phrkb1e3v8uv?zt=eyJhbGciOiJIUzI1NiJ9.eyJzdHJlYW0iOiI5cGhya2IxZTN2OHV2IiwiaG9zdCI6InN0cmVhbS0yODEuc3VyZmVybmV0d29yay5jb20iLCJydHRsIjo1LCJqdGkiOiJIc2hqLVN5dVJoMm5ZZ0Fvbi1Fbm13IiwiaWF0IjoxNzkzMTE2MDcxLCJleHAiOjE3OTMxMTYxMzF9.NyLqCeI1zRJzbG5WcSSBHDNUC07p0mSR-O9hsmopGUk
+english|12|128|MP3|India|Radio Mast Marathi|https://stream.zeno.fm/8fqvoovoiwtuv
+english|12|32|MP3|India|Bollywood Gold Revivals|https://stream.zenolive.com/0xsvm1nr7a5tv
+english|6|128|MP3|India|Madhur Sangeet|https://stream.zeno.fm/8kqd6dp18vzuv
+english|5|128|MP3|India|Radio Masti|https://stream.zeno.fm/88thk459f0hvv
+english|4|64|MP3|India|Hindi Bible Vani|https://stream.zeno.fm/w69cqx5n2zhvv
+english|4|128|MP3|India|Pew_Hits|https://pewhits.duckdns.org/stream/pewhits
+english|4|128|MP3|India|Shaiva Lahari|https://radio.shaivam.org/listen/shaiva-lahari/radio.mp3
+english|4|64|MP3|India|Kashmir Online Radio|https://stream.zeno.fm/hdsynxpdam8uv
+english|3|128|MP3|India|Bhakti Sangeet|https://stream.zeno.fm/ut3kgm1vsa0uv
+english|3|128|MP3|India|Swachh Radio Navi Mumbai|https://stream.zeno.fm/4dycn4hmffhvv
+english|2|320|MP3|India|Mahakatha Radio|https://mahakatharadio.com/api/station/live.mp3
+english|2|48|AAC+|India|Tamil Comedy|https://apipermission.southradios.net/play/tamilcomedyradio
+english|2|48|MP3|India|Bhakti World - Ganesh|https://radio2bindia.out.airtime.pro/radio2bindia_a
+english|1|64|MP3|India|Hindi Bible|https://stream.zenolive.com/92dg9vsfnueuv
+english|1|128|MP3|India|Karan Aujla|https://stream.zeno.fm/vrqrkmrfkzzuv
+english|1|48|AAC+|India|Goundamani Senthil|https://apipermission.southradios.net/play/goundamanisenthilradio
+english|1|96|MP3|India|Radio Islam|https://radioislamin.out.airtime.pro/radioislamin_a
+english|1|128|MP3|India|Amrinder Gill|https://stream.zeno.fm/ntswtgpemzzuv
+english|0|128|MP3|India|Calm|https://drive.uber.radio/uber/calm/icecast.audio
+english|0|128|MP3|India|Adirai FM 90.4|https://listen.radioking.com/radio/188161/stream/230320
+english|0|128|AAC|India|Theophony English Christian Radio|https://stream.theophony.com/listen/theophony_gospel_radio/radio.aac
+english|0|32|MP3|India|Sidhu Moose Wala|https://stream.zeno.fm/e5hahqs7twzuv
+english|0|128|MP3|India|FEBA Online|https://listen.radioking.com/radio/557210/stream/616676
+english|0|128|MP3|India|Shaivam|https://playerservices.streamtheworld.com/api/livestream-redirect/SP_R2925215_SC
+english|0|48|AAC+|India|Vadivelu Comedy|https://apipermission.southradios.net/play/vadivelucomedyradio"""
+
+RADIO_LANGUAGES = {
+    'malayalam': 'Malayalam', 'hindi': 'Hindi', 'tamil': 'Tamil',
+    'telugu': 'Telugu', 'kannada': 'Kannada', 'english': 'English',
 }
-RADIO_LANGUAGES = {"malayalam": "Malayalam", "english": "English", "hindi": "Hindi", "tamil": "Tamil"}
-RADIO_STREAMS = {
-    "malayalam": RADIO_MALAYALAM_STREAMS,
-    "english": {
-        '78012206-1aa1-11e9-a80b-52543be04c81': 'https://mangoradio.stream.laut.fm/mangoradio',
-        'd1a54d2e-623e-4970-ab11-35f7b56c5ec3': 'https://icecast.walmradio.com:8443/classic',
-        'af6f51b1-0ca9-11ea-a87e-52543be04c81': 'https://secure.live-streams.nl/main',
-        'b1201e74-2979-44d8-866e-02f74347a8d0': 'https://onair.armisa.it/listen/armisa/radio.mp3',
-        '960cf833-0601-11e8-ae97-52543be04c81': 'https://ice4.somafm.com/groovesalad-128-mp3',
-        'b6fa9d93-97bf-48b0-8624-e8f84b817823': 'https://icecast.anon.fm/radio',
-        'c4077677-dc2f-11e9-a8ba-52543be04c81': 'https://media-ssl.musicradio.com/Heart80sMP3',
-        '960c7c81-0601-11e8-ae97-52543be04c81': 'https://ice5.somafm.com/secretagent-128-mp3',
-        '9614b5e5-0601-11e8-ae97-52543be04c81': 'https://ice4.somafm.com/u80s-128-mp3',
-        '960d3f6f-0601-11e8-ae97-52543be04c81': 'https://ice4.somafm.com/spacestation-128-aac',
-        '960e0117-0601-11e8-ae97-52543be04c81': 'https://ice2.somafm.com/poptron-128-mp3',
-        '9619e7d7-0601-11e8-ae97-52543be04c81': 'https://listen-msmn.sharp-stream.com/nme1.mp3',
-        '96394224-0601-11e8-ae97-52543be04c81': 'https://ice4.somafm.com/indiepop-128-aac',
-        '960d4889-0601-11e8-ae97-52543be04c81': 'https://listen.181fm.com/181-highway_128k.mp3',
-        '961e37ee-0601-11e8-ae97-52543be04c81': 'https://ice5.somafm.com/seventies-320-mp3',
-        '0a1e0bb0-dc37-11e9-a8ba-52543be04c81': 'https://media-ssl.musicradio.com/GoldMP3',
-        '598c4d0e-6b06-43fb-bff4-717c591213a9': 'https://stream.live.vc.bbcmedia.co.uk/bbc_world_service',
-        'cd477c35-d625-11e8-a54a-52543be04c81': 'https://streaming.radiostreamlive.com/miamibeachradio_devices',
-        '478fd7f4-dc36-11e9-a8ba-52543be04c81': 'https://media-ssl.musicradio.com/ChillMP3',
-        'fa76f16f-dc31-11e9-a8ba-52543be04c81': 'https://media-ssl.musicradio.com/HeartDanceMP3',
-        '52bb00fe-dc31-11e9-a8ba-52543be04c81': 'https://media-ssl.musicradio.com/Heart90sMP3',
-        '9619e894-0601-11e8-ae97-52543be04c81': 'https://listen-msmn.sharp-stream.com/nme2.mp3',
-        '961173b5-0601-11e8-ae97-52543be04c81': 'https://ice5.somafm.com/lush-128-mp3',
-        '961a681b-0601-11e8-ae97-52543be04c81': 'https://stream.radioplus.mu:8000/radio.mp3',
-        '01f3b100-ff51-4bab-8588-e5b5d17ad905': 'https://ice31.securenetsystems.net/0079',
-    },
-    "hindi": {
-        '7dd71b85-139b-4362-81b1-4206133a517c': 'https://azuracast.vibesounds.in:8010/radio.mp3',
-        '0db90d9a-4ecc-450c-b8fa-695405b24587': 'https://drive.uber.radio/uber/bollywood2010s/icecast.audio',
-        '5b7687b7-7bef-40ac-b854-81a89c011610': 'https://carol.epichosts.co.uk:8570/;',
-        'bf97c17e-5fda-4420-83ad-7ae423324467': 'https://usa15.fastcast4u.com/proxy/hitsfm912?mp=/1',
-        '526d9fa0-cda6-4464-bd5f-eb0a0c56f9cb': 'https://s2.radio.co/se5e166e2f/listen#.mp3',
-        '4507925d-4c86-432d-bf24-9d041cc9185a': 'https://s5.citrus3.com:8148/stream',
-        '1e30e49a-195c-4a65-93f2-11ea6257e70e': 'https://ice42.securenetsystems.net/CR90',
-        '9534e371-74ca-454b-b945-1cfd551eb593': 'https://streaming.webhostnepal.com/8018/stream',
-        'e27a9406-b0ad-46c0-906d-596ce3394418': 'https://millenniumhits.out.airtime.pro:8000/millenniumhits_a?fbclid=IwAR0qP_F8RgDCq3gX8g7U8Dmm_uZedtPrqxCf8iIDAW5Jcd5ktA0XMs6BJu4',
-        '1f4efed5-7654-49f2-bd7d-533668b288da': 'https://c5.radioboss.fm:18125/stream',
-        '5cea306e-7cc0-4a14-9ac1-d2e47133fdf1': 'https://server.mixify.in:8010/',
-        '58940095-dc8b-477f-a7e1-cbac01932f5c': 'https://radio.mellowbangla.com/stream',
-        '85d1e59b-562c-49dc-81bb-16bed7f751a3': 'https://edge.iono.fm/xice/129_medium.aac',
-        '74d38be4-c044-40b0-a897-2bd3aea0d2b1': 'https://s6.yesstreaming.net/proxy/john1237?mp=/live',
-        'c78faec6-4e12-4d0e-9e70-9c0211a576c2': 'https://drive.uber.radio/uber/bollywoodworkout/icecast.audio',
-        'e5614d86-0593-4cb6-b964-3a0ad346efe3': 'https://streamasiacdn.atc-labs.com/radiomaharani.aac',
-        '63412560-2370-4157-ae55-dc1713a86bc6': 'https://ice8.securenetsystems.net/EASY96',
-        '8a0b710d-8110-489d-9189-93e7cb3a018f': 'https://server.mixify.in/listen/listen/radio.mp3',
-        '619478a1-fb89-4864-bf88-80e9ba7382ce': 'https://eu8.fastcast4u.com/proxy/clyedupq/?mp=/1',
-        '31ea666d-5da4-4857-b32c-1b74eb204920': 'https://drive.uber.radio/uber/bollywoodalkayagnik/icecast.audio',
-        'b2bd5eb7-704e-492e-b0e6-c91e32998c7e': 'https://ads-direct.sharp-stream.com/1458.mp3',
-        'a0f09d07-716b-4d8f-9c83-23002fc9185c': 'https://drive.uber.radio/uber/bollywooddance/icecast.audio',
-        'de7b0868-91ab-4b25-a8dc-9d5f82314212': 'https://stream.radioudaan.com/listen/radio_udaan/radio.mp3',
-        '3c602e0a-c718-4ac7-be60-b77919a50533': 'https://streams.radio.co/s8d06d0298/listen',
-        '62b4690d-c4c2-43d6-8a0b-d97445fde445': 'https://stream.ujala.nl/ujala',
-    },
-    "tamil": {
-        '5d3a0cc6-8537-43b4-8cca-e2f5e8c893f0': 'https://hello.citrus3.com:2020/stream/britishindiantamilradio',
-        '30955af2-4f23-4bb2-aae4-c3f62f49facd': 'https://usa15.fastcast4u.com/proxy/tammus00?mp=/;',
-        '34d73c8f-48d0-46ed-9e29-50626c38c194': 'https://azuracast.vibesounds.in:8030/radio.mp3',
-        '9cae78d5-3341-4e29-ab1d-9aa9915b8cc4': 'https://c34.radioboss.fm:18023/stream',
-        '3c6bb986-4d87-498e-add8-636b5e40c4c5': 'https://tamilpanpalai.radioca.st/ind',
-        'a321426a-8815-44a4-9b56-936c665f9d94': 'https://vtfm2020-vtfm.radioca.st/stream',
-        '41bc81db-6d6e-4bc2-8728-2194d1513635': 'https://centova.aarenworld.com/proxy/894tamilfm/stream',
-        'c71cf548-04be-4f7e-ab3f-ef4661e6074b': 'https://usa3.fastcast4u.com/proxy/dhayanib?mp=/;',
-        'b0170687-c7ff-4fba-a7fb-8a1cf17c71dd': 'https://s7.yesstreaming.net:8092/stream',
-        'fbdfb5df-af05-4162-9e9b-8efdc4474ea5': 'https://gtr-unicast2u.radioca.st/stream',
-        '88a37ee8-b59c-4647-9e9c-318942894cb5': 'https://radio.lotustechnologieslk.net:8006/;stream.mp3',
-        'e5416fdb-2041-4e50-aff7-a3358e371b26': 'https://kummalam.stream.laut.fm/kummalam',
-        '85721525-55c4-4729-bad9-a13b1fab8f09': 'https://rbx2.hnux.com/http://10454.cloudrad.io:6176/;stream.mp3',
-        '86ff6180-7493-458a-9327-9b7a60e0e583': 'https://centova71.instainternet.com/proxy/tamilrockyfm?mp=/stream',
-        '7272a143-4a8e-4ed8-85a0-9b984fd5e551': 'https://tamilkaterumbufm-prabak78.radioca.st/stream',
-        'f9ac3829-2c23-4c77-a082-826e67c70329': 'https://s7.yesstreaming.net:8038/stream',
-        'd5d79959-7da5-4943-9af7-5ddca45c1c0b': 'https://usa19.fastcast4u.com/swiss',
-        '1fc40ea8-d30f-467f-bdcb-7658650342fb': 'https://servidor18-4.brlogic.com:7740/live',
-        'f14e1d58-bafd-4a88-a3a0-b326b39372b3': 'https://streams.radio.co/s937ac5492/listen',
-        '1d610291-ff03-4a51-bef4-c11610ea870f': 'https://cp11.serverse.com/proxy/hgsmgluv?mp=/stream',
-        '5f1b4753-0f55-48c0-8e4a-9e9d33a4a6d3': 'https://usa15.fastcast4u.com/proxy/magizhchifm?mp=/1',
-        '2940a1cb-a3f4-4836-9840-5639bca82f68': 'https://fra-ranger01.dedicateware.com:8008/stream',
-        '61aee13c-9470-40f6-baef-c3fabd5079b3': 'https://sugu.radioca.st/stream/;stream/1',
-        'b6e1de49-9c6a-4856-837f-b6a4f2bd097e': 'https://centova71.instainternet.com/proxy/imaifmradio?mp=/stream',
-        'e60ee0e9-0694-4000-971f-dcbb8a0dbd85': 'https://centova71.instainternet.com/proxy/isaiolifmadmin?mp=/stream&1691245966241',
-    },
-}
-RADIO_NAMES = {
-    'aaha-radio': 'Aaha Radio', 'reviveradiomalayalam': 'Revive Radio Malayalam',
-    'radiomattoli': 'Radio Mattoli',
-}
-_RADIO_SLOTS = threading.BoundedSemaphore(52)
+RADIO_SHOW_MAX = 60              # most stations listed for one language
+RADIO_CACHE_TTL = 3600           # seconds a built list is served before it is checked again
+RADIO_CHECK_WAIT = 25.0          # how long one language's stream check may take
+RADIO_CHECK_WORKERS = 24
+_RADIO_CATALOG = None
+_RADIO_CACHE = {}                # language -> {'at': monotonic time, 'rows': [station]}
+_RADIO_LOCK = threading.Lock()
+_RADIO_CHECKING = set()
+_RADIO_TIMER = False
 
 
-class RadioNoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
+def radio_catalog():
+    """The checked station list for every language, read once from RADIO_CATALOG_TEXT."""
+    global _RADIO_CATALOG
+    if _RADIO_CATALOG is None:
+        catalog = {code: [] for code in RADIO_LANGUAGES}
+        for line in RADIO_CATALOG_TEXT.splitlines():
+            parts = line.split('|')
+            if len(parts) != 7 or parts[0] not in catalog:
+                continue
+            language, votes, bitrate, codec, country, name, url = parts
+            catalog[language].append({
+                'name': name, 'url': url, 'votes': int(votes), 'bitrate': int(bitrate),
+                'codec': codec, 'country': country,
+            })
+        for language in catalog:
+            catalog[language].sort(key=lambda station: -station['votes'])
+        _RADIO_CATALOG = catalog
+    return _RADIO_CATALOG
 
 
-def radio_probe(entry, deadline):
-    name, url, art = entry
+def radio_plays(url, deadline):
+    """True when the stream answers with audio rather than a page or nothing."""
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        return None
-    opener = urllib.request.build_opener(RadioNoRedirect())
-    req = urllib.request.Request(url, headers={'User-Agent': 'AJ-Library/1.0', 'Accept': 'audio/*'})
-    with opener.open(req, timeout=min(2.5, remaining)) as response:
-        if response.status != 200 or response.headers.get_content_type() not in ('audio/mpeg', 'audio/mp3', 'audio/aac', 'audio/aacp'):
-            return None
-        sample = response.read(1024)
-        if not sample.startswith(b'ID3') and not any(sample[i] == 255 and sample[i+1] & 224 == 224 for i in range(len(sample)-1)):
-            return None
-    return name, url, art
+        return False
+    request_ = urllib.request.Request(url, headers={
+        'User-Agent': 'AJ-Library/1.0', 'Accept': '*/*', 'Icy-MetaData': '1'})
+    try:
+        with urllib.request.urlopen(request_, timeout=min(6.0, remaining)) as response:
+            if response.status != 200:
+                return False
+            kind = (response.headers.get('Content-Type') or '').split(';')[0].strip().lower()
+            if kind in ('text/html', 'text/plain', 'application/x-mpegurl', 'application/vnd.apple.mpegurl'):
+                return False
+            sample = response.read(2048)
+    except Exception:
+        return False
+    if not sample or len(sample) < 16:
+        return False
+    if sample.startswith(b'ID3') or sample[:4] in (b'OggS', b'fLaC', b'RIFF'):
+        return True
+    return sample[0] == 255 and (sample[1] & 0xE0) == 0xE0
+
+
+def radio_check(language):
+    """Test every pinned stream for one language and keep the ones that still play."""
+    stations = radio_catalog()[language]
+    if not stations:
+        return []
+    deadline = time.monotonic() + RADIO_CHECK_WAIT
+    playing = {}
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=min(RADIO_CHECK_WORKERS, len(stations)))
+    try:
+        futures = {pool.submit(radio_plays, station['url'], deadline): index
+                   for index, station in enumerate(stations)}
+        for future in concurrent.futures.as_completed(futures):
+            index = futures[future]
+            try:
+                if future.result():
+                    playing[index] = stations[index]
+            except Exception:
+                pass
+    finally:
+        pool.shutdown(wait=False)
+    return [playing[index] for index in sorted(playing)]
+
+
+def radio_refresh(language):
+    try:
+        playing = radio_check(language)
+        # Keep the previous list when almost everything failed: that is a network problem
+        # on the server, not sixty stations going off air at the same moment.
+        if len(playing) >= max(3, len(radio_catalog()[language]) // 3):
+            with _RADIO_LOCK:
+                _RADIO_CACHE[language] = {'at': time.monotonic(), 'rows': playing}
+        else:
+            with _RADIO_LOCK:
+                entry = _RADIO_CACHE.get(language)
+                if entry:
+                    entry['at'] = time.monotonic()
+    except Exception:
+        pass
+    finally:
+        with _RADIO_LOCK:
+            _RADIO_CHECKING.discard(language)
+
+
+def radio_check_in_background(language):
+    with _RADIO_LOCK:
+        if language in _RADIO_CHECKING:
+            return
+        _RADIO_CHECKING.add(language)
+    try:
+        threading.Thread(target=radio_refresh, args=(language,), daemon=True).start()
+    except RuntimeError:
+        with _RADIO_LOCK:
+            _RADIO_CHECKING.discard(language)
+
+
+def radio_timer():
+    """Re-check every language once per RADIO_CACHE_TTL so dead stations drop out."""
+    global _RADIO_TIMER
+    with _RADIO_LOCK:
+        if _RADIO_TIMER:
+            return
+        _RADIO_TIMER = True
+
+    def loop():
+        while True:
+            time.sleep(RADIO_CACHE_TTL)
+            for language in RADIO_LANGUAGES:
+                radio_check_in_background(language)
+
+    try:
+        threading.Thread(target=loop, daemon=True).start()
+    except RuntimeError:
+        with _RADIO_LOCK:
+            _RADIO_TIMER = False
 
 
 def radio_stations(language):
-    deadline = time.monotonic() + 5
-    if not _RADIO_SLOTS.acquire(blocking=False):
-        return [], 'The radio directory is busy right now.'
-    events = queue.Queue()
-
-    def worker(index, work, *args):
-        value = None
-        try:
-            value = work(*args)
-        except Exception:
-            pass
-        finally:
-            _RADIO_SLOTS.release()
-        events.put((index, value))
-
-    def start(index, work, *args):
-        try:
-            threading.Thread(target=worker, args=(index, work, *args), daemon=True).start()
-            return True
-        except RuntimeError:
-            _RADIO_SLOTS.release()
-            return False
-
-    if not start(-1, music_get, RADIO_DIRECTORY, {'language': language, 'hidebroken': 'true', 'order': 'votes', 'reverse': 'true', 'limit': 80 if language == 'malayalam' else 105, **({} if language == 'malayalam' else {'languageExact': 'true'})}, deadline):
-        return [], 'The radio directory is busy right now.'
-    try:
-        _, records = events.get(timeout=max(0, deadline - time.monotonic()))
-    except queue.Empty:
-        records = None
-    if not isinstance(records, list):
-        return [], 'The radio directory is unavailable right now.'
-    candidates, seen = [], set()
-    for row in records:
-        if not isinstance(row, dict):
-            continue
-        url = RADIO_STREAMS[language].get(row.get('stationuuid'))
-        if not url or row.get('url_resolved') != url or row.get('hls'):
-            continue
-        original = row.get('name')
-        if not isinstance(original, str) or not original.strip():
-            continue
-        name = RADIO_NAMES.get(original.strip().casefold(), original.strip())[:120]
-        key = re.sub(r'[^\w]', '', name.casefold())
-        if key in seen:
-            continue
-        seen.add(key)
-        candidates.append((name, url, music_link(row.get('favicon'))))
-    active = 0
-    for index, candidate in enumerate(candidates[:25]):
-        if _RADIO_SLOTS.acquire(blocking=False) and start(index, radio_probe, candidate, deadline):
-            active += 1
-    results = {}
-    for _ in range(active):
-        try:
-            index, station = events.get(timeout=max(0, deadline - time.monotonic()))
-        except queue.Empty:
-            break
-        if station:
-            results[index] = station
-    return [results[index] for index in sorted(results)], ''
+    """The station list for one language, served from the server-side cache."""
+    radio_timer()
+    with _RADIO_LOCK:
+        entry = _RADIO_CACHE.get(language)
+    if entry is None:
+        # First visitor: answer at once from the list checked when this page was built,
+        # then check the streams again in the background.
+        rows = list(radio_catalog()[language])
+        with _RADIO_LOCK:
+            _RADIO_CACHE[language] = {'at': 0.0, 'rows': rows}
+        radio_check_in_background(language)
+        return rows, ''
+    if time.monotonic() - entry['at'] >= RADIO_CACHE_TTL:
+        radio_check_in_background(language)
+    return entry['rows'], ''
 
 
 RADIO_JS = """
@@ -3010,30 +3213,35 @@ RADIO_JS = """
   if(!list)return;
   const audio=document.getElementById('radio-player'), status=document.getElementById('radio-status');
   const language=document.getElementById('radio-language'), empty=document.getElementById('radio-empty');
-  let listRequest=null;
+  let listRequest=null, active=null, turn=0, wait;
+
+  function say(message){status.textContent=message;}
+  function showEmpty(message){empty.textContent=message;empty.hidden=false;say(message);}
+
   async function load(){
     stop();
     if(listRequest)listRequest.abort();
     const request=new AbortController();listRequest=request;
     const selected=language.options[language.selectedIndex].text;
-    const timer=setTimeout(()=>request.abort(),8000);
+    const timer=setTimeout(()=>request.abort(),10000);
     list.replaceChildren();list.setAttribute('aria-busy','true');empty.hidden=true;
-    status.textContent='Loading '+selected+' stations.';
+    say('Loading '+selected+' stations.');
     try{
       const response=await fetch('/api/radio?'+new URLSearchParams({language:language.value}),{signal:request.signal});
       if(!response.ok)throw Error();
       const data=await response.json();if(listRequest!==request)return;
       const template=document.createElement('template');template.innerHTML=data.rows;list.append(template.content);
-      fixImages();
-      if(data.count)status.textContent=data.count+' live '+selected+(data.count===1?' station loaded.':' stations loaded.');
-      else showEmpty(data.note||'No live '+selected+' stations are available right now.');
-    }catch(e){if(listRequest===request)showEmpty('Could not load '+selected+' stations. Choose another language or refresh to try again.');}
-    finally{clearTimeout(timer);if(listRequest===request){list.removeAttribute('aria-busy');listRequest=null;}}
+      if(data.count){say(data.count+(data.count===1?' station in ':' stations in ')+selected+'.');}
+      else{showEmpty('No '+selected+' stations are working right now. Choose another language, or try again later.');}
+    }catch(e){
+      if(listRequest===request)showEmpty('Could not load '+selected+' stations. Check your connection, then choose the language again to retry.');
+    }finally{
+      clearTimeout(timer);
+      if(listRequest===request){list.removeAttribute('aria-busy');listRequest=null;}
+    }
   }
   language.addEventListener('change',load);
-  function showEmpty(message){empty.textContent=message;empty.hidden=false;status.textContent=message;}
 
-  let active=null, turn=0, wait;
   function update(button,playing){
     button.textContent=playing?'Stop':'Play';
     button.setAttribute('aria-label',button.textContent+' '+button.dataset.station);
@@ -3044,51 +3252,74 @@ RADIO_JS = """
     active=null;
     audio.pause();audio.removeAttribute('src');audio.load();
   }
-  function failed(button){stop();status.textContent=button.dataset.station+' is unavailable right now. Try another station.';}
+  function failed(button,message){
+    const name=button.dataset.station;
+    stop();
+    say(name+(message||' is not responding right now. Try another station.'));
+  }
   list.addEventListener('click',async event=>{
     const button=event.target.closest('[data-radio-stream]');
     if(!button)return;
-    if(active===button){stop();status.textContent='Stopped '+button.dataset.station+'.';return;}
+    if(active===button){stop();say('Stopped '+button.dataset.station+'.');return;}
     stop();active=button;
     const id=++turn;
     update(button,true);
     audio.src=button.dataset.radioStream;
-    status.textContent='Connecting to '+button.dataset.station+'.';
+    say('Connecting to '+button.dataset.station+'.');
     wait=setTimeout(()=>{if(id===turn)failed(button);},12000);
     try{
       await audio.play();
       if(id!==turn)return;
       clearTimeout(wait);
-      status.textContent='Playing '+button.dataset.station+'.';
+      say('Playing '+button.dataset.station+'.');
     }catch(e){if(id===turn)failed(button);}
   });
-  audio.addEventListener('error',()=>{if(active&&audio.error)failed(active);});
-  audio.addEventListener('ended',()=>{if(active){const name=active.dataset.station;stop();status.textContent=name+' stopped broadcasting.';}});
-  list.addEventListener('error',event=>{if(event.target.tagName==='IMG')event.target.hidden=true;},true);
-  function fixImages(){list.querySelectorAll('img').forEach(img=>{if(img.complete&&!img.naturalWidth)img.hidden=true;});}
-  fixImages();
+  audio.addEventListener('error',()=>{if(active&&audio.error)failed(active,' stopped responding. Try another station.');});
+  audio.addEventListener('stalled',()=>{if(active&&!audio.paused)say('Waiting for '+active.dataset.station+' to send more audio.');});
+  audio.addEventListener('playing',()=>{if(active&&!audio.paused)say('Playing '+active.dataset.station+'.');});
+  audio.addEventListener('ended',()=>{
+    if(!active)return;
+    const name=active.dataset.station;
+    stop();
+    say(name+' has stopped broadcasting. Try another station.');
+  });
   load();
 })();
 """
 
 
+def radio_detail(station):
+    parts = []
+    if station['bitrate']:
+        parts.append(str(station['bitrate']) + ' kbps')
+    if station['codec']:
+        parts.append(station['codec'])
+    if station['country']:
+        parts.append(station['country'])
+    return ' &middot; '.join(esc(part) for part in parts)
+
+
 def radio_rows(stations):
     output = []
-    for name, url, art in stations:
-        label = esc(name)
-        output.append('<li class="aj-music-row aj-radio-row"><div class="aj-music-art" aria-hidden="true"><span>&#9835;</span>')
-        if art:
-            output.append('<img src="' + esc(art) + '" alt="" width="44" height="44" loading="lazy" referrerpolicy="no-referrer">')
-        output.append('</div><div class="aj-music-meta"><h3>' + label + '</h3></div>')
-        output.append('<button class="aj-btn aj-play" type="button" aria-label="Play ' + label + '" data-station="' + label + '" data-radio-stream="' + esc(url) + '">Play</button></li>')
+    for station in stations:
+        name = esc(station['name'])
+        output.append('<li class="aj-music-row aj-radio-row">'
+                      '<div class="aj-music-art" aria-hidden="true"><span>&#9835;</span></div>'
+                      '<div class="aj-music-meta"><h3>' + name + '</h3>'
+                      '<p class="aj-radio-line">' + radio_detail(station) + '</p></div>'
+                      '<button class="aj-btn aj-play" type="button" aria-label="Play ' + name + '"'
+                      ' data-station="' + name + '" data-radio-stream="' + esc(station['url']) + '">Play</button></li>')
     return ''.join(output)
 
 
 def radio_page(settings):
-    # The page shell answers immediately. The browser asks /api/radio for the first
-    # language, so no request waits on the station directory.
-    output = [start_page(settings, 'radio', 'Radio'), '<h2>Radio</h2><p class="aj-lead">Listen to live radio stations by language.</p>']
-    output.append(select_box('radio-language', 'Language', RADIO_LANGUAGES.items(), 'malayalam'))
+    # The page shell answers immediately. The browser asks /api/radio for the chosen
+    # language, so the page never waits on the station list.
+    wanted = (request.args.get('language') or '').strip().lower()
+    selected = wanted if wanted in RADIO_LANGUAGES else 'malayalam'
+    output = [start_page(settings, 'radio', 'Radio'), '<h2>Radio</h2>',
+              '<p class="aj-lead">Live radio stations in six languages, played in your browser. Pick a language, then press Play on a station.</p>']
+    output.append(select_box('radio-language', 'Language', RADIO_LANGUAGES.items(), selected))
     output.append('<p class="aj-note aj-music-status" id="radio-status" role="status" aria-live="polite" aria-atomic="true"></p>')
     output.append('<p class="aj-note" id="radio-empty" hidden></p>')
     output.append('<ul class="aj-music-list" id="radio-list" role="list" aria-label="Live radio stations"></ul>')

@@ -128,10 +128,10 @@ DEFAULT_SETTINGS = {
     "engine_gemini": True,
     "engine_free": True,
     "engine_eleven": False,
-    "engine_microsoft": False,
+    "engine_microsoft": True,
     "azure_key": "",
     "azure_region": "",
-    "default_engine": "gemini",
+    "default_engine": "microsoft",
     "eleven_key": "",
     "eleven_model": "eleven_multilingual_v2",
     "eleven_voice": "",
@@ -168,7 +168,7 @@ SWITCH_GROUPS = [
             ("engine_gemini", "Gemini voices"),
             ("engine_free", "Free voices, no key"),
             ("engine_eleven", "ElevenLabs voices"),
-            ("engine_microsoft", "Microsoft Azure voices"),
+            ("engine_microsoft", "Microsoft Edge voices (no key needed)"),
         ],
     ),
     (
@@ -194,8 +194,8 @@ TEXT_FIELDS = [
     ("daily_cap", "Speeches allowed per day", "A whole number, or 0 for no limit"),
     ("default_engine", "Default engine", "One of: gemini, free, eleven"),
     ("eleven_key", "ElevenLabs API key", "Leave blank to keep ElevenLabs switched off"),
-    ("azure_key", "Azure Speech key", "Enter a new key to replace it. Blank keeps the current value."),
-    ("azure_region", "Azure Speech region", "For example: centralindia. Use the region of your Speech resource."),
+    ("azure_key", "Azure Speech key (not needed for Edge voices)", "Leave blank. Only for a paid Azure Speech resource."),
+    ("azure_region", "Azure Speech region (not needed for Edge voices)", "Leave blank. Only for a paid Azure Speech resource."),
     ("eleven_model", "ElevenLabs model", "eleven_multilingual_v2 or eleven_turbo_v2_5"),
     ("eleven_voice", "ElevenLabs voice ID", "The voice ID from your ElevenLabs account"),
     ("jamendo_client_id", "Jamendo client ID", "Leave blank to hide Jamendo. Openverse does not need a client ID."),
@@ -312,7 +312,7 @@ def _clean_settings(settings):
     if settings.get("default_voice") not in VOICE_NAMES:
         settings["default_voice"] = "Achird"
     if settings.get("default_engine") not in ENGINE_NAMES:
-        settings["default_engine"] = "gemini"
+        settings["default_engine"] = "microsoft"
     try:
         cap = int(str(settings.get("daily_cap") or "0").strip())
     except Exception:
@@ -385,16 +385,26 @@ def permanent_line(values):
 ENGINE_NAMES = {
     "gemini": "Gemini",
     "eleven": "ElevenLabs",
-    "microsoft": "Microsoft (Azure Speech)",
+    "microsoft": "Microsoft Edge voices",
     "free": "Free voices (no key for speech)",
 }
+# Microsoft Edge neural voices. They come from the same service the Edge browser reads
+# pages with, so they need no key and no account. Male first, then female.
+# Short names for the status line, where a long label would be read out twice.
+ENGINE_SHORT = {
+    "gemini": "Gemini",
+    "eleven": "ElevenLabs",
+    "microsoft": "Microsoft Edge",
+    "free": "Google standard voice",
+}
+
 AZURE_VOICES = {
-    "en-IN": [("en-IN-NeerjaNeural", "Neerja")],
-    "ml-IN": [("ml-IN-SobhanaNeural", "Sobhana (female)"), ("ml-IN-MidhunNeural", "Midhun (male)")],
-    "ta-IN": [("ta-IN-PallaviNeural", "Pallavi")],
-    "kn-IN": [("kn-IN-SapnaNeural", "Sapna")],
-    "te-IN": [("te-IN-ShrutiNeural", "Shruti")],
-    "hi-IN": [("hi-IN-SwaraNeural", "Swara")],
+    "en-IN": [("en-IN-PrabhatNeural", "Prabhat (male)"), ("en-IN-NeerjaNeural", "Neerja (female)")],
+    "ml-IN": [("ml-IN-MidhunNeural", "Midhun (male)"), ("ml-IN-SobhanaNeural", "Sobhana (female)")],
+    "ta-IN": [("ta-IN-ValluvarNeural", "Valluvar (male)"), ("ta-IN-PallaviNeural", "Pallavi (female)")],
+    "kn-IN": [("kn-IN-GaganNeural", "Gagan (male)"), ("kn-IN-SapnaNeural", "Sapna (female)")],
+    "te-IN": [("te-IN-MohanNeural", "Mohan (male)"), ("te-IN-ShrutiNeural", "Shruti (female)")],
+    "hi-IN": [("hi-IN-MadhurNeural", "Madhur (male)"), ("hi-IN-SwaraNeural", "Swara (female)")],
 }
 
 
@@ -427,7 +437,7 @@ def available_engines(settings):
     enabled = {
         "gemini": settings.get("engine_gemini", True),
         "eleven": settings.get("engine_eleven") and engine_key(settings, "ELEVEN_KEY") and re.fullmatch(r"[A-Za-z0-9_-]{1,100}", settings.get("eleven_voice", "")),
-        "microsoft": settings.get("engine_microsoft") and engine_key(settings, "AZURE_KEY") and azure_region(settings),
+        "microsoft": settings.get("engine_microsoft", True),
         "free": settings.get("engine_free", True),
     }
     return [engine for engine in ENGINE_NAMES if enabled[engine]]
@@ -590,6 +600,8 @@ MSG = {
     "cap": "This app has reached its daily limit (%d). Please try again tomorrow.",
     "admin_off": "The admin page is switched off. Set ADMIN_PASSWORD in Vercel to turn it on.",
     "no_setup": "This engine is not set up. Choose another engine.",
+    "edge_setup": "The Microsoft voices are not installed on this server. Choose another engine.",
+    "edge_fail": "Microsoft could not make the audio just now. Please try again, or choose another engine.",
     "eleven_setup": "ElevenLabs is not set up. Choose another engine.",
     "eleven_key": "ElevenLabs refused the key. Choose another engine.",
 }
@@ -812,12 +824,14 @@ def _gemini_translate(text, language_name, language_code, trace, deadline):
 def translate_text(text, language_name, language_code, trace, deadline):
     """Translate with the text model, then with the keyless endpoint if that fails."""
     error = MSG["translation"]
-    if not _resting("text"):
+    if API_KEY and not _resting("text"):
         translated, error = _gemini_translate(text, language_name, language_code, trace, deadline)
         if translated:
             return translated, None
-    else:
+    elif API_KEY:
         error = MSG["quota"]
+    else:
+        error = MSG["no_key"]
     spare = free_translate(text, language_code, trace, deadline)
     if spare:
         return spare, None
@@ -930,6 +944,8 @@ def _tts_payloads(text, voice):
 
 def synthesize_speech(text, voice, trace, deadline):
     """Ask Gemini for spoken audio, within the time budget, preserving the deployed payload order."""
+    if not API_KEY:
+        return None, None, None, 0, MSG["no_key"]
     if _resting("tts"):
         return None, None, None, 0, MSG["quota"]
     last_error = MSG["speech"]
@@ -1048,28 +1064,39 @@ def eleven_speech(text, settings, trace, deadline):
         return None, None, None, 0, MSG["network"]
 
 
-def microsoft_speech(text, language, voice, settings, trace, deadline):
-    region = azure_region(settings)
-    key = engine_key(settings, 'AZURE_KEY')
-    remaining = deadline - time.time()
-    if remaining <= 0:
-        return None, None, None, 0, MSG['timeout']
-    ssml = (f'<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="{language}">'
-            f'<voice name="{voice}">{html_escape(text)}</voice></speak>')
-    req = urllib.request.Request(f'https://{region}.tts.speech.microsoft.com/cognitiveservices/v1',
-        data=ssml.encode('utf-8'), method='POST', headers={'Ocp-Apim-Subscription-Key': key,
-        'Content-Type': 'application/ssml+xml', 'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3',
-        'User-Agent': 'AJ-Library'})
+def edge_speech(text, language, voice, trace, deadline):
+    """Microsoft Edge neural voices, no key and no account.
+
+    The edge-tts package speaks to the same service the Edge browser reads pages with.
+    It is imported here so the rest of the app keeps working if it is not installed.
+    """
     try:
-        with urllib.request.urlopen(req, timeout=min(8, remaining)) as resp:
-            audio = resp.read(3200001)
-            if audio and resp.headers.get_content_type() == 'audio/mpeg':
-                return audio, 'audio/mpeg', 'mp3', 0, None
-    except urllib.error.HTTPError as exc:
-        trace.append({'try': 'Microsoft Azure Speech', 'status': exc.code})
-    except (OSError, ValueError):
-        pass
-    return None, None, None, 0, 'Microsoft could not generate audio. Try another engine.'
+        import asyncio
+        import edge_tts
+    except Exception:
+        trace.append({"try": "edge", "status": 0, "body": "edge-tts is not installed"})
+        return None, None, None, 0, MSG["edge_setup"]
+    budget = max(1.0, deadline - time.time())
+    stop_at = time.time() + budget
+
+    async def collect():
+        audio = bytearray()
+        async for chunk in edge_tts.Communicate(text, voice).stream():
+            if chunk.get("type") == "audio":
+                audio.extend(chunk.get("data") or b"")
+            if time.time() > stop_at:
+                break
+        return bytes(audio)
+
+    try:
+        audio = asyncio.run(asyncio.wait_for(collect(), timeout=budget))
+        trace.append({"try": "edge:" + voice, "status": 200, "body": str(len(audio)) + " bytes"})
+    except Exception as exc:
+        trace.append({"try": "edge:" + voice, "status": 0, "body": str(exc)[:200]})
+        return None, None, None, 0, MSG["edge_fail"]
+    if not audio:
+        return None, None, None, 0, MSG["edge_fail"]
+    return audio, "audio/mpeg", "mp3", 0, None
 
 
 _NETWORK_SLOTS = threading.BoundedSemaphore(16)
@@ -1374,7 +1401,7 @@ PUBLIC_JS = """
         blobUrl=URL.createObjectURL(blob);
         lastName=data.filename||'aj-speech.mp3';
         if(audioEl){audioEl.hidden=false;audioEl.src=blobUrl;var p=audioEl.play();if(p&&p.catch){p.catch(function(){});}}
-        var msg=(data.message||'Audio ready.')+'\\nSpoken in '+data.language+'. Voice '+data.voice+'.';
+        var msg=(data.message||'Audio ready.')+'\\nSpoken in '+data.language+'. Voice '+data.voice+'.'+(data.engine_name?(' Engine: '+data.engine_name+'.'):'');
         setStatus(msg,'ok');
       });
     });
@@ -3739,7 +3766,7 @@ def admin_settings_page(settings, saved=False, write_ok=True):
     parts.append('<p class="aj-hint">ElevenLabs is offered to visitors only when its key and voice ID are filled in below.</p>\n</div>\n')
     for key in ("eleven_key", "eleven_model", "eleven_voice", "azure_key", "azure_region"):
         parts.append(_text_field(key, settings, "password" if key.endswith("_key") else "text"))
-    parts.append('<p class="aj-hint">Keys entered here can reset on Vercel. For lasting setup, use ELEVEN_KEY or AZURE_KEY in Vercel environment variables. Microsoft also needs a Speech resource region.</p>')
+    parts.append('<p class="aj-hint">Microsoft Edge voices need no key at all. Keys entered here can reset on Vercel; for lasting setup use ELEVEN_KEY in Vercel environment variables.</p>')
     parts.append("</div>\n")
 
     # Languages
@@ -4135,6 +4162,16 @@ def language_name_for(value):
     return "Default"
 
 
+def display_voice(engine, voice, language_code):
+    """The voice name to show: the one that actually spoke, never one that did not."""
+    if engine == "free":
+        return "Standard voice"
+    for voice_id, label in engine_voices(engine, language_code):
+        if voice_id == voice:
+            return label
+    return voice
+
+
 @app.route("/api/speak", methods=["POST"])
 def api_speak():
     settings = load_settings()
@@ -4192,11 +4229,9 @@ def api_speak():
     else:
         voice = "auto"
 
+    # No key is required any more: the Microsoft voices need none, and translation has a
+    # keyless path, so a missing Gemini key only means Gemini itself is unavailable.
     direct = engine == 'free' and data.get('read_as_written') is True
-    if not API_KEY and not direct:
-        hint = ('Translation is not set up. Choose Free voices and select Read it without translation if your text is already in the selected language.'
-                if engine == 'free' else MSG['no_key'])
-        return _json({'ok': False, 'message': hint}, 503)
     started = time.time()
     deadline = started + TOTAL_BUDGET
     trace = []
@@ -4215,7 +4250,7 @@ def api_speak():
         if engine == 'eleven':
             result = eleven_speech(translated, settings, trace, deadline)
         elif engine == 'microsoft':
-            result = microsoft_speech(translated, lang_code, voice, settings, trace, deadline)
+            result = edge_speech(translated, lang_code, voice, trace, deadline)
         else:
             result = synthesize_speech(translated, voice, trace, deadline)
         if result[0] or not settings.get('engine_free', True):
@@ -4240,13 +4275,13 @@ def api_speak():
     filename = "aj-speech-" + lang_code.split("-")[0] + "." + (ext or "mp3")
     message = "Audio ready. Press the audio player to listen."
     used_engine = engine
-    used_voice = voice
+    used_voice = display_voice(engine, voice, lang_code)
     if spare:
         # Say plainly that a different voice read it, so the page never claims a voice
         # it did not use.
         used_engine = "free"
         used_voice = "Standard voice"
-        message = ("The " + ENGINE_NAMES.get(spare[0], "chosen") + " voice could not be made just now, "
+        message = ("The " + ENGINE_SHORT.get(spare[0], "chosen") + " voice could not be made just now, "
                    "so this was read with the free standard voice. Press the audio player to listen.")
     return _json(
         {
@@ -4257,7 +4292,9 @@ def api_speak():
             "language": lang_name,
             "engine": used_engine,
             "engine_requested": engine,
+            "engine_name": ENGINE_SHORT.get(used_engine, ENGINE_NAMES.get(used_engine, used_engine)),
             "voice": used_voice,
+            "voice_id": voice,
             "seconds": seconds,
             "chars": len(text),
             "took": round(time.time() - started, 1),

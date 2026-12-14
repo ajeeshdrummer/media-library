@@ -1689,9 +1689,23 @@ def closed_page(settings):
     return start_page(settings, '', 'Coming soon') + '<p class="aj-lead">' + esc(settings['closed_message'] or DEFAULT_SETTINGS['closed_message']) + '</p>' + finish_page()
 
 
+HOME_ABOUT_HIM = (
+    'AJ Library is designed, built and maintained by Ajeesh, a drummer and musician from Kerala, '
+    'India, who plays with an orchestra at music events and live shows. He wrote the site himself: '
+    'a Python application served on Vercel, with every page built by hand and checked for screen '
+    'readers before anything else. The idea was simple - the tools he reaches for every day and the '
+    'music he listens to, in one place, working properly for someone who cannot read a screen easily.'
+)
+HOME_ABOUT_SITE = (
+    'Everything here is free and needs no account. Text to speech, music and songs from the Internet '
+    'Archive, radio, books, children\'s stories and a growing set of small browser tools. Most of them '
+    'run entirely on your own device; the few that use an online service, like speech, say so on their '
+    'own page. There is no advertising, and the only things counted are visits and how much text is '
+    'turned into speech.'
+)
 HOME_PARAGRAPHS = (
-    'Welcome to AJ Library.',
-    'This site is built and maintained by Ajeesh, a developer from Kerala, India. It brings together small, practical tools that make everyday tasks easier, especially for people who rely on screen readers or who find text hard to read.',
+    HOME_ABOUT_HIM,
+    HOME_ABOUT_SITE,
     'The site is still under active development. Some tools are finished, others are being tested, and a few may not work perfectly yet. That is expected at this stage, and it is why the site runs on a temporary web address instead of its own domain name. A proper domain will come once the tools are stable.',
     'AJ Library does not save a copy of your speech text or searches. It keeps temporary usage statistics, such as visit counts and how many characters people enter for speech. Speech providers receive your text to make audio and may keep their own records. If you use the feedback form, your draft opens in WhatsApp for you to review and send.',
     'If something does not work, or you would like a new feature, use the link at the bottom of any page. Every message is read.',

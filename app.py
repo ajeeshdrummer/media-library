@@ -3497,6 +3497,11 @@ def pdf_book_page(lang_code, page):
     query = ('mediatype:texts AND format:"Text PDF" AND language:(' + name + ') '
              'AND NOT collection:inlibrary AND NOT collection:gazette* '
              'AND NOT collection:parliament*')
+    if lang_code == 'en':
+        # Everything tagged English is mostly scraped documents and leaflets. Restrict
+        # English to the real book collections so the first page reads like a shelf.
+        query += (' AND collection:(booksbylanguage_english OR americana OR digitallibraryindia '
+                  'OR toronto OR universallibrary OR cdlearlylearning)')
     params = urllib.parse.urlencode([
         ('q', query), ('fl[]', 'identifier'), ('fl[]', 'title'), ('fl[]', 'creator'),
         ('fl[]', 'year'), ('rows', str(PDF_ROWS + 10)), ('page', str(page)),
@@ -3518,9 +3523,9 @@ def pdf_book_page(lang_code, page):
     # the whole page.
     extras = [None] * len(ids)
     try:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=24) as pool:
             jobs = {pool.submit(_pdf_files, identifier): index for index, identifier in enumerate(ids)}
-            done, pending = concurrent.futures.wait(jobs, timeout=6.0)
+            done, pending = concurrent.futures.wait(jobs, timeout=8.0)
             for job in done:
                 if job.exception() is None:
                     extras[jobs[job]] = job.result()
@@ -3528,6 +3533,13 @@ def pdf_book_page(lang_code, page):
                 job.cancel()
     except Exception:
         pass
+    if not any(extras):
+        # Nothing arrived in time. Rather than answer with an empty shelf, try the first
+        # few items one at a time so the page always gets something to show.
+        for index in range(min(6, len(ids))):
+            extras[index] = _pdf_files(ids[index])
+            if extras[index]:
+                break
     rows = []
     for doc, extra in zip(docs, extras):
         if not extra or not doc.get('identifier'):
@@ -3592,11 +3604,17 @@ PDF_JS = """
     li.appendChild(cover); li.appendChild(meta); li.appendChild(actions);
     return li;
   }
+  var slowTimer=null, retried=false;
   function load(reset){
     if(busy){return;}
     busy=true; moreBtn.disabled=true;
-    if(reset){ page=1; seen={}; list.replaceChildren(); setStatus('Loading books.'); }
     var name=langEl.options[langEl.selectedIndex]?langEl.options[langEl.selectedIndex].text:langEl.value;
+    if(reset){ page=1; seen={}; list.replaceChildren(); retried=false; }
+    setStatus('Loading '+name+' books. This can take a few seconds the first time.');
+    clearTimeout(slowTimer);
+    slowTimer=setTimeout(function(){
+      if(busy){ setStatus('Still loading '+name+' books. Please wait a little longer.'); }
+    }, 7000);
     fetch('/api/pdfbooks?lang='+encodeURIComponent(langEl.value)+'&page='+page)
       .then(function(r){return r.json();})
       .then(function(data){
@@ -3608,6 +3626,12 @@ PDF_JS = """
         });
         var count=list.querySelectorAll('li').length;
         if(!count){
+          if(data.more && !retried){
+            retried=true;
+            setStatus('Loading '+data.name+' books again.');
+            setTimeout(function(){ busy=false; moreBtn.disabled=false; load(false); }, 300);
+            return;
+          }
           setStatus('No PDF books were found in '+data.name+'. Try another language.');
           moreBtn.hidden=true;
           return;
@@ -3615,8 +3639,8 @@ PDF_JS = """
         setStatus(count+(count===1?' book':' books')+' in '+data.name+'.');
         moreBtn.hidden=!data.more;
       })
-      .catch(function(){ setStatus('The book list could not load. Check the connection and try again.'); moreBtn.hidden=true; })
-      .then(function(){ busy=false; moreBtn.disabled=false; });
+      .catch(function(){ setStatus('The book list could not load. Choose the language again to retry.'); moreBtn.hidden=true; })
+      .then(function(){ clearTimeout(slowTimer); busy=false; moreBtn.disabled=false; });
   }
   langEl.addEventListener('change', function(){ load(true); });
   moreBtn.addEventListener('click', function(){ page=page+1; load(false); });

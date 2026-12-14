@@ -1324,6 +1324,24 @@ body[data-sec=home] .aj-brand h1{color:var(--accent)}
 .aj-actions{margin-bottom:18px}
 .aj-home-copy{max-width:60ch;color:#e0e4eb;line-height:1.7}
 .aj-home-copy p{margin:0 0 1.15em}
+.aj-request{margin:6px 0 24px;min-height:64px;font-size:1.3rem;background:var(--accent);color:#001018;border-color:#001018}
+.aj-feature-list{list-style:none;margin:0;padding:0;max-width:70ch}
+.aj-feature-list li{margin:0 0 20px;padding:2px 0 2px 16px;border-left:6px solid var(--accent)}
+.aj-feature-name{display:block;font-size:1.12rem;font-weight:800;color:var(--accent);margin:0 0 4px}
+.aj-feature-text{margin:0;color:#e0e4eb;line-height:1.6}
+.aj-social{display:flex;flex-wrap:wrap;gap:12px;margin:0}
+.aj-btn.aj-social-btn{flex:1 1 calc(50% - 6px);max-width:calc(50% - 6px);min-height:56px;margin:0;font-size:1.05rem;background:#101820;color:#fff;border-color:var(--accent)}
+.aj-social-off{opacity:.68;border-style:dashed;color:#e6ebf1;cursor:not-allowed}
+.aj-social-heading{margin:30px 0 14px}
+.aj-admin-title{font-size:1.6rem;margin:10px 0 18px;color:var(--accent);text-align:center}
+.aj-admin-quiet{margin:40px 0 0}
+.aj-btn.aj-admin-login{width:100%;min-height:56px;margin:0;font-size:1.1rem;background:#101820;color:#d7dee6;border-color:#3c4a5a}
+.aj-contact-details{margin:22px 0 0}
+.aj-contact-line{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin:0 0 14px;color:#e0e4eb}
+.aj-contact-line strong{color:var(--accent);font-size:1rem}
+.aj-contact-line a{display:inline-flex;align-items:center;min-height:50px;color:var(--accent);font-size:1.1rem}
+.aj-contact-line span{display:inline-flex;align-items:center;min-height:50px}
+.aj-contact-off{opacity:.55}
 .aj-choices>div{min-width:0}
 .aj-choices select{min-width:0;padding-inline:8px;font-size:1rem}
 .aj-footer{margin-top:24px;border-top:1px solid #30333b;padding-top:12px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 18px}
@@ -1905,32 +1923,110 @@ def closed_page(settings):
     return start_page(settings, '', 'Coming soon') + '<p class="aj-lead">' + esc(settings['closed_message'] or DEFAULT_SETTINGS['closed_message']) + '</p>' + finish_page()
 
 
-HOME_ABOUT_HIM = (
-    'AJ Library is designed, built and maintained by Ajeesh, a drummer and musician from Kerala, '
-    'India, who plays with an orchestra at music events and live shows. He wrote the site himself: '
-    'a Python application served on Vercel, with every page built by hand and checked for screen '
-    'readers before anything else. The idea was simple - the tools he reaches for every day and the '
-    'music he listens to, in one place, working properly for someone who cannot read a screen easily.'
+HOME_INTRO_NAME = 'I am Ajeesh from Kerala.'
+HOME_INTRO_INVITE = ('If you have an idea for a new feature, or an opinion about anything on this site, '
+                     'send it to me.')
+HOME_BUILT = (
+    'I built this website myself, and I did all of the programming myself.',
+    'Every page and every option has been built with screen reader accessibility given 100 per cent.',
+    'The site works the same for people with visual impairment and for sighted people.',
 )
-HOME_ABOUT_SITE = (
-    'Everything here is free and needs no account. Text to speech, music and songs from the Internet '
-    'Archive, radio, books, children\'s stories and a growing set of small browser tools. Most of them '
-    'run entirely on your own device; the few that use an online service, like speech, say so on their '
-    'own page. There is no advertising, and the only things counted are visits and how much text is '
-    'turned into speech.'
+# One entry per feature that really exists on the site: every top-level section, the two
+# tabs inside Music World, the three music tools and the rest of the tools. The tone
+# generator and My Projects are left out when their admin switch is off, so the list never
+# describes something a visitor cannot open.
+HOME_FEATURES = (
+    ('Home',
+     'This page: a short introduction, the button for sending me a new feature idea, and this list of '
+     'everything the site has.'),
+    ('Text to Speech',
+     'Type or paste up to 1,000 characters, choose a language and a voice, then press Play to hear it and '
+     'Download to save the audio as a file.'),
+    ('Music World',
+     'The music part of the site, with two tabs, Tracks and Songs, and the music tools under them.'),
+    ('Tracks',
+     'Play free, openly licensed music and download a track where its licence allows it.'),
+    ('Songs',
+     'Christian songs in 23 languages, streamed from the Internet Archive. Pick a language and press Play.'),
+    ('Metronome',
+     'A steady click for practice and for playing live, with tempo, beats per bar and subdivisions.'),
+    ('Tuner',
+     'Listens to one note and shows the nearest note and whether it is sharp or flat. Nothing is recorded.'),
+    ('Tone generator',
+     'A tone generator with notes, octaves, wave shapes, scale playback and a hearing sweep.'),
+    ('Radio',
+     'Listen to live radio stations by language. Pick a language and press Play.'),
+    ('Books',
+     'Listen to free public-domain audiobooks read by LibriVox volunteers, one section after another.'),
+    ('Kids',
+     "Children's stories and songs: LibriVox recordings, plus Malayalam children's stories and songs from "
+     'the Internet Archive.'),
+    ('Download',
+     'Paste a link from a social site or a music service, choose video or audio, and download it. This page '
+     'is under maintenance at the moment.'),
+    ('Tools',
+     'The small tools that run in your own browser, each on its own page.'),
+    ('Tap tempo',
+     'Tap a button in time and read the tempo in beats per minute.'),
+    ('Decibel meter',
+     'Shows how loud a sound is from the microphone, as a rough reading. It is not calibrated and not a '
+     'measuring instrument.'),
+    ('Recorder',
+     'Records from the microphone and keeps the file on your own device, ready to download.'),
+    ('Stopwatch and timer',
+     'A stopwatch and a countdown timer.'),
+    ('Word counter',
+     'Counts the words, the characters and the reading time of text you paste.'),
+    ('Password generator',
+     'Makes a random password of the length you choose, in your browser, and copies it.'),
+    ('QR code generator',
+     'Turns a link or any text into a QR code you can download.'),
+    ('Unit converter',
+     'Converts length, weight, volume, area, speed, time, data and temperature.'),
+    ('Colour contrast checker',
+     'Shows the contrast ratio between a text colour and a background colour.'),
+    ('Speech to text',
+     'Uses the speech engine built into your browser to turn your speech into text you can copy.'),
+    ('My Projects',
+     'The other projects I have made, with a link to open each one.'),
 )
-HOME_PARAGRAPHS = (
-    HOME_ABOUT_HIM,
-    HOME_ABOUT_SITE,
-    'The site is still under active development. Some tools are finished, others are being tested, and a few may not work perfectly yet. That is expected at this stage, and it is why the site runs on a temporary web address instead of its own domain name. A proper domain will come once the tools are stable.',
-    'AJ Library does not save a copy of your speech text or searches. It keeps temporary usage statistics, such as visit counts and how many characters people enter for speech. Speech providers receive your text to make audio and may keep their own records. If you use the feedback form, your draft opens in WhatsApp for you to review and send.',
-    'If something does not work, or you would like a new feature, use the link at the bottom of any page. Every message is read.',
-)
+HOME_HIDDEN_FEATURES = {'Tone generator': 'show_tone', 'My Projects': 'show_projects'}
+
+
+def home_feature_items(settings):
+    """The walkthrough list. A feature whose admin switch is off is left out of the list."""
+    items = []
+    for name, text in HOME_FEATURES:
+        switch = HOME_HIDDEN_FEATURES.get(name)
+        if switch and not settings.get(switch, True):
+            continue
+        items.append('<li><strong class="aj-feature-name">' + esc(name) + '</strong>'
+                     '<p class="aj-feature-text">' + esc(text) + '</p></li>')
+    return ''.join(items)
+
+
+def home_request_button(settings):
+    """The full width Request New Feature button. It opens the same WhatsApp chat the
+    feedback form uses, built from the feedback number the app already carries."""
+    number = feedback_number(settings)
+    if number:
+        href = 'https://wa.me/' + number
+        hint = ' (opens WhatsApp)'
+    else:
+        href = '/feedback'
+        hint = ' (opens the feedback form)'
+    return ('<a class="aj-btn aj-request" href="' + esc(href) + '">Request New Feature'
+            '<span class="aj-visually-hidden">' + hint + '</span></a>')
 
 
 def landing_page(settings):
-    paragraphs = ''.join('<p>' + esc(text) + '</p>' for text in HOME_PARAGRAPHS)
-    return start_page(settings, 'home', 'Home') + '<div class="aj-home-copy">' + paragraphs + '</div>' + finish_page()
+    built = ''.join('<p>' + esc(text) + '</p>' for text in HOME_BUILT)
+    intro = ('<div class="aj-home-copy"><p>' + esc(HOME_INTRO_NAME) + '</p>'
+             '<p>' + esc(HOME_INTRO_INVITE) + '</p></div>')
+    return (start_page(settings, 'home', 'Home') + intro + home_request_button(settings)
+            + '<div class="aj-home-copy">' + built + '</div>'
+            + '<ul class="aj-feature-list" role="list" aria-label="What this site has">'
+            + home_feature_items(settings) + '</ul>' + finish_page())
 
 
 def projects_page(settings):
@@ -1976,13 +2072,93 @@ def tracks_page(settings):
             + track_tabs('tracks') + music_tools_card(settings) + finish_page())
 
 
+SOCIAL_BUTTONS = (
+    ('Instagram', 'instagram'),
+    ('WhatsApp', 'feedback_number'),
+    ('YouTube', 'youtube'),
+    ('Facebook', 'facebook'),
+    ('X', 'x'),
+)
+
+
+def social_href(key, settings):
+    """The address for one social button, or an empty string when the app carries none.
+
+    Nothing is guessed here. A button with no configured address is drawn inert rather
+    than pointing somewhere that belongs to a stranger."""
+    if key == 'feedback_number':
+        number = feedback_number(settings)
+        return ('https://wa.me/' + number) if number else ''
+    value = (settings.get(key) or '').strip()
+    if not value:
+        return ''
+    if re.match(r'^https?://', value, re.I):
+        parts = urllib.parse.urlsplit(value)
+        return value if parts.netloc and parts.scheme in ('http', 'https') else ''
+    if key == 'instagram':
+        handle = value.lstrip('@').strip('/')
+        if re.fullmatch(r'[A-Za-z0-9._]{1,40}', handle):
+            return 'https://www.instagram.com/' + handle + '/'
+    return ''
+
+
+def social_row(settings):
+    """The Follow on social media buttons. A button with no address is inert and says so."""
+    buttons = []
+    for name, key in SOCIAL_BUTTONS:
+        href = social_href(key, settings)
+        if href:
+            buttons.append('<a class="aj-btn aj-social-btn" href="' + esc(href) + '">' + esc(name) + '</a>')
+        else:
+            buttons.append('<span class="aj-btn aj-social-btn aj-social-off">' + esc(name)
+                           + '<span class="aj-visually-hidden">, link not set yet</span></span>')
+    return '<div class="aj-social">' + ''.join(buttons) + '</div>'
+
+
+DEVELOPER_INTRO = (
+    'I am Ajeesh and I developed this website.',
+    'Thank you for taking the time to look around it.',
+    'I would like to know what you thought: did you like the site, and was it useful to you? '
+    'If something did not work, or you could not find what you needed, tell me that too.',
+    'Every message reaches me, and it helps me make the site better.',
+)
+
+
+def contact_details(settings):
+    """WhatsApp and the email address, written out in full and labelled, under the social row."""
+    rows = []
+    number = feedback_number(settings)
+    if number:
+        if number.startswith('91') and len(number) == 12:
+            shown = '+91 ' + number[2:7] + ' ' + number[7:]
+        else:
+            shown = '+' + number
+        rows.append('<p class="aj-contact-line"><strong>WhatsApp:</strong>'
+                    '<a href="https://wa.me/' + number + '">' + esc(shown) + '</a></p>')
+    else:
+        rows.append('<p class="aj-contact-line aj-contact-off"><strong>WhatsApp:</strong>'
+                    '<span>not set yet</span></p>')
+    mail = (settings.get('mail') or '').strip()
+    if mail and re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', mail):
+        rows.append('<p class="aj-contact-line"><strong>Email:</strong>'
+                    '<a href="mailto:' + esc(mail) + '">' + esc(mail) + '</a></p>')
+    else:
+        rows.append('<p class="aj-contact-line aj-contact-off"><strong>Email:</strong>'
+                    '<span>not set yet</span></p>')
+    return '<div class="aj-contact-details">' + ''.join(rows) + '</div>'
+
+
 def developer_page(settings):
-    return (start_page(settings, 'developer', 'Developer') + '<section class="aj-card"><h2>Developer</h2>'
-            '<p>AJ Library is made and maintained by Ajeesh, a drummer and musician from Kerala, India. '
-            'The <a href="/about">About page</a> says more about the site and why he built it.</p>'
-            '<p>The admin login is for him. It asks for a password before anything can be changed.</p>'
-            '<a class="aj-btn aj-project-open" href="/admin">Admin login</a>'
-            '</section>' + finish_page())
+    intro = ''.join('<p>' + esc(text) + '</p>' for text in DEVELOPER_INTRO)
+    return (start_page(settings, 'developer', 'Developer') + AVATAR_HTML
+            + '<div class="aj-home-copy">' + intro + '</div>'
+            + '<a class="aj-btn aj-request" href="/feedback">Suggest a new feature'
+            + '<span class="aj-visually-hidden"> (opens the feedback form)</span></a>'
+            + '<h2 class="aj-social-heading">Follow on social media</h2>'
+            + social_row(settings)
+            + contact_details(settings)
+            + '<div class="aj-admin-quiet"><a class="aj-btn aj-admin-login" href="/admin">Login Admin</a></div>'
+            + finish_page())
 
 
 ABOUT_SECTIONS = (
@@ -5356,25 +5532,33 @@ DONATE_FIELDS = ["donate_label", "donate_note", "donate_url"]
 SELECT_FIELDS = ["default_language", "default_voice"]
 
 
+ADMIN_LOGIN_INTRO = (
+    'This page controls the AJ Library website. It is for the owner alone.',
+    'Enter the admin password to change what visitors see, the text on the pages, the colours and the '
+    'daily limit.',
+)
+
+
 def admin_login_page(error=""):
-    parts = [_head("Admin - " + APP_TITLE, "admin", "", noindex=True), '<body>\n<div class="aj-top"></div>\n'
-             '<a class="aj-skip" href="#pw">Skip to the password box</a>\n<div class="aj-wrap">\n']
-    parts.append(AVATAR_MINI_HTML + _nav(load_settings(), "admin"))
-    parts.append('<h1>AJ Library</h1>' + USERS_LINE + '<p class="aj-byline">Developed by Ajeesh</p>'
-             '<script>' + USERS_JS + '</script><main><h2>Admin</h2>')
-    parts.append('<p class="aj-lead">Enter the admin password to change the app options.</p>\n')
+    """The admin login screen: the name, what the page is for, one password field, one Login button."""
+    parts = [_head("Admin - " + APP_TITLE, "admin", "", noindex=True),
+             '<body>\n<div class="aj-wrap">\n<main>\n']
+    parts.append('<h1 class="aj-admin-title">Developer Ajeesh</h1>')
+    parts.append('<div class="aj-home-copy">'
+                 + ''.join('<p>' + esc(line) + '</p>' for line in ADMIN_LOGIN_INTRO) + '</div>')
     if error:
-        parts.append('<div class="aj-status" data-kind="error" role="alert">' + esc(error) + "</div>\n")
+        parts.append('<div class="aj-status" data-kind="error" role="alert">' + esc(error) + '</div>\n')
     parts.append(
-        '<form method="post" action="/admin/login" class="aj-card">\n<div class="aj-field">\n'
+        '<form method="post" action="/admin/login">\n'
+        '<div class="aj-field">\n'
         '<label for="pw">Password</label>\n'
         '<input id="pw" name="password" type="password" autocomplete="current-password" required>\n'
-        "</div>\n"
-        '<button class="aj-btn aj-play" type="submit">Log in</button>\n'
-        "</form>\n"
-        '</main><footer class="aj-footer"><a class="aj-footer-link" href="/feedback">Suggest a new feature</a></footer>\n</div>\n</body>\n</html>\n'
+        '</div>\n'
+        '<button class="aj-btn aj-request" type="submit">Login</button>\n'
+        '</form>\n'
+        '</main>\n</div>\n</body>\n</html>\n'
     )
-    return "".join(parts)
+    return ''.join(parts)
 
 
 def _text_field(key, settings, input_type="text"):

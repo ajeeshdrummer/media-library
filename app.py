@@ -1207,6 +1207,16 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-nav a{justify-content:center;border-color:transparent;text-align:center;padding:5px 7px;color:#e0e4eb;font-size:clamp(.73rem,2.8vw,.87rem);line-height:1.25;white-space:nowrap}
 .aj-nav a[aria-current=page]{background:#171b24;border-color:#6389bd;color:#fff;text-decoration:underline;text-underline-offset:4px}
 @media(max-width:360px){.aj-nav ul{column-gap:3px}.aj-nav a{padding-inline:5px;font-size:.70rem}}
+.aj-tool-readout{font-size:2.4rem;font-weight:800;margin:4px 0 2px;color:#FFD400;font-variant-numeric:tabular-nums;line-height:1.1}
+.aj-tool-sub{color:#A9BCD0;margin:0 0 18px;font-size:.98rem}
+.aj-meter{height:14px;background:#101820;border:2px solid #3C4A5A;border-radius:8px;overflow:hidden;margin:0 0 18px}
+.aj-meter span{display:block;height:100%;width:0;background:linear-gradient(90deg,#45E08A,#FFD400,#FF3B30)}
+.aj-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0}
+.aj-stats div{background:#101820;border:2px solid #262626;border-radius:12px;padding:12px}
+.aj-stats dt{color:#A9BCD0;font-size:.95rem}
+.aj-stats dd{margin:4px 0 0;font-size:1.5rem;font-weight:800;color:#FFD400}
+.aj-qr{width:100%;max-width:280px;height:auto;display:block;margin:14px auto;background:#fff;border-radius:12px}
+input[type=checkbox]{width:22px;height:22px;margin:0 10px 0 0;vertical-align:middle;accent-color:#4DA3FF}
 .aj-topavatar{margin:2px 0 8px}
 .aj-avatar-mini{width:40px;height:40px;border-radius:50%;object-fit:cover;object-position:50% 45%;border:2px solid #4DA3FF;background:#0C0C0C;display:block}
 .aj-profile{display:flex;justify-content:center;margin:14px 0 2px}
@@ -1716,22 +1726,6 @@ def track_tabs(here):
     return ('<nav class="aj-subtabs" aria-label="Tracks">' + ''.join(
         '<a href="' + href + '"' + (' aria-current="page"' if here == key else '') + '>' + name + '</a>'
         for key, href, name in TRACK_TABS) + '</nav>')
-
-
-TOOL_TABS = [('metronome', '/metronome', 'Metronome'), ('tone', '/tone', 'Tone')]
-
-
-def tool_tabs(settings, here):
-    """The two tabs inside Tools. Tone drops out when the admin switch turns it off."""
-    items = [(key, href, name) for key, href, name in TOOL_TABS if key != 'tone' or settings.get('show_tone', True)]
-    return ('<nav class="aj-subtabs" aria-label="Tools">' + ''.join(
-        '<a href="' + href + '"' + (' aria-current="page"' if here == key else '') + '>' + name + '</a>'
-        for key, href, name in items) + '</nav>')
-
-
-def tools_page(settings):
-    return (start_page(settings, 'tools', 'Tools') + '<h2>Tools</h2>'
-            + tool_tabs(settings, 'tools') + finish_page())
 
 
 def tracks_page(settings):
@@ -4144,6 +4138,724 @@ def tone_page(settings):
             '<noscript><p class="aj-note">The tone generator needs JavaScript. Turn JavaScript on to hear it.</p></noscript>',
             '</div>']
     return ''.join(page) + finish_page(TONE_JS % (json.dumps(TONE_SAFETY), scale_data, json.dumps(list(TONE_NOTES))))
+# Tools that run entirely in the visitor's browser. No key, no account, no server call,
+# nothing that can run out. Microphone tools ask for the microphone only when the visitor
+# presses Start, and nothing they record leaves the phone.
+TOOLS_INDEX = [
+    ('metronome', '/metronome', 'Metronome'),
+    ('tone', '/tone', 'Tone'),
+    ('tuner', '/tools/tuner', 'Tuner'),
+    ('tap', '/tools/tap', 'Tap tempo'),
+    ('decibel', '/tools/decibel', 'Decibel meter'),
+    ('recorder', '/tools/recorder', 'Recorder'),
+    ('timer', '/tools/timer', 'Stopwatch and timer'),
+    ('words', '/tools/words', 'Word counter'),
+    ('password', '/tools/password', 'Password generator'),
+    ('qr', '/tools/qr', 'QR code generator'),
+]
+
+TOOL_PATHS = {key: href for key, href, _name in TOOLS_INDEX}
+
+
+def _tool_items(settings):
+    return [(key, href, name) for key, href, name in TOOLS_INDEX if key != 'tone' or settings.get('show_tone', True)]
+
+
+def tool_tabs(settings, here):
+    """The inner tabs on a tool page: the tool you are on, then the way back to all of them."""
+    items = _tool_items(settings)
+    current = next(((key, href, name) for key, href, name in items if key == here), None)
+    out = ['<nav class="aj-subtabs" aria-label="Tools">']
+    if current:
+        out.append('<a href="' + current[1] + '" aria-current="page">' + esc(current[2]) + '</a>')
+    out.append('<a href="/tools">All tools</a>')
+    out.append('</nav>')
+    return ''.join(out)
+
+
+def _status(node_id):
+    return ('<p class="aj-note aj-music-status" id="' + node_id
+            + '" role="status" aria-live="polite" aria-atomic="true"></p>')
+
+
+def tools_page(settings):
+    links = ''.join('<a href="' + href + '">' + esc(name) + '</a>' for _key, href, name in _tool_items(settings))
+    return (start_page(settings, 'tools', 'Tools') + '<h2>Tools</h2>'
+            + '<nav class="aj-subtabs" aria-label="Tools">' + links + '</nav>'
+            + finish_page())
+
+
+# ---------------------------------------------------------------- tuner
+TUNER_JS = """
+(function(){
+  var start=document.getElementById('tuner-start'), stop=document.getElementById('tuner-stop');
+  var status=document.getElementById('tuner-status'), noteEl=document.getElementById('tuner-note');
+  var centsEl=document.getElementById('tuner-cents'), hint=document.getElementById('tuner-hint');
+  if(!start||!stop) return;
+  var NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+  var ctx=null, stream=null, analyser=null, buffer=null, running=false, timer=0, lastNote='', lastSaid=0;
+  function show(text){ if(status) status.textContent=text; }
+  function name(midi){ return NAMES[((midi%12)+12)%12]+(Math.floor(midi/12)-1); }
+  function readPitch(){
+    if(!running||!analyser) return;
+    analyser.getFloatTimeDomainData(buffer);
+    var n=buffer.length, sum=0, i;
+    for(i=0;i<n;i++){ sum+=buffer[i]*buffer[i]; }
+    var rms=Math.sqrt(sum/n);
+    if(rms<0.01){
+      if(noteEl) noteEl.textContent='-';
+      if(centsEl) centsEl.textContent='Waiting for a steady note.';
+      timer=setTimeout(readPitch,150); return;
+    }
+    var best=-1, bestScore=0, rate=ctx.sampleRate;
+    var minLag=Math.floor(rate/1200), maxLag=Math.floor(rate/50);
+    for(var lag=minLag;lag<maxLag;lag++){
+      var score=0;
+      for(i=0;i<n-lag;i+=2){ score+=buffer[i]*buffer[i+lag]; }
+      if(score>bestScore){ bestScore=score; best=lag; }
+    }
+    if(best<=0){ timer=setTimeout(readPitch,150); return; }
+    var freq=rate/best;
+    if(freq<45||freq>1300){ timer=setTimeout(readPitch,150); return; }
+    var midi=Math.round(69+12*Math.log(freq/440));
+    var cents=Math.round(1200*Math.log(freq/440)-100*(midi-69));
+    var label=name(midi);
+    if(noteEl) noteEl.textContent=label;
+    var word=Math.abs(cents)<=3?'in tune':(cents<0?Math.abs(cents)+' cents flat':cents+' cents sharp');
+    if(centsEl) centsEl.textContent=word;
+    var now=Date.now();
+    if(label!==lastNote||now-lastSaid>2000){
+      lastNote=label; lastSaid=now;
+      show(label+', '+word+'.');
+    }
+    timer=setTimeout(readPitch,120);
+  }
+  start.addEventListener('click',function(){
+    if(running) return;
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ show('This browser cannot use the microphone.'); return; }
+    show('Asking for the microphone.');
+    navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,autoGainControl:false,noiseSuppression:false}})
+      .then(function(s){
+        stream=s;
+        ctx=new (window.AudioContext||window.webkitAudioContext)();
+        analyser=ctx.createAnalyser(); analyser.fftSize=2048;
+        buffer=new Float32Array(analyser.fftSize);
+        ctx.createMediaStreamSource(s).connect(analyser);
+        if(ctx.state==='suspended'){ ctx.resume(); }
+        running=true; start.disabled=true; stop.disabled=false;
+        show('Listening. Play one steady note. Nothing is recorded or sent anywhere.');
+        readPitch();
+      })
+      .catch(function(){ show('The microphone was not allowed. Allow it in the browser and try again.'); });
+  });
+  stop.addEventListener('click',function(){
+    running=false; clearTimeout(timer);
+    if(stream){ stream.getTracks().forEach(function(t){ t.stop(); }); stream=null; }
+    if(ctx){ ctx.close(); ctx=null; }
+    analyser=null; start.disabled=false; stop.disabled=true;
+    if(noteEl) noteEl.textContent='-';
+    if(centsEl) centsEl.textContent='Stopped.';
+    show('Stopped. The microphone is off.');
+  });
+  stop.disabled=true;
+})();
+"""
+
+
+def tuner_page(settings):
+    body = ['<h2>Tuner</h2>', tool_tabs(settings, 'tuner'),
+            '<section class="aj-card">',
+            '<p class="aj-note">Uses the microphone. Nothing is recorded, saved or sent anywhere.</p>',
+            _status('tuner-status'),
+            '<p class="aj-tool-readout" id="tuner-note">-</p>',
+            '<p class="aj-tool-sub" id="tuner-cents">Stopped.</p>',
+            '<button class="aj-btn aj-play" id="tuner-start" type="button">Start listening</button>',
+            '<button class="aj-btn aj-contact" id="tuner-stop" type="button">Stop listening</button>',
+            '</section>']
+    return start_page(settings, 'tools', 'Tuner') + ''.join(body) + finish_page(TUNER_JS)
+
+
+# ---------------------------------------------------------------- tap tempo
+TAP_JS = """
+(function(){
+  var tap=document.getElementById('tap-button'), reset=document.getElementById('tap-reset');
+  var bpm=document.getElementById('tap-bpm'), status=document.getElementById('tap-status');
+  if(!tap) return;
+  var times=[];
+  function show(t){ if(status) status.textContent=t; }
+  tap.addEventListener('click',function(){
+    var now=performance.now();
+    if(times.length && now-times[times.length-1]>3000){ times=[]; }
+    times.push(now);
+    if(times.length<2){ if(bpm) bpm.textContent='-'; show('Tap again to set the tempo.'); return; }
+    var gaps=[], i;
+    for(i=1;i<times.length;i++){ gaps.push(times[i]-times[i-1]); }
+    if(gaps.length>8) gaps=gaps.slice(gaps.length-8);
+    var total=0; for(i=0;i<gaps.length;i++){ total+=gaps[i]; }
+    var value=Math.round(60000/(total/gaps.length));
+    if(bpm) bpm.textContent=value;
+    show(value+' beats per minute.');
+  });
+  reset.addEventListener('click',function(){ times=[]; if(bpm) bpm.textContent='-'; show('Cleared. Tap to start again.'); });
+})();
+"""
+
+
+def tap_page(settings):
+    body = ['<h2>Tap tempo</h2>', tool_tabs(settings, 'tap'),
+            '<section class="aj-card">', _status('tap-status'),
+            '<p class="aj-tool-readout" id="tap-bpm">-</p>',
+            '<p class="aj-tool-sub">Beats per minute</p>',
+            '<button class="aj-btn aj-play" id="tap-button" type="button">Tap</button>',
+            '<button class="aj-btn aj-contact" id="tap-reset" type="button">Clear</button>',
+            '</section>']
+    return start_page(settings, 'tools', 'Tap tempo') + ''.join(body) + finish_page(TAP_JS)
+
+
+# ---------------------------------------------------------------- decibel meter
+DECIBEL_JS = """
+(function(){
+  var start=document.getElementById('db-start'), stop=document.getElementById('db-stop');
+  var status=document.getElementById('db-status'), value=document.getElementById('db-value');
+  var bar=document.getElementById('db-bar');
+  if(!start) return;
+  var ctx=null, stream=null, analyser=null, buffer=null, timer=0, running=false, peak=-100;
+  function show(t){ if(status) status.textContent=t; }
+  function read(){
+    if(!running||!analyser) return;
+    analyser.getFloatTimeDomainData(buffer);
+    var sum=0, i;
+    for(i=0;i<buffer.length;i++){ sum+=buffer[i]*buffer[i]; }
+    var rms=Math.sqrt(sum/buffer.length);
+    var db=rms>0?20*Math.log10(rms):-100;
+    if(db>peak) peak=db;
+    if(value) value.textContent=db.toFixed(0);
+    if(bar){ var pct=Math.max(0,Math.min(100,Math.round((db+60)/60*100))); bar.style.width=pct+'%'; }
+    timer=setTimeout(read,120);
+  }
+  start.addEventListener('click',function(){
+    if(running) return;
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ show('This browser cannot use the microphone.'); return; }
+    show('Asking for the microphone.');
+    navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,autoGainControl:false,noiseSuppression:false}})
+      .then(function(s){
+        stream=s;
+        ctx=new (window.AudioContext||window.webkitAudioContext)();
+        analyser=ctx.createAnalyser(); analyser.fftSize=2048;
+        buffer=new Float32Array(analyser.fftSize);
+        ctx.createMediaStreamSource(s).connect(analyser);
+        if(ctx.state==='suspended'){ ctx.resume(); }
+        running=true; peak=-100; start.disabled=true; stop.disabled=false;
+        show('Listening. This is a rough level, not a calibrated meter.');
+        read();
+      })
+      .catch(function(){ show('The microphone was not allowed. Allow it in the browser and try again.'); });
+  });
+  stop.addEventListener('click',function(){
+    running=false; clearTimeout(timer);
+    if(stream){ stream.getTracks().forEach(function(t){ t.stop(); }); stream=null; }
+    if(ctx){ ctx.close(); ctx=null; }
+    analyser=null; start.disabled=false; stop.disabled=true;
+    if(value) value.textContent='-';
+    if(bar) bar.style.width='0%';
+    show('Stopped. The microphone is off. Loudest this time: '+peak.toFixed(0)+'.');
+  });
+  stop.disabled=true;
+})();
+"""
+
+
+def decibel_page(settings):
+    body = ['<h2>Decibel meter</h2>', tool_tabs(settings, 'decibel'),
+            '<section class="aj-card">',
+            '<p class="aj-note">A rough loudness reading from the microphone. It is not calibrated and not a '
+            'measuring instrument. Nothing is recorded, saved or sent anywhere.</p>',
+            _status('db-status'),
+            '<p class="aj-tool-readout" id="db-value">-</p>',
+            '<p class="aj-tool-sub">Decibels below full scale</p>',
+            '<div class="aj-meter" aria-hidden="true"><span id="db-bar"></span></div>',
+            '<button class="aj-btn aj-play" id="db-start" type="button">Start listening</button>',
+            '<button class="aj-btn aj-contact" id="db-stop" type="button">Stop listening</button>',
+            '</section>']
+    return start_page(settings, 'tools', 'Decibel meter') + ''.join(body) + finish_page(DECIBEL_JS)
+
+
+# ---------------------------------------------------------------- recorder
+RECORDER_JS = """
+(function(){
+  var start=document.getElementById('rec-start'), stop=document.getElementById('rec-stop');
+  var status=document.getElementById('rec-status'), audio=document.getElementById('rec-audio');
+  var link=document.getElementById('rec-download'), timerEl=document.getElementById('rec-time');
+  if(!start) return;
+  var stream=null, recorder=null, chunks=[], startedAt=0, ticker=0, url='';
+  function show(t){ if(status) status.textContent=t; }
+  function clock(ms){ var s=Math.floor(ms/1000); return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2); }
+  start.addEventListener('click',function(){
+    if(recorder) return;
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){
+      show('This browser cannot record audio.'); return; }
+    show('Asking for the microphone.');
+    navigator.mediaDevices.getUserMedia({audio:true}).then(function(s){
+      stream=s; chunks=[]; startedAt=Date.now();
+      try{ recorder=new MediaRecorder(s); }
+      catch(e){ show('This browser cannot record audio.'); stream.getTracks().forEach(function(t){t.stop();}); return; }
+      recorder.addEventListener('dataavailable',function(event){ if(event.data&&event.data.size) chunks.push(event.data); });
+      recorder.addEventListener('stop',function(){
+        var blob=new Blob(chunks,{type:chunks.length?chunks[0].type:'audio/webm'});
+        if(url) URL.revokeObjectURL(url);
+        url=URL.createObjectURL(blob);
+        if(audio){ audio.hidden=false; audio.src=url; }
+        if(link){ link.hidden=false; link.href=url; link.download='aj-recording.'+(blob.type.indexOf('ogg')>-1?'ogg':'webm'); }
+        show('Recording finished. '+clock(Date.now()-startedAt)+' long. Play it back or download it. Nothing was uploaded.');
+      });
+      recorder.start(); start.disabled=true; stop.disabled=false;
+      ticker=setInterval(function(){ if(timerEl) timerEl.textContent=clock(Date.now()-startedAt); },250);
+      show('Recording. Nothing is uploaded; it stays on this device.');
+    }).catch(function(){ show('The microphone was not allowed. Allow it in the browser and try again.'); });
+  });
+  stop.addEventListener('click',function(){
+    if(!recorder) return;
+    recorder.stop(); recorder=null;
+    clearInterval(ticker);
+    if(stream){ stream.getTracks().forEach(function(t){ t.stop(); }); stream=null; }
+    start.disabled=false; stop.disabled=true;
+  });
+  stop.disabled=true;
+})();
+"""
+
+
+def recorder_page(settings):
+    body = ['<h2>Recorder</h2>', tool_tabs(settings, 'recorder'),
+            '<section class="aj-card">',
+            '<p class="aj-note">Records from the microphone and keeps the file on this device. Nothing is '
+            'uploaded, saved on a server or sent anywhere.</p>',
+            _status('rec-status'),
+            '<p class="aj-tool-readout" id="rec-time">0:00</p>',
+            '<button class="aj-btn aj-play" id="rec-start" type="button">Start recording</button>',
+            '<button class="aj-btn aj-contact" id="rec-stop" type="button">Stop recording</button>',
+            '<audio id="rec-audio" controls hidden></audio>',
+            '<a class="aj-btn aj-project-open" id="rec-download" href="#" download hidden>Download the recording</a>',
+            '</section>']
+    return start_page(settings, 'tools', 'Recorder') + ''.join(body) + finish_page(RECORDER_JS)
+
+
+# ---------------------------------------------------------------- stopwatch and timer
+TIMER_JS = """
+(function(){
+  var sw=document.getElementById('sw-time'), swStart=document.getElementById('sw-start');
+  var swStop=document.getElementById('sw-stop'), swReset=document.getElementById('sw-reset');
+  var swStatus=document.getElementById('sw-status');
+  var cd=document.getElementById('cd-time'), cdStart=document.getElementById('cd-start');
+  var cdStop=document.getElementById('cd-stop'), cdReset=document.getElementById('cd-reset');
+  var cdStatus=document.getElementById('cd-status'), cdMin=document.getElementById('cd-minutes');
+  var cdSec=document.getElementById('cd-seconds');
+  if(!sw||!cd) return;
+  function fmt(ms){ var s=Math.floor(ms/1000), cs=Math.floor((ms%1000)/10);
+    return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2)+'.'+('0'+cs).slice(-2); }
+  var swBase=0, swAt=0, swTick=0, swRunning=false;
+  function swShow(){ if(sw) sw.textContent=fmt(swBase+(swRunning?Date.now()-swAt:0)); }
+  swStart.addEventListener('click',function(){
+    if(swRunning) return;
+    swRunning=true; swAt=Date.now(); swStart.disabled=true; swStop.disabled=false;
+    swTick=setInterval(swShow,50); swShow();
+    if(swStatus) swStatus.textContent='Stopwatch running.';
+  });
+  swStop.addEventListener('click',function(){
+    if(!swRunning) return;
+    swBase+=Date.now()-swAt; swRunning=false; clearInterval(swTick);
+    swStart.disabled=false; swStop.disabled=true; swShow();
+    if(swStatus) swStatus.textContent='Stopped at '+fmt(swBase)+'.';
+  });
+  swReset.addEventListener('click',function(){
+    swBase=0; swRunning=false; clearInterval(swTick); swStart.disabled=false; swStop.disabled=true;
+    swShow(); if(swStatus) swStatus.textContent='Stopwatch reset to zero.';
+  });
+  swStop.disabled=true;
+  var cdLeft=0, cdAt=0, cdTick=0, cdRunning=false, beeped=false, audioCtx=null;
+  function beep(){
+    try{
+      audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+      var osc=audioCtx.createOscillator(), gain=audioCtx.createGain();
+      osc.type='sine'; osc.frequency.value=880; gain.gain.value=0.18;
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(); osc.stop(audioCtx.currentTime+1.2);
+      var second=audioCtx.createOscillator(), gain2=audioCtx.createGain();
+      second.type='sine'; second.frequency.value=660; gain2.gain.value=0.18;
+      second.connect(gain2); gain2.connect(audioCtx.destination);
+      second.start(audioCtx.currentTime+1.3); second.stop(audioCtx.currentTime+2.5);
+    }catch(e){}
+  }
+  function cdShow(){ if(cd) cd.textContent=fmt(cdLeft+(cdRunning?-(Date.now()-cdAt):0)); }
+  function cdFinish(){
+    cdRunning=false; clearInterval(cdTick); cdLeft=0; cdShow();
+    cdStart.disabled=false; cdStop.disabled=true;
+    beep();
+    if(cdStatus) cdStatus.textContent='Time is up.';
+  }
+  cdStart.addEventListener('click',function(){
+    if(cdRunning) return;
+    var total=((Number(cdMin&&cdMin.value)||0)*60+(Number(cdSec&&cdSec.value)||0))*1000;
+    if(total<=0){ if(cdStatus) cdStatus.textContent='Choose a time first.'; return; }
+    cdLeft=total; cdAt=Date.now(); cdRunning=true; beeped=false;
+    cdStart.disabled=true; cdStop.disabled=false;
+    if(cdStatus) cdStatus.textContent='Counting down from '+fmt(total)+'.';
+    cdShow();
+    cdTick=setInterval(function(){
+      var left=cdLeft-(Date.now()-cdAt);
+      if(left<=0){ cdFinish(); return; }
+      cdShow();
+      var secs=Math.ceil(left/1000);
+      if(secs<=5&&secs>0&&cdStatus) cdStatus.textContent=secs+' seconds left.';
+    },100);
+  });
+  cdStop.addEventListener('click',function(){
+    if(!cdRunning) return;
+    cdLeft=cdLeft-(Date.now()-cdAt); cdRunning=false; clearInterval(cdTick);
+    cdStart.disabled=false; cdStop.disabled=true; cdShow();
+    if(cdStatus) cdStatus.textContent='Stopped with '+fmt(cdLeft)+' left.';
+  });
+  cdReset.addEventListener('click',function(){
+    cdRunning=false; clearInterval(cdTick); cdLeft=0;
+    cdStart.disabled=false; cdStop.disabled=true; cdShow();
+    if(cdStatus) cdStatus.textContent='Timer reset.';
+  });
+  cdStop.disabled=true;
+  cdShow(); swShow();
+})();
+"""
+
+
+def timer_page(settings):
+    body = ['<h2>Stopwatch and timer</h2>', tool_tabs(settings, 'timer'),
+            '<section class="aj-card"><h3>Stopwatch</h3>', _status('sw-status'),
+            '<p class="aj-tool-readout" id="sw-time">0:00.00</p>',
+            '<button class="aj-btn aj-play" id="sw-start" type="button">Start the stopwatch</button>',
+            '<button class="aj-btn aj-contact" id="sw-stop" type="button">Stop</button>',
+            '<button class="aj-btn" id="sw-reset" type="button">Reset</button>',
+            '</section>',
+            '<section class="aj-card"><h3>Countdown</h3>', _status('cd-status'),
+            '<p class="aj-tool-readout" id="cd-time">0:00.00</p>',
+            '<div class="aj-two"><div class="aj-field"><label for="cd-minutes">Minutes</label>'
+            '<input id="cd-minutes" type="number" inputmode="numeric" min="0" max="180" value="1"></div>'
+            '<div class="aj-field"><label for="cd-seconds">Seconds</label>'
+            '<input id="cd-seconds" type="number" inputmode="numeric" min="0" max="59" value="0"></div></div>',
+            '<button class="aj-btn aj-play" id="cd-start" type="button">Start the countdown</button>',
+            '<button class="aj-btn aj-contact" id="cd-stop" type="button">Stop</button>',
+            '<button class="aj-btn" id="cd-reset" type="button">Reset</button>',
+            '</section>']
+    return start_page(settings, 'tools', 'Stopwatch and timer') + ''.join(body) + finish_page(TIMER_JS)
+
+
+# ---------------------------------------------------------------- word counter
+WORDS_JS = """
+(function(){
+  var box=document.getElementById('words-text'), words=document.getElementById('words-count');
+  var chars=document.getElementById('words-chars'), charsNs=document.getElementById('words-chars-ns');
+  var read=document.getElementById('words-read'), status=document.getElementById('words-status');
+  if(!box) return;
+  function update(){
+    var text=box.value||'';
+    var list=text.trim()?text.trim().split(/\\s+/):[];
+    var w=list.length, c=text.length, ns=text.replace(/\\s/g,'').length;
+    var mins=w/200;
+    var time = w===0 ? '0 seconds' : (mins<1 ? Math.max(1,Math.round(mins*60))+' seconds' : (Math.round(mins*10)/10)+' minutes');
+    if(words) words.textContent=w;
+    if(chars) chars.textContent=c;
+    if(charsNs) charsNs.textContent=ns;
+    if(read) read.textContent=time;
+    if(status) status.textContent=w+(w===1?' word, ':' words, ')+c+(c===1?' character':' characters')+', about '+time+' of reading.';
+  }
+  box.addEventListener('input',update);
+  update();
+})();
+"""
+
+
+def words_page(settings):
+    body = ['<h2>Word counter</h2>', tool_tabs(settings, 'words'),
+            '<section class="aj-card">',
+            '<div class="aj-field"><label for="words-text">Your text</label>'
+            '<textarea id="words-text" rows="8" placeholder="Paste or type text here."></textarea></div>',
+            _status('words-status'),
+            '<dl class="aj-stats"><div><dt>Words</dt><dd id="words-count">0</dd></div>'
+            '<div><dt>Characters</dt><dd id="words-chars">0</dd></div>'
+            '<div><dt>Characters without spaces</dt><dd id="words-chars-ns">0</dd></div>'
+            '<div><dt>Reading time</dt><dd id="words-read">0 seconds</dd></div></dl>',
+            '</section>']
+    return start_page(settings, 'tools', 'Word counter') + ''.join(body) + finish_page(WORDS_JS)
+
+
+# ---------------------------------------------------------------- password generator
+PASSWORD_JS = """
+(function(){
+  var length=document.getElementById('pw-length'), upper=document.getElementById('pw-upper');
+  var lower=document.getElementById('pw-lower'), digits=document.getElementById('pw-digits');
+  var symbols=document.getElementById('pw-symbols'), out=document.getElementById('pw-value');
+  var make=document.getElementById('pw-make'), copy=document.getElementById('pw-copy');
+  var status=document.getElementById('pw-status');
+  if(!make) return;
+  function show(t){ if(status) status.textContent=t; }
+  function pick(set){ var a=new Uint32Array(1); crypto.getRandomValues(a); return set[a[0]%set.length]; }
+  make.addEventListener('click',function(){
+    var sets='';
+    if(upper.checked) sets+='ABCDEFGHJKLMNPQRSTUVWXYZ';
+    if(lower.checked) sets+='abcdefghijkmnopqrstuvwxyz';
+    if(digits.checked) sets+='23456789';
+    if(symbols.checked) sets+='!@#$%^&*-_=+?';
+    if(!sets){ show('Choose at least one kind of character.'); return; }
+    var n=Math.max(8, Math.min(64, Number(length.value)||16));
+    var chars=[];
+    if(upper.checked) chars.push(pick('ABCDEFGHJKLMNPQRSTUVWXYZ'));
+    if(lower.checked) chars.push(pick('abcdefghijkmnopqrstuvwxyz'));
+    if(digits.checked) chars.push(pick('23456789'));
+    if(symbols.checked) chars.push(pick('!@#$%^&*-_=+?'));
+    while(chars.length<n){ chars.push(pick(sets)); }
+    for(var i=chars.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=chars[i]; chars[i]=chars[j]; chars[j]=t; }
+    out.value=chars.join('');
+    show('New password with '+n+' characters. It is not saved anywhere.');
+  });
+  copy.addEventListener('click',function(){
+    if(!out.value){ show('Make a password first.'); return; }
+    function fallback(){
+      out.select(); out.setSelectionRange(0,999);
+      try{ document.execCommand('copy'); show('Password copied.'); }
+      catch(e){ show('Could not copy. Select the password and copy it yourself.'); }
+    }
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(out.value).then(function(){ show('Password copied.'); }, fallback);
+    } else { fallback(); }
+  });
+})();
+"""
+
+
+def password_page(settings):
+    body = ['<h2>Password generator</h2>', tool_tabs(settings, 'password'),
+            '<section class="aj-card">',
+            '<p class="aj-note">Made in the browser. Nothing is sent anywhere and nothing is saved.</p>',
+            _status('pw-status'),
+            '<div class="aj-field"><label for="pw-length">Length</label>'
+            '<input id="pw-length" type="number" inputmode="numeric" min="8" max="64" value="16"></div>',
+            '<div class="aj-field"><label><input id="pw-upper" type="checkbox" checked> Capital letters</label>'
+            '<label><input id="pw-lower" type="checkbox" checked> Small letters</label>'
+            '<label><input id="pw-digits" type="checkbox" checked> Numbers</label>'
+            '<label><input id="pw-symbols" type="checkbox" checked> Symbols</label></div>',
+            '<div class="aj-field"><label for="pw-value">Password</label>'
+            '<input id="pw-value" type="text" readonly></div>',
+            '<button class="aj-btn aj-play" id="pw-make" type="button">Make a password</button>',
+            '<button class="aj-btn aj-contact" id="pw-copy" type="button">Copy the password</button>',
+            '</section>']
+    return start_page(settings, 'tools', 'Password generator') + ''.join(body) + finish_page(PASSWORD_JS)
+# QR code generator, written from scratch so the page needs no library and no network.
+# Byte mode, error correction level M, versions 1 to 10 (about 200 characters).
+QR_JS = """
+(function(){
+  var EXP=[], LOG=[];
+  (function(){var x=1,i;for(i=0;i<255;i++){EXP[i]=x;LOG[x]=i;x<<=1;if(x&0x100)x^=0x11D;}for(i=255;i<512;i++)EXP[i]=EXP[i-255];})();
+  function mul(a,b){return (a===0||b===0)?0:EXP[LOG[a]+LOG[b]];}
+  function genPoly(n){var p=[1],i,j;for(i=0;i<n;i++){var a=EXP[i],q=p.concat([0]);
+    for(j=0;j<p.length;j++){q[j+1]^=mul(p[j],a);}p=q;}return p;}
+  function rsEc(data,n){var gen=genPoly(n),res=data.concat(new Array(n).fill(0)),i,j;
+    for(i=0;i<data.length;i++){var f=res[i];if(f!==0){for(j=0;j<gen.length;j++){res[i+j]^=mul(gen[j],f);}}}
+    return res.slice(data.length);}
+  var CAP=[0,16,28,44,64,86,108,124,154,182,216];
+  var ECS=[null,[10,[[1,16]]],[16,[[1,28]]],[26,[[1,44]]],[18,[[2,32]]],[24,[[2,43]]],[16,[[4,27]]],
+           [18,[[4,31]]],[22,[[2,38],[2,39]]],[22,[[3,36],[2,37]]],[26,[[4,43],[1,44]]]];
+  var ALIGN=[null,[],[6,18],[6,22],[6,26],[6,30],[6,34],[6,22,38],[6,24,42],[6,26,46],[6,28,50]];
+  function maskFn(m,r,c){
+    switch(m){
+      case 0:return (r+c)%2===0; case 1:return r%2===0; case 2:return c%3===0;
+      case 3:return (r+c)%3===0; case 4:return (Math.floor(r/2)+Math.floor(c/3))%2===0;
+      case 5:return ((r*c)%2)+((r*c)%3)===0; case 6:return (((r*c)%2)+((r*c)%3))%2===0;
+      default:return (((r+c)%2)+((r*c)%3))%2===0;
+    }
+  }
+  function formatBits(mask){
+    var data=(0<<3)|mask, rem=data<<10, i;
+    for(i=14;i>=10;i--){ if((rem>>i)&1){ rem^=0x537<<(i-10); } }
+    return ((data<<10)|rem)^0x5412;
+  }
+  function versionBits(version){
+    var rem=version<<12, i;
+    for(i=17;i>=12;i--){ if((rem>>i)&1){ rem^=0x1F25<<(i-12); } }
+    return (version<<12)|rem;
+  }
+  function encode(text){
+    var bytes=new TextEncoder().encode(text), v=0, i;
+    for(i=1;i<=10;i++){ var header=(i<10?12:20); if(header+bytes.length*8<=CAP[i]*8){ v=i; break; } }
+    if(!v) return null;
+    var bits=[];
+    function push(val,len){ for(var k=len-1;k>=0;k--){ bits.push((val>>k)&1); } }
+    push(4,4); push(bytes.length, v<10?8:16);
+    for(i=0;i<bytes.length;i++){ push(bytes[i],8); }
+    var capBits=CAP[v]*8;
+    for(i=0;i<4&&bits.length<capBits;i++){ bits.push(0); }
+    while(bits.length%8){ bits.push(0); }
+    var data=[];
+    for(i=0;i<bits.length;i+=8){ var b=0; for(var k=0;k<8;k++){ b=(b<<1)|bits[i+k]; } data.push(b); }
+    var pad=[0xEC,0x11], p=0;
+    while(data.length<CAP[v]){ data.push(pad[p%2]); p++; }
+    var spec=ECS[v][0], groups=ECS[v][1], blocks=[], idx=0;
+    for(i=0;i<groups.length;i++){ for(var c=0;c<groups[i][0];c++){ var d=data.slice(idx, idx+groups[i][1]); idx+=groups[i][1]; blocks.push({d:d, e:rsEc(d,spec)}); } }
+    var maxD=0; for(i=0;i<blocks.length;i++){ if(blocks[i].d.length>maxD) maxD=blocks[i].d.length; }
+    var out=[];
+    for(i=0;i<maxD;i++){ for(var k2=0;k2<blocks.length;k2++){ if(i<blocks[k2].d.length) out.push(blocks[k2].d[i]); } }
+    for(i=0;i<spec;i++){ for(k2=0;k2<blocks.length;k2++){ out.push(blocks[k2].e[i]); } }
+    return {version:v, codewords:out};
+  }
+  function build(version, codewords, mask){
+    var size=version*4+17, m=[], res=[], r, c, i, j;
+    for(r=0;r<size;r++){ m.push(new Array(size).fill(0)); res.push(new Array(size).fill(false)); }
+    function set(rr,cc,v){ if(rr>=0&&rr<size&&cc>=0&&cc<size){ m[rr][cc]=v?1:0; res[rr][cc]=true; } }
+    var corners=[[0,0],[0,size-7],[size-7,0]];
+    for(var p=0;p<3;p++){
+      var pr=corners[p][0], pc=corners[p][1];
+      for(r=-1;r<=7;r++){ for(c=-1;c<=7;c++){
+        var on=(r>=0&&r<=6&&(c===0||c===6))||(c>=0&&c<=6&&(r===0||r===6))||(r>=2&&r<=4&&c>=2&&c<=4);
+        set(pr+r, pc+c, on);
+      } }
+    }
+    for(i=8;i<size-8;i++){ set(6,i,i%2===0); set(i,6,i%2===0); }
+    var al=ALIGN[version];
+    for(i=0;i<al.length;i++){ for(j=0;j<al.length;j++){
+      var ar=al[i], ac=al[j];
+      if((ar===6&&ac===6)||(ar===6&&ac===size-7)||(ar===size-7&&ac===6)) continue;
+      for(r=-2;r<=2;r++){ for(c=-2;c<=2;c++){ set(ar+r, ac+c, Math.max(Math.abs(r),Math.abs(c))!==1); } }
+    } }
+    set(size-8, 8, 1);
+    for(i=0;i<9;i++){ res[8][i]=true; res[i][8]=true; }
+    for(i=0;i<8;i++){ res[8][size-1-i]=true; res[size-1-i][8]=true; }
+    if(version>=7){ for(i=0;i<6;i++){ for(j=0;j<3;j++){ res[i][size-11+j]=true; res[size-11+j][i]=true; } } }
+    var bitIndex=0, total=codewords.length*8, upward=true;
+    function nextBit(){ var v=0; if(bitIndex<total){ v=(codewords[bitIndex>>3]>>(7-(bitIndex&7)))&1; } bitIndex++; return v; }
+    for(var col=size-1; col>0; col-=2){
+      if(col===6) col--;
+      for(var row=0; row<size; row++){
+        var rr = upward ? size-1-row : row;
+        for(var k=0;k<2;k++){
+          var cc=col-k;
+          if(res[rr][cc]) continue;
+          var v2=nextBit();
+          if(maskFn(mask, rr, cc)) v2^=1;
+          m[rr][cc]=v2;
+        }
+      }
+      upward=!upward;
+    }
+    var fb=formatBits(mask);
+    function bit(n){ return (fb>>n)&1; }
+    // Copy 1, around the top-left finder: bits 14..9 then 8, 7, 6, then 5..0.
+    for(i=0;i<6;i++){ m[8][i]=bit(14-i); }
+    m[8][7]=bit(8); m[8][8]=bit(7); m[7][8]=bit(6);
+    for(i=0;i<6;i++){ m[5-i][8]=bit(5-i); }
+    // Copy 2: bits 0..7 along row 8 from the right edge, bits 8..14 down column 8.
+    for(i=0;i<8;i++){ m[8][size-1-i]=bit(i); }
+    for(i=8;i<15;i++){ m[size-15+i][8]=bit(i); }
+    if(version>=7){
+      var vb=versionBits(version);
+      for(i=0;i<18;i++){
+        var b3=(vb>>i)&1, r3=Math.floor(i/3), c3=i%3;
+        m[size-11+c3][r3]=b3;
+        m[r3][size-11+c3]=b3;
+      }
+    }
+    return m;
+  }
+  function penalty(m){
+    var size=m.length, score=0, r, c, i;
+    for(r=0;r<size;r++){
+      var run=1;
+      for(c=1;c<size;c++){ if(m[r][c]===m[r][c-1]) run++; else { if(run>=5) score+=3+(run-5); run=1; } }
+      if(run>=5) score+=3+(run-5);
+    }
+    for(c=0;c<size;c++){
+      var run2=1;
+      for(r=1;r<size;r++){ if(m[r][c]===m[r-1][c]) run2++; else { if(run2>=5) score+=3+(run2-5); run2=1; } }
+      if(run2>=5) score+=3+(run2-5);
+    }
+    for(r=0;r<size-1;r++){ for(c=0;c<size-1;c++){
+      var v=m[r][c];
+      if(v===m[r][c+1]&&v===m[r+1][c]&&v===m[r+1][c+1]) score+=3;
+    } }
+    var pat=[1,0,1,1,1,0,1,0,0,0,0], pat2=[0,0,0,0,1,0,1,1,1,0,1];
+    function match(get,len,pos,pattern){
+      for(var k=0;k<11;k++){ if(get(pos+k)!==pattern[k]) return false; } return true;
+    }
+    for(r=0;r<size;r++){
+      for(c=0;c<=size-11;c++){
+        var rowGet=function(x){ return m[r][x]; };
+        if(match(rowGet,size,c,pat)||match(rowGet,size,c,pat2)) score+=40;
+      }
+    }
+    for(c=0;c<size;c++){
+      for(r=0;r<=size-11;r++){
+        var colGet=function(x){ return m[x][c]; };
+        if(match(colGet,size,r,pat)||match(colGet,size,r,pat2)) score+=40;
+      }
+    }
+    var dark=0;
+    for(r=0;r<size;r++){ for(c=0;c<size;c++){ if(m[r][c]) dark++; } }
+    var pct=dark*100/(size*size);
+    score+=10*Math.floor(Math.abs(pct-50)/5);
+    return score;
+  }
+  function matrix(text){
+    var enc=encode(text);
+    if(!enc) return null;
+    var best=null, bestScore=Infinity;
+    for(var mask=0;mask<8;mask++){
+      var m=build(enc.version, enc.codewords, mask), s=penalty(m);
+      if(s<bestScore){ bestScore=s; best=m; }
+    }
+    return best;
+  }
+  function draw(m, canvas){
+    var size=m.length, quiet=4, scale=Math.max(2, Math.floor(360/(size+quiet*2)));
+    var px=(size+quiet*2)*scale;
+    canvas.width=px; canvas.height=px;
+    var ctx=canvas.getContext('2d');
+    ctx.fillStyle='#FFFFFF'; ctx.fillRect(0,0,px,px);
+    ctx.fillStyle='#000000';
+    for(var r=0;r<size;r++){ for(var c=0;c<size;c++){ if(m[r][c]) ctx.fillRect((c+quiet)*scale,(r+quiet)*scale,scale,scale); } }
+  }
+  window.AJQR={matrix:matrix, draw:draw};
+})();
+(function(){
+  var text=document.getElementById('qr-text'), make=document.getElementById('qr-make');
+  var canvas=document.getElementById('qr-canvas'), status=document.getElementById('qr-status');
+  var link=document.getElementById('qr-download'), wrap=document.getElementById('qr-wrap');
+  if(!make) return;
+  function show(t){ if(status) status.textContent=t; }
+  function makeCode(){
+    var value=(text.value||'').trim();
+    if(!value){ show('Type some text or a link first.'); return; }
+    var m=window.AJQR.matrix(value);
+    if(!m){ show('That text is too long for this generator. Try a shorter link.'); return; }
+    window.AJQR.draw(m, canvas);
+    wrap.hidden=false;
+    if(link){ link.href=canvas.toDataURL('image/png'); link.download='aj-qr-code.png'; }
+    show('QR code ready for '+value.length+' characters. Point a camera at it to check it.');
+  }
+  make.addEventListener('click',makeCode);
+  text.addEventListener('keydown',function(event){ if(event.key==='Enter'&&!event.shiftKey){ event.preventDefault(); makeCode(); } });
+})();
+"""
+
+
+def qr_page(settings):
+    body = ['<h2>QR code generator</h2>', tool_tabs(settings, 'qr'),
+            '<section class="aj-card">',
+            '<p class="aj-note">Made in the browser. The text you type is not sent anywhere.</p>',
+            _status('qr-status'),
+            '<div class="aj-field"><label for="qr-text">Text or link</label>'
+            '<textarea id="qr-text" rows="3" placeholder="Type a link or any text."></textarea></div>',
+            '<button class="aj-btn aj-play" id="qr-make" type="button">Make the QR code</button>',
+            '<div id="qr-wrap" hidden><canvas id="qr-canvas" class="aj-qr" role="img" '
+            'aria-label="QR code for the text you typed"></canvas>'
+            '<a class="aj-btn aj-project-open" id="qr-download" href="#" download>Download the QR code</a></div>',
+            '</section>']
+    return start_page(settings, 'tools', 'QR code generator') + ''.join(body) + finish_page(QR_JS)
 
 
 ADMIN_JS = """
@@ -4553,6 +5265,46 @@ def music_batch():
 @app.route("/tools")
 def tools():
     return view_page(tools_page)
+
+
+@app.route("/tools/tuner")
+def tools_tuner():
+    return view_page(tuner_page)
+
+
+@app.route("/tools/tap")
+def tools_tap():
+    return view_page(tap_page)
+
+
+@app.route("/tools/decibel")
+def tools_decibel():
+    return view_page(decibel_page)
+
+
+@app.route("/tools/recorder")
+def tools_recorder():
+    return view_page(recorder_page)
+
+
+@app.route("/tools/timer")
+def tools_timer():
+    return view_page(timer_page)
+
+
+@app.route("/tools/words")
+def tools_words():
+    return view_page(words_page)
+
+
+@app.route("/tools/password")
+def tools_password():
+    return view_page(password_page)
+
+
+@app.route("/tools/qr")
+def tools_qr():
+    return view_page(qr_page)
 
 
 @app.route("/metronome")

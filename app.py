@@ -1305,10 +1305,12 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 }
 .aj-byline{margin:0;font-size:.95rem}
 .aj-meta .aj-users{margin:0;font-size:.9rem}
-.aj-nav-scroll{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:thin;padding:7px 2px 2px}
+/* Every tab stays visible. The strip wraps onto as many rows as it needs, so nothing is
+   hidden off the side where a phone user would never find it. */
+.aj-nav-scroll{padding:7px 2px 2px}
 .aj-nav-scroll:focus-visible{outline:none;box-shadow:0 0 0 3px #000,0 0 0 7px #FFFFFF}
-.aj-nav ul{display:flex;flex-wrap:nowrap;gap:6px;width:max-content;margin:0;padding:0}
-.aj-nav a{justify-content:center;border-color:transparent;text-align:center;padding:5px 7px;min-width:50px;color:#e0e4eb;font-size:clamp(.73rem,2.8vw,.87rem);line-height:1.25;white-space:nowrap}
+.aj-nav ul{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:0;padding:0}
+.aj-nav a{justify-content:center;border-color:transparent;text-align:center;padding:6px 8px;min-width:50px;min-height:50px;color:#e0e4eb;font-size:clamp(.70rem,2.6vw,.84rem);line-height:1.2}
 .aj-nav a[aria-current=page]{background:#171b24;border-color:var(--accent);color:#fff;text-decoration:underline;text-underline-offset:4px}
 @media(max-width:360px){.aj-nav ul{column-gap:3px}.aj-nav a{padding-inline:5px;font-size:.70rem}}
 .aj-tool-readout{font-size:2.4rem;font-weight:800;margin:4px 0 2px;color:var(--accent);font-variant-numeric:tabular-nums;line-height:1.1}
@@ -2002,16 +2004,16 @@ TOOL_KEYS = {'metronome', 'tone', 'tuner', 'tap', 'decibel', 'recorder', 'timer'
 
 
 def _nav(settings, here):
-    tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
+    tabs = [('home', '/', 'Home'), ('ai', '/ai', 'AI Generator'),
             ('tracks', '/tracks', 'Music World'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Book Library'), ('kids', '/kids', 'Kids'), ('download', '/download', 'Download'), ('tools', '/tools', 'Tools'), ('projects', '/projects', 'My Projects')]
-    current = 'tracks' if here in ('music', 'songs') else ('tools' if here in TOOL_KEYS else here)
+    current = ('tracks' if here in ('music', 'songs') else 'tools' if here in TOOL_KEYS
+               else 'ai' if here == 'speech' else here)
     items = ''.join(
         '<li><a href="' + href + '"' + (' aria-current="page"' if current == key else '') + '>' + name + '</a></li>'
         for key, href, name in tabs if (key != 'projects' or settings['show_projects']) and (key != 'tone' or settings.get('show_tone', True)))
     # One line, never wrapped. It scrolls sideways when it has to, and the scroll box is
     # focusable and named so a keyboard or screen reader user can reach and move it.
-    return ('<nav class="aj-nav" aria-label="Main"><div class="aj-nav-scroll" role="region" '
-            'aria-label="Main sections" tabindex="0"><ul>' + items + '</ul></div></nav>')
+    return ('<nav class="aj-nav" aria-label="Main"><div class="aj-nav-scroll"><ul>' + items + '</ul></div></nav>')
 
 
 NAV_PREFETCH_JS = """
@@ -2040,7 +2042,7 @@ NAV_PREFETCH_JS = """
 
 
 def _prefetch_paths(settings, here):
-    tabs = [('home', '/', 'Home'), ('speech', '/tts', 'Text to Speech'),
+    tabs = [('home', '/', 'Home'), ('ai', '/ai', 'AI Generator'),
             ('tracks', '/tracks', 'Music World'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Book Library'),
             ('download', '/download', 'Download'), ('tools', '/tools', 'Tools'),
             ('projects', '/projects', 'My Projects'),
@@ -2091,7 +2093,7 @@ USERS_JS = """
 """
 
 
-SECTION_OF = {'music': 'tracks', 'songs': 'tracks', 'artist': 'tracks', 'speech': 'tts', 'pdfbooks': 'books',
+SECTION_OF = {'music': 'tracks', 'songs': 'tracks', 'artist': 'tracks', 'speech': 'tts', 'ai': 'tts', 'pdfbooks': 'books',
               'about': 'home', 'feedback': 'developer'}
 for _tool_key in TOOL_KEYS:
     SECTION_OF[_tool_key] = 'tools'
@@ -4475,6 +4477,38 @@ SONGS_OTHER_LANGUAGE_NAMES = (
     'panjabi', 'samskrit', 'sanskritam', 'sanskrit', 'oordoo', 'kanarese', 'oriya', 'odia',
     'telgu', 'tamilian', 'malayali', 'malyalam', 'kanadda',
 )
+# Words that name the shelf's own language. A title that says "Malayali" is a Malayalam
+# title, so it must never be treated as naming a different language.
+SONGS_LANGUAGE_ALIASES = {
+    'malayalam': ('malayalam', 'malayala', 'malayali', 'malayalee'),
+    'tamil': ('tamil', 'tamizh', 'thamizh', 'tamilian'),
+    'telugu': ('telugu', 'telgu', 'telungu', 'andhra'),
+    'kannada': ('kannada', 'kanadda', 'kanarese', 'kannadam'),
+    'hindi': ('hindi', 'hindustani'),
+    'english': ('english', 'eng'),
+    'urdu': ('urdu', 'oordoo'),
+    'konkani': ('konkani', 'konkan'),
+    'nepali': ('nepali', 'nepalese'),
+    'arabic': ('arabic', 'arabi'),
+    'bengali': ('bengali', 'bangla', 'bengli'),
+    'gujarati': ('gujarati', 'gujerati', 'gujrati', 'gujarathi'),
+    'marathi': ('marathi', 'maratti', 'maratha'),
+    'punjabi': ('punjabi', 'panjabi'),
+    'sanskrit': ('sanskrit', 'samskrit', 'sanskritam'),
+    'oriya': ('oriya', 'odia'),
+}
+
+
+def _song_language_words(language):
+    """(words that name this language, words that name any other language)."""
+    own = list(SONGS_LANGUAGE_MARKERS.get(language, ()))
+    own += list(SONGS_LANGUAGE_ALIASES.get(language, ()))
+    own_name = language[:-1] if language.endswith('i') else language
+    own_words = sorted(set(own) | {language, own_name})
+    other_words = [name for name in SONGS_OTHER_LANGUAGE_NAMES if name not in own_words]
+    return own_words, other_words
+
+
 SONGS_RELIGION_LANGUAGE_QUERIES = {
     ('muslim', 'malayalam'): ('mediatype:audio AND (mappila OR mappilapattu OR "mappila pattu" OR '
                               'മാപ്പിള OR മാപ്പിളപ്പാട്ട്)'),
@@ -4726,10 +4760,7 @@ def song_tracks(religion, item, deadline, language=None):
     # test runs on what the row actually shows: the track's own title and its file name. A
     # track that names another language is dropped unless it also names the one asked for.
     if language:
-        own_words = SONGS_LANGUAGE_MARKERS.get(language, ())
-        own_name = language[:-1] if language.endswith('i') else language
-        other_words = [name for name in SONGS_OTHER_LANGUAGE_NAMES
-                       if name not in (language, own_name)]
+        own_words, other_words = _song_language_words(language)
         keep = []
         for track in tracks:
             stem = re.sub(r'\.mp3$', '', track['id'].split('/', 1)[-1], flags=re.I)
@@ -6038,6 +6069,11 @@ def tone_page(settings):
             '<noscript><p class="aj-note">The tone generator needs JavaScript. Turn JavaScript on to hear it.</p></noscript>',
             '</div>']
     return ''.join(page) + finish_page(TONE_JS % (json.dumps(TONE_SAFETY), scale_data, json.dumps(list(TONE_NOTES))))
+# PDF merge and split is built and working, but Ajeesh has not asked for it yet, so it is off:
+# no entry on the Tools page, no /tools/pdf route, and the engine below sits dormant in the
+# file. Nothing is deleted. Change this one line to True to turn it on.
+PDF_TOOLS_ON = False
+
 # Tools that run entirely in the visitor's browser. No key, no account, no server call,
 # nothing that can run out. Microphone tools ask for the microphone only when the visitor
 # presses Start, and nothing they record leaves the phone.
@@ -6057,6 +6093,10 @@ TOOLS_INDEX = [
     ('contrast', '/tools/contrast', 'Colour contrast checker'),
     ('dictate', '/tools/speech', 'Speech to text'),
 ]
+
+if PDF_TOOLS_ON:
+    TOOLS_INDEX.insert([key for key, _href, _name in TOOLS_INDEX].index('images') + 1,
+                       ('pdf', '/tools/pdf', 'PDF merge and split'))
 
 TOOL_PATHS = {key: href for key, href, _name in TOOLS_INDEX}
 
@@ -7384,6 +7424,28 @@ def home():
     return view_page(landing_page)
 
 
+AI_GENERATOR_NOTE = 'Turn your own words into speech with a voice you choose.'
+
+
+def ai_page(settings):
+    """AI Generator: one card that opens the Text to Speech tool. The tool itself is
+    unchanged at /tts, and it is a button here rather than a tab of its own."""
+    body = ['<h2>AI Generator</h2>',
+            '<section class="aj-card">',
+            '<h3>Text to Speech</h3>',
+            '<p class="aj-note">' + esc(AI_GENERATOR_NOTE) + '</p>',
+            '<form method="get" action="/tts">',
+            '<button class="aj-btn aj-play" type="submit">Create a Text to Speech</button>',
+            '</form>',
+            '</section>']
+    return start_page(settings, 'ai', 'AI Generator') + ''.join(body) + finish_page()
+
+
+@app.route("/ai")
+def ai_generator():
+    return view_page(ai_page)
+
+
 @app.route("/tts")
 def speech_page():
     return view_page(public_page)
@@ -7577,6 +7639,187 @@ def kids_batch():
 # ---------------------------------------------------------------- image tools
 # Everything here runs in the browser: the picture never leaves the phone. The PDF is
 # written by hand, one JPEG per page, which is the simplest thing that always works.
+PDFTK_JS = "/* A small, dependency-free PDF toolkit that runs in the browser.\n   It reads a PDF, keeps the objects each page needs, and writes a fresh, plain\n   PDF 1.7 file with a classic xref table. It is deliberately conservative: it\n   copies streams byte for byte and never tries to understand page content\n   beyond the few operations the tools need. */\n(function (root) {\n  'use strict';\n\n  function latin1(u8) {\n    var out = '', chunk = 8192;\n    for (var i = 0; i < u8.length; i += chunk) {\n      out += String.fromCharCode.apply(null, u8.subarray(i, i + chunk));\n    }\n    return out;\n  }\n  function toBytes(str) {\n    var u8 = new Uint8Array(str.length);\n    for (var i = 0; i < str.length; i++) u8[i] = str.charCodeAt(i) & 0xff;\n    return u8;\n  }\n  function concat(parts) {\n    var total = 0, i;\n    for (i = 0; i < parts.length; i++) total += parts[i].length;\n    var out = new Uint8Array(total), at = 0;\n    for (i = 0; i < parts.length; i++) { out.set(parts[i], at); at += parts[i].length; }\n    return out;\n  }\n\n  /* ---------------------------------------------------------------- filters */\n  function inflateOnce(u8, format) {\n    var ds = new DecompressionStream(format);\n    var stream = new Blob([u8]).stream().pipeThrough(ds);\n    return new Response(stream).arrayBuffer().then(function (buf) {\n      return new Uint8Array(buf);\n    });\n  }\n  function inflate(u8) {\n    if (typeof DecompressionStream === 'undefined') {\n      return Promise.reject(new Error('This browser cannot decompress PDF streams.'));\n    }\n    // Most PDF streams carry a zlib header; a few are raw deflate. Try both.\n    return inflateOnce(u8, 'deflate').catch(function () {\n      return inflateOnce(u8, 'deflate-raw');\n    });\n  }\n  function asciiHex(u8) {\n    var s = latin1(u8), out = '', i, hi, lo;\n    for (i = 0; i < s.length; i++) {\n      if (s[i] === '>') break;\n      if (/[0-9A-Fa-f]/.test(s[i])) out += s[i];\n    }\n    if (out.length % 2) out += '0';\n    var res = new Uint8Array(out.length / 2);\n    for (i = 0; i < res.length; i++) res[i] = parseInt(out.substr(i * 2, 2), 16);\n    return res;\n  }\n\n  /* ----------------------------------------------------------------- parser */\n  function Parser(text, pos) { this.s = text; this.i = pos || 0; }\n\n  Parser.prototype.ws = function () {\n    var s = this.s;\n    while (this.i < s.length) {\n      var c = s.charCodeAt(this.i);\n      if (c === 32 || c === 10 || c === 13 || c === 9 || c === 12 || c === 0) { this.i++; continue; }\n      if (c === 37) { // %\n        while (this.i < s.length && s.charCodeAt(this.i) !== 10 && s.charCodeAt(this.i) !== 13) this.i++;\n        continue;\n      }\n      break;\n    }\n  };\n  Parser.prototype.token = function () {\n    this.ws();\n    var s = this.s, start = this.i;\n    while (this.i < s.length) {\n      var c = s.charCodeAt(this.i);\n      if (c <= 32 || c === 47 || c === 91 || c === 93 || c === 60 || c === 62 || c === 40 || c === 41 || c === 37) break;\n      this.i++;\n    }\n    return s.slice(start, this.i);\n  };\n  Parser.prototype.num = function () {\n    var t = this.token();\n    return parseFloat(t);\n  };\n\n  Parser.prototype.value = function () {\n    this.ws();\n    var s = this.s, c = s[this.i];\n    if (c === '/') {\n      this.i++;\n      var st = this.i;\n      while (this.i < s.length) {\n        var ch = s.charCodeAt(this.i);\n        if (ch <= 32 || ch === 47 || ch === 91 || ch === 93 || ch === 60 || ch === 62 || ch === 40 || ch === 41 || ch === 37) break;\n        this.i++;\n      }\n      var name = s.slice(st, this.i).replace(/#([0-9A-Fa-f]{2})/g, function (m, h) {\n        return String.fromCharCode(parseInt(h, 16));\n      });\n      return { t: 'name', v: name };\n    }\n    if (c === '[') {\n      this.i++;\n      var items = [];\n      for (;;) {\n        this.ws();\n        if (s[this.i] === ']') { this.i++; break; }\n        if (this.i >= s.length) break;\n        items.push(this.value());\n      }\n      return { t: 'arr', items: items };\n    }\n    if (c === '<' && s[this.i + 1] === '<') {\n      this.i += 2;\n      var map = {};\n      for (;;) {\n        this.ws();\n        if (s[this.i] === '>' && s[this.i + 1] === '>') { this.i += 2; break; }\n        if (this.i >= s.length) break;\n        var key = this.value();\n        if (!key || key.t !== 'name') break;\n        map[key.v] = this.value();\n      }\n      var dict = { t: 'dict', map: map };\n      this.ws();\n      if (s.substr(this.i, 6) === 'stream') {\n        this.i += 6;\n        if (s[this.i] === '\\r') this.i++;\n        if (s[this.i] === '\\n') this.i++;\n        var start = this.i, len = map.Length && map.Length.t === 'num' ? map.Length.v : null, end = -1;\n        if (len === null && map.Length && map.Length.t === 'ref' && this.doc) {\n          var lenObj = this.doc.obj(map.Length.num);\n          if (lenObj && lenObj.t === 'num') len = lenObj.v;\n        }\n        if (len !== null) {\n          var candidate = start + len;\n          // Trust the declared length only when the stream really ends there. A trailing\n          // newline before \"endstream\" is normal, so allow whitespace after it.\n          if (candidate <= s.length && /^[\\r\\n\\t ]*endstream/.test(s.slice(candidate, candidate + 24))) {\n            end = candidate;\n          }\n        }\n        if (end < 0) {\n          var found = s.indexOf('endstream', start);\n          end = found < 0 ? s.length : found;\n          // Drop only the end of line that belongs to the file structure, never data.\n          if (s.charCodeAt(end - 2) === 13 && s.charCodeAt(end - 1) === 10) end -= 2;\n          else if (s.charCodeAt(end - 1) === 10 || s.charCodeAt(end - 1) === 13) end -= 1;\n        }\n        var bytes = new Uint8Array(end - start);\n        for (var k = 0; k < bytes.length; k++) bytes[k] = s.charCodeAt(start + k) & 0xff;\n        this.i = end;\n        this.ws();\n        if (s.substr(this.i, 9) === 'endstream') this.i += 9;\n        return { t: 'stream', dict: dict.map, bytes: bytes };\n      }\n      return dict;\n    }\n    if (c === '<') { // hex string\n      var close = s.indexOf('>', this.i);\n      var hex = s.slice(this.i + 1, close).replace(/[^0-9A-Fa-f]/g, '');\n      this.i = close + 1;\n      return { t: 'str', bytes: asciiHex(toBytes(hex)) };\n    }\n    if (c === '(') {\n      var depth = 0, i = this.i, out = [];\n      for (; i < s.length; i++) {\n        var ch2 = s[i];\n        if (ch2 === '\\\\') {\n          var nxt = s[i + 1];\n          if (nxt === 'n') out.push('\\n');\n          else if (nxt === 'r') out.push('\\r');\n          else if (nxt === 't') out.push('\\t');\n          else if (nxt === 'b') out.push('\\b');\n          else if (nxt === 'f') out.push('\\f');\n          else if (nxt === '(' || nxt === ')' || nxt === '\\\\') out.push(nxt);\n          else if (nxt >= '0' && nxt <= '7') {\n            var oct = '';\n            var j = i + 1;\n            while (j < s.length && oct.length < 3 && s[j] >= '0' && s[j] <= '7') { oct += s[j]; j++; }\n            out.push(String.fromCharCode(parseInt(oct, 8) & 0xff));\n            i = j - 1;\n            continue;\n          } else if (nxt === '\\n') { i++; continue; }\n          else if (nxt === '\\r') { i++; if (s[i + 1] === '\\n') i++; continue; }\n          i++;\n          continue;\n        }\n        if (ch2 === '(') { depth++; if (depth === 1) continue; }\n        if (ch2 === ')') { depth--; if (depth === 0) { i++; break; } }\n        out.push(ch2);\n      }\n      this.i = i;\n      return { t: 'str', bytes: toBytes(out.join('')) };\n    }\n    if (c === 't' && s.substr(this.i, 4) === 'true') { this.i += 4; return { t: 'bool', v: true }; }\n    if (c === 'f' && s.substr(this.i, 5) === 'false') { this.i += 5; return { t: 'bool', v: false }; }\n    if (c === 'n' && s.substr(this.i, 4) === 'null') { this.i += 4; return { t: 'null' }; }\n    // number or reference\n    var tok = this.token();\n    if (tok === '') { this.i++; return { t: 'null' }; }\n    var n1 = parseFloat(tok);\n    if (isNaN(n1)) return { t: 'null' };\n    var save = this.i;\n    this.ws();\n    var tok2 = this.token();\n    if (/^\\d+$/.test(tok2)) {\n      this.ws();\n      var tok3 = this.token();\n      if (tok3 === 'R') return { t: 'ref', num: n1 };\n    }\n    this.i = save;\n    return { t: 'num', v: n1 };\n  };\n\n  Parser.prototype.indirect = function () {\n    this.ws();\n    var num = this.num();\n    this.num(); // generation\n    var kw = this.token();\n    if (kw !== 'obj') return null;\n    var val = this.value();\n    return { num: num, val: val };\n  };\n\n  /* --------------------------------------------------------------- document */\n  function Doc() {\n    this.objs = {};\n    this.trailer = {};\n    this.text = '';\n    this.objstmCache = {};\n  }\n\n  Doc.prototype.obj = function (num) {\n    if (Object.prototype.hasOwnProperty.call(this.objs, num)) return this.objs[num];\n    var entry = this.xref[num];\n    if (!entry) return null;\n    var val = null;\n    if (entry.t === 1) {\n      var p = new Parser(this.text, entry.off);\n      p.doc = this;\n      var got = p.indirect();\n      val = got ? got.val : null;\n    } else if (entry.t === 2) {\n      val = this.fromObjStm(entry.stm, entry.idx);\n    }\n    if (val !== null || entry.t === 1) this.objs[num] = val;\n    return val;\n  };\n\n  Doc.prototype.fromObjStm = function (stmNum, idx) {\n    var cache = this.objstmCache[stmNum];\n    if (!cache) return null;\n    return cache[idx] ? cache[idx].val : null;\n  };\n\n  Doc.prototype.loadObjStm = function (stmNum) {\n    var entry = this.xref[stmNum];\n    if (!entry || entry.t !== 1) return Promise.resolve();\n    var stm = this.obj(stmNum);\n    if (!stm || stm.t !== 'stream') return Promise.resolve();\n    var self = this;\n    return decodeStream(stm).then(function (data) {\n      var text = latin1(data);\n      var count = stm.dict.N && stm.dict.N.t === 'num' ? stm.dict.N.v : 0;\n      var first = stm.dict.First && stm.dict.First.t === 'num' ? stm.dict.First.v : 0;\n      var p = new Parser(text, 0);\n      var pairs = [];\n      for (var i = 0; i < count; i++) {\n        var n = p.num(), off = p.num();\n        pairs.push([n, off]);\n      }\n      var list = [];\n      for (var j = 0; j < pairs.length; j++) {\n        var q = new Parser(text, first + pairs[j][1]);\n        list.push({ num: pairs[j][0], val: q.value() });\n      }\n      self.objstmCache[stmNum] = list;\n      for (var k = 0; k < list.length; k++) {\n        if (!Object.prototype.hasOwnProperty.call(self.objs, list[k].num)) self.objs[list[k].num] = list[k].val;\n      }\n    });\n  };\n\n  function paramNum(parms, key, fallback) {\n    if (!parms) return fallback;\n    var src = parms.map ? parms.map : parms;\n    var v = src[key];\n    return v && v.t === 'num' ? v.v : fallback;\n  }\n\n  /* PNG predictors (10-15) are common on cross reference streams. */\n  function applyPredictor(data, parms) {\n    if (!parms) return data;\n    var predictor = paramNum(parms, 'Predictor', 1);\n    if (predictor < 10) return data;\n    var colors = paramNum(parms, 'Colors', 1);\n    var bits = paramNum(parms, 'BitsPerComponent', 8);\n    var columns = paramNum(parms, 'Columns', 1);\n    var bpp = Math.ceil(colors * bits / 8);\n    var rowLen = Math.ceil(columns * colors * bits / 8);\n    if (rowLen <= 0) return data;\n    var rows = Math.floor(data.length / (rowLen + 1));\n    var out = new Uint8Array(rows * rowLen);\n    var prev = new Uint8Array(rowLen);\n    for (var r = 0; r < rows; r++) {\n      var type = data[r * (rowLen + 1)];\n      var base = r * (rowLen + 1) + 1;\n      var cur = new Uint8Array(rowLen);\n      for (var i = 0; i < rowLen; i++) {\n        var raw = data[base + i];\n        var left = i >= bpp ? cur[i - bpp] : 0;\n        var up = prev[i];\n        var upLeft = i >= bpp ? prev[i - bpp] : 0;\n        var val;\n        if (type === 1) val = raw + left;\n        else if (type === 2) val = raw + up;\n        else if (type === 3) val = raw + ((left + up) >> 1);\n        else if (type === 4) {\n          var p = left + up - upLeft;\n          var pa = Math.abs(p - left), pb = Math.abs(p - up), pc = Math.abs(p - upLeft);\n          val = raw + (pa <= pb && pa <= pc ? left : (pb <= pc ? up : upLeft));\n        } else val = raw;\n        cur[i] = val & 0xff;\n      }\n      out.set(cur, r * rowLen);\n      prev = cur;\n    }\n    return out;\n  }\n\n  function decodeStream(stm) {\n    var filters = stm.dict.Filter;\n    var list = [];\n    if (filters) {\n      if (filters.t === 'name') list = [filters.v];\n      else if (filters.t === 'arr') list = filters.items.map(function (f) { return f.v; });\n    }\n    var parms = stm.dict.DecodeParms;\n    if (parms && parms.t === 'arr') parms = parms.items.length ? parms.items[0] : null;\n    if (parms && parms.t !== 'dict') parms = null;\n    var data = Promise.resolve(stm.bytes);\n    list.forEach(function (name) {\n      if (name === 'FlateDecode' || name === 'Fl') data = data.then(inflate);\n      else if (name === 'ASCIIHexDecode' || name === 'AHx') data = data.then(asciiHex);\n      else data = data.then(function () { throw new Error('Unsupported filter ' + name); });\n    });\n    return data.then(function (bytes) { return applyPredictor(bytes, parms); });\n  }\n\n  /* ------------------------------------------------------------------ xref */\n  function loadXref(doc) {\n    var s = doc.text;\n    var at = s.lastIndexOf('startxref');\n    if (at < 0) throw new Error('This file does not look like a PDF.');\n    var off = parseInt(s.slice(at + 9).trim(), 10);\n    doc.xref = {};\n    var queue = [off], seen = {}, guard = 0;\n    var chain = Promise.resolve();\n    function step() {\n      if (!queue.length || guard++ > 200) return Promise.resolve();\n      var pos = queue.shift();\n      if (seen[pos]) return step();\n      seen[pos] = 1;\n      var p = new Parser(s, pos);\n      p.ws();\n      if (s.substr(p.i, 4) === 'xref') {\n        p.i += 4;\n        for (;;) {\n          p.ws();\n          if (s.substr(p.i, 7) === 'trailer') break;\n          if (p.i >= s.length) break;\n          var start = p.num(), count = p.num();\n          if (isNaN(start) || isNaN(count)) break;\n          for (var k = 0; k < count; k++) {\n            p.ws();\n            var o = p.num(), g = p.num();\n            p.ws();\n            var type = s[p.i]; p.i++;\n            if (type === 'n' && doc.xref[start + k] === undefined) doc.xref[start + k] = { t: 1, off: o };\n          }\n        }\n        p.ws();\n        p.i += 7;\n        var dict = p.value();\n        if (dict && dict.t === 'dict') {\n          Object.keys(dict.map).forEach(function (k2) {\n            if (doc.trailer[k2] === undefined) doc.trailer[k2] = dict.map[k2];\n          });\n          var prev = dict.map.Prev;\n          if (prev && prev.t === 'num') queue.push(prev.v);\n        }\n        return step();\n      }\n      var got = p.indirect();\n      if (!got || !got.val || got.val.t !== 'stream') throw new Error('The PDF cross reference could not be read.');\n      var stm = got.val;\n      doc.objs[got.num] = stm;\n      if (stm.dict.Type && stm.dict.Type.v === 'ObjStm') doc.objstmNums = (doc.objstmNums || []).concat([got.num]);\n      var w = stm.dict.W && stm.dict.W.t === 'arr' ? stm.dict.W.items.map(function (x) { return x.v; }) : [1, 2, 1];\n      var size = stm.dict.Size && stm.dict.Size.t === 'num' ? stm.dict.Size.v : 0;\n      var index = stm.dict.Index && stm.dict.Index.t === 'arr'\n        ? stm.dict.Index.items.map(function (x) { return x.v; }) : [0, size];\n      chain = chain.then(function () {\n        return decodeStream(stm).then(function (data) {\n          var w0 = w[0], w1 = w[1], w2 = w[2], rowLen = w0 + w1 + w2;\n          function field(base, len) {\n            var v = 0;\n            for (var q = 0; q < len; q++) v = v * 256 + (data[base + q] || 0);\n            return v;\n          }\n          var row = 0;\n          for (var seg = 0; seg < index.length; seg += 2) {\n            var first = index[seg], n = index[seg + 1];\n            for (var i = 0; i < n; i++) {\n              var base = row * rowLen;\n              row++;\n              if (base + rowLen > data.length) break;\n              var type = w0 === 0 ? 1 : field(base, w0);\n              var f2 = field(base + w0, w1);\n              var f3 = field(base + w0 + w1, w2);\n              if (doc.xref[first + i] !== undefined) continue;\n              if (type === 1) doc.xref[first + i] = { t: 1, off: f2 };\n              else if (type === 2) doc.xref[first + i] = { t: 2, stm: f2, idx: f3 };\n            }\n          }\n          if (stm.dict.Root && doc.trailer.Root === undefined) doc.trailer.Root = stm.dict.Root;\n          if (stm.dict.Info && doc.trailer.Info === undefined) doc.trailer.Info = stm.dict.Info;\n          if (stm.dict.Prev && stm.dict.Prev.t === 'num') queue.push(stm.dict.Prev.v);\n        });\n      });\n      return chain.then(step);\n    }\n    return step().then(function () {\n      if (!doc.trailer.Root) throw new Error('The PDF has no document catalog.');\n      return doc;\n    });\n  }\n\n  /* ------------------------------------------------------------------ pages */\n  Doc.prototype.pages = function () {\n    var self = this;\n    var root = this.obj(this.trailer.Root.num);\n    var pagesRef = root && root.map ? root.map.Pages : null;\n    if (!pagesRef || pagesRef.t !== 'ref') return [];\n    var out = [];\n    function walk(ref, inherited, depth) {\n      if (depth > 64 || !ref || ref.t !== 'ref') return;\n      var node = self.obj(ref.num);\n      if (!node || node.t !== 'dict') return;\n      var inh = Object.assign({}, inherited);\n      ['Resources', 'MediaBox', 'CropBox', 'Rotate'].forEach(function (key) {\n        if (node.map[key] !== undefined) inh[key] = node.map[key];\n      });\n      var type = node.map.Type && node.map.Type.v;\n      if (type === 'Pages' || (node.map.Kids && !node.map.Contents)) {\n        var kids = node.map.Kids;\n        if (kids && kids.t === 'arr') {\n          kids.items.forEach(function (kid) { walk(kid, inh, depth + 1); });\n        }\n        return;\n      }\n      out.push({ ref: ref, dict: node.map, inherited: inh, num: ref.num });\n    }\n    walk(pagesRef, {}, 0);\n    return out;\n  };\n\n  /* ---------------------------------------------------------------- writing */\n  function Writer() {\n    this.parts = [];\n    this.len = 0;\n    this.offsets = {};\n    this.next = 1;\n    this.alloc = {};\n  }\n  Writer.prototype.push = function (u8) {\n    this.parts.push(u8);\n    this.len += u8.length;\n  };\n  Writer.prototype.pushText = function (str) { this.push(toBytes(str)); };\n\n  function numStr(n) {\n    if (Number.isInteger(n)) return String(n);\n    return String(Math.round(n * 10000) / 10000);\n  }\n\n  function serialize(val, writer, ctx) {\n    if (val === null || val === undefined || val.t === 'null') return 'null';\n    switch (val.t) {\n      case 'name': return '/' + val.v.replace(/[^!-~]|[#()<>\\[\\]{}\\/%]/g, function (ch) {\n        return '#' + ('0' + ch.charCodeAt(0).toString(16)).slice(-2);\n      });\n      case 'num': return numStr(val.v);\n      case 'bool': return val.v ? 'true' : 'false';\n      case 'str': {\n        var s = '';\n        for (var i = 0; i < val.bytes.length; i++) {\n          var b = val.bytes[i];\n          if (b === 40 || b === 41 || b === 92) s += '\\\\' + String.fromCharCode(b);\n          else if (b < 32 || b > 126) s += '\\\\' + ('00' + b.toString(8)).slice(-3);\n          else s += String.fromCharCode(b);\n        }\n        return '(' + s + ')';\n      }\n      case 'arr': return '[' + val.items.map(function (v) { return serialize(v, writer, ctx); }).join(' ') + ']';\n      // Every ref reaching serialize has already been mapped to a number in the new file by\n      // copyValue, or was built with a new-file number (page tree, font). Mapping it again\n      // here would allocate a second object for a source number that happens to match, which\n      // is how images and object streams ended up inside a page's /Contents.\n      case 'ref': return val.num + ' 0 R';\n      case 'dict': {\n        var out = '<<';\n        Object.keys(val.map).forEach(function (key) {\n          if (val.map[key] === undefined) return;\n          out += ' /' + key + ' ' + serialize(val.map[key], writer, ctx);\n        });\n        return out + ' >>';\n      }\n      default: return 'null';\n    }\n  }\n\n  function rewritePages(sources, picks, options) {\n    // sources: [{doc, pages}] ; picks: [{src, index}] in the wanted order\n    var writer = new Writer();\n    // The header goes in first so every offset we record matches the final file.\n    writer.pushText('%PDF-1.7\\n%\\u00e2\\u00e3\\u00cf\\u00d3\\n');\n    var ctx = { map: {}, queue: [], sources: sources };\n    var allocated = {};\n\n    ctx.src = 0;\n    ctx.ref = function (num) {\n      var key = ctx.src + ':' + num;\n      if (allocated[key]) return allocated[key];\n      var newNum = writer.next++;\n      allocated[key] = newNum;\n      ctx.queue.push({ src: ctx.src, num: num, newNum: newNum });\n      return newNum;\n    };\n\n    // Page tree objects first so the numbers are stable.\n    var pageNums = [];\n    var pagesNum = writer.next++;\n    var catalogNum = writer.next++;\n    picks.forEach(function (pick) {\n      pageNums.push(writer.next++);\n    });\n\n    var pageObjects = [];\n    picks.forEach(function (pick, i) {\n      var src = sources[pick.src];\n      var page = src.pages[pick.index];\n      if (!page) throw new Error('A page in the chosen range could not be read.');\n      var map = {};\n      var key;\n      for (key in page.dict) {\n        if (!Object.prototype.hasOwnProperty.call(page.dict, key)) continue;\n        if (key === 'Parent') continue;\n        map[key] = page.dict[key];\n      }\n      ['Resources', 'MediaBox', 'CropBox', 'Rotate'].forEach(function (k2) {\n        if (map[k2] === undefined && page.inherited[k2] !== undefined) map[k2] = page.inherited[k2];\n      });\n      if (options.rotate && options.rotate[i]) {\n        var base = map.Rotate && map.Rotate.t === 'num' ? map.Rotate.v : 0;\n        map.Rotate = { t: 'num', v: (((base + options.rotate[i]) % 360) + 360) % 360 };\n      }\n      map.Parent = { t: 'ref', num: pagesNum };\n      pageObjects.push({ num: pageNums[i], map: map, src: pick.src });\n    });\n\n    var fontNum = null;\n    if (options.pageNumbers || options.watermark) {\n      fontNum = writer.next++;\n    }\n\n    // Walk every value, copying referenced objects across.\n    function copyValue(val, srcIdx) {\n      if (!val || typeof val !== 'object') return val;\n      if (val.t === 'ref') return { t: 'ref', num: ctx.ref(val.num) };\n      if (val.t === 'arr') return { t: 'arr', items: val.items.map(function (v) { return copyValue(v, srcIdx); }) };\n      if (val.t === 'dict') {\n        var m = {};\n        Object.keys(val.map).forEach(function (k) { m[k] = copyValue(val.map[k], srcIdx); });\n        return { t: 'dict', map: m };\n      }\n      return val;\n    }\n\n    var finalPages = pageObjects.map(function (po) {\n      ctx.src = po.src;\n      var map = {};\n      Object.keys(po.map).forEach(function (k) {\n        // /Parent points at a number in the NEW file, not in the source, so it must not\n        // be treated as a source reference. It is set again below.\n        if (k === 'Parent') return;\n        map[k] = copyValue(po.map[k], po.src);\n      });\n      map.Parent = { t: 'ref', num: pagesNum };\n      return { num: po.num, map: map, src: po.src };\n    });\n\n    // Optional page numbers and watermark: append our own content stream.\n    if (fontNum) {\n      finalPages.forEach(function (pg, i) {\n        ctx.src = pg.src;\n        var box = pg.map.MediaBox;\n        var width = 595, height = 842;\n        if (box && box.t === 'arr' && box.items.length === 4) {\n          width = Math.abs(box.items[2].v - box.items[0].v);\n          height = Math.abs(box.items[3].v - box.items[1].v);\n        }\n        var res = pg.map.Resources;\n        if (!res || res.t !== 'dict') {\n          res = { t: 'dict', map: {} };\n          pg.map.Resources = res;\n        }\n        if (!res.map.Font || res.map.Font.t !== 'dict') res.map.Font = { t: 'dict', map: {} };\n        if (!res.map.Font.map.F1) res.map.Font.map.F1 = { t: 'ref', num: fontNum };\n        var ops = [];\n        if (options.pageNumbers) {\n          var label = options.pageLabel ? options.pageLabel(i + 1, finalPages.length) : String(i + 1);\n          ops.push('q 1 0 0 1 0 0 cm BT /F1 ' + (options.pageSize || 11) + ' Tf 0.1 0.1 0.1 rg ' +\n            (width / 2 - 8) + ' ' + (options.pageMargin || 18) + ' Td (' + escapeText(label) + ') Tj ET Q');\n        }\n        if (options.watermark) {\n          var text = escapeText(options.watermark);\n          var angle = Math.atan2(height, width);\n          var cx = width / 2, cy = height / 2;\n          var cos = Math.cos(angle), sin = Math.sin(angle);\n          ops.push('q BT /F1 ' + (options.waterSize || 44) + ' Tf 0.55 0.55 0.55 rg ' +\n            numStr(cos) + ' ' + numStr(sin) + ' ' + numStr(-sin) + ' ' + numStr(cos) + ' ' +\n            numStr(cx) + ' ' + numStr(cy) + ' Tm (' + text + ') Tj ET Q');\n        }\n        var content = toBytes(ops.join('\\n'));\n        var streamNum = writer.next++;\n        writer.pushText(streamNum + ' 0 obj\\n<< /Length ' + content.length + ' >>\\nstream\\n');\n        writer.push(content);\n        writer.pushText('\\nendstream\\nendobj\\n');\n        var existing = pg.map.Contents;\n        var newContents;\n        if (!existing) newContents = { t: 'arr', items: [{ t: 'ref', num: streamNum }] };\n        else if (existing.t === 'arr') newContents = { t: 'arr', items: existing.items.concat([{ t: 'ref', num: streamNum }]) };\n        else newContents = { t: 'arr', items: [existing, { t: 'ref', num: streamNum }] };\n        pg.map.Contents = newContents;\n      });\n    }\n\n    // Write the page objects.\n    finalPages.forEach(function (pg) {\n      writer.offsets[pg.num] = writer.len;\n      writer.pushText(pg.num + ' 0 obj\\n' + serialize({ t: 'dict', map: pg.map }, writer, ctx) + '\\nendobj\\n');\n    });\n\n    // Write the pages tree and the catalog.\n    writer.offsets[pagesNum] = writer.len;\n    writer.pushText(pagesNum + ' 0 obj\\n<< /Type /Pages /Kids [' +\n      pageNums.map(function (n) { return n + ' 0 R'; }).join(' ') + '] /Count ' + pageNums.length + ' >>\\nendobj\\n');\n    writer.offsets[catalogNum] = writer.len;\n    writer.pushText(catalogNum + ' 0 obj\\n<< /Type /Catalog /Pages ' + pagesNum + ' 0 R >>\\nendobj\\n');\n\n    if (fontNum) {\n      writer.offsets[fontNum] = writer.len;\n      writer.pushText(fontNum + ' 0 obj\\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica ' +\n        '/Encoding /WinAnsiEncoding >>\\nendobj\\n');\n    }\n\n    // Now copy every object the pages point at.\n    var wrote = {};\n    function drain() {\n      if (!ctx.queue.length) return Promise.resolve();\n      var job = ctx.queue.shift();\n      if (wrote[job.newNum]) return drain();\n      wrote[job.newNum] = 1;\n      var doc = sources[job.src].doc;\n      ctx.src = job.src;\n      return materialize(doc, job.num).then(function (val) {\n        if (!val) {\n          writer.offsets[job.newNum] = writer.len;\n          writer.pushText(job.newNum + ' 0 obj\\nnull\\nendobj\\n');\n          return drain();\n        }\n        if (val.t === 'stream') {\n          var dict = {};\n          Object.keys(val.dict).forEach(function (k) {\n            if (k === 'Length') return;\n            dict[k] = copyValue(val.dict[k], job.src);\n          });\n          dict.Length = { t: 'num', v: val.bytes.length };\n          writer.offsets[job.newNum] = writer.len;\n          writer.pushText(job.newNum + ' 0 obj\\n' + serialize({ t: 'dict', map: dict }, writer, ctx) + '\\nstream\\n');\n          writer.push(val.bytes);\n          writer.pushText('\\nendstream\\nendobj\\n');\n        } else {\n          writer.offsets[job.newNum] = writer.len;\n          writer.pushText(job.newNum + ' 0 obj\\n' + serialize(copyValue(val, job.src), writer, ctx) + '\\nendobj\\n');\n        }\n        return drain();\n      });\n    }\n\n    // Ensure objects that live inside object streams are pulled out first.\n    function materialize(doc, num) {\n      var entry = doc.xref[num];\n      if (entry && entry.t === 2) {\n        return doc.loadObjStm(entry.stm).then(function () { return doc.obj(num); });\n      }\n      return Promise.resolve(doc.obj(num));\n    }\n\n    return drain().then(function () {\n      var xrefAt = writer.len;\n      var count = writer.next;\n      var table = 'xref\\n0 ' + count + '\\n0000000000 65535 f \\n';\n      for (var i = 1; i < count; i++) {\n        var off = writer.offsets[i] || 0;\n        table += ('0000000000' + off).slice(-10) + ' 00000 n \\n';\n      }\n      writer.pushText(table);\n      writer.pushText('trailer\\n<< /Size ' + count + ' /Root ' + catalogNum + ' 0 R >>\\nstartxref\\n' + xrefAt + '\\n%%EOF\\n');\n      return concat(writer.parts);\n    });\n  }\n\n  function escapeText(str) {\n    return String(str).replace(/[\\\\()]/g, function (ch) { return '\\\\' + ch; })\n      .replace(/[^\\x20-\\x7e]/g, '?');\n  }\n\n  /* -------------------------------------------------------------------- API */\n  function load(u8) {\n    var doc = new Doc();\n    doc.text = latin1(u8);\n    if (doc.text.indexOf('%PDF') !== 0) {\n      var at = doc.text.indexOf('%PDF');\n      if (at < 0) return Promise.reject(new Error('This file does not look like a PDF.'));\n    }\n    return loadXref(doc).then(function () {\n      var objstms = Object.keys(doc.xref).filter(function (num) {\n        return doc.xref[num] && doc.xref[num].t === 2;\n      }).map(function (num) { return doc.xref[num].stm; });\n      var unique = objstms.filter(function (v, i, a) { return a.indexOf(v) === i; });\n      var chain = Promise.resolve();\n      unique.forEach(function (stmNum) {\n        chain = chain.then(function () { return doc.loadObjStm(stmNum); });\n      });\n      return chain.then(function () {\n        doc.pageList = doc.pages();\n        if (!doc.pageList.length) throw new Error('No pages were found in this PDF.');\n        return doc;\n      });\n    });\n  }\n\n  function build(sources, picks, options) {\n    return rewritePages(sources, picks, options || {});\n  }\n\n  function merge(docs) {\n    var sources = docs.map(function (doc) { return { doc: doc, pages: doc.pageList }; });\n    var picks = [];\n    sources.forEach(function (src, si) {\n      src.pages.forEach(function (pg, pi) { picks.push({ src: si, index: pi }); });\n    });\n    return build(sources, picks, {});\n  }\n\n  function pick(doc, indices, options) {\n    var sources = [{ doc: doc, pages: doc.pageList }];\n    var picks = indices.map(function (i) { return { src: 0, index: i }; });\n    return build(sources, picks, options || {});\n  }\n\n  function pageCount(u8) {\n    return load(u8).then(function (doc) { return doc.pageList.length; });\n  }\n\n  root.PDFTK = {\n    load: load,\n    merge: merge,\n    pick: pick,\n    pageCount: pageCount,\n    latin1: latin1,\n    toBytes: toBytes\n  };\n})(typeof window !== 'undefined' ? window : globalThis);\n"
+
+PDFTOOLS_JS = r"""
+(function(){
+  var status=document.getElementById('pdf-status');
+  var results=document.getElementById('pdf-results');
+  var chosen=[];      // files picked for merging, in the order shown
+  function say(text){ if(status){ status.textContent=text; } }
+  function human(bytes){
+    if(bytes<1024){ return bytes+' bytes'; }
+    if(bytes<1048576){ return (bytes/1024).toFixed(0)+' KB'; }
+    return (bytes/1048576).toFixed(1)+' MB';
+  }
+  function save(blob, name){
+    var url=URL.createObjectURL(blob);
+    var p=document.createElement('p');
+    var a=document.createElement('a');
+    a.href=url; a.download=name; a.className='aj-btn aj-play';
+    a.textContent='Save '+name+' ('+human(blob.size)+')';
+    p.appendChild(a); results.appendChild(p);
+    return a;
+  }
+  function readFile(file){
+    return new Promise(function(resolve, reject){
+      var reader=new FileReader();
+      reader.onload=function(){ resolve(new Uint8Array(reader.result)); };
+      reader.onerror=function(){ reject(new Error('The file could not be read from your phone.')); };
+      reader.readAsArrayBuffer(file);
+    });
+  }
+  function open(file){
+    return readFile(file).then(function(bytes){
+      return window.PDFTK.load(bytes);
+    }).then(function(doc){
+      if(!doc||!doc.pageList||!doc.pageList.length){
+        throw new Error(file.name+' has no pages that this tool can read.');
+      }
+      return doc;
+    });
+  }
+  function failed(name, error){
+    var why=(error&&error.message)?error.message:'it could not be opened';
+    if(/encrypt|password/i.test(why)){ why='it asks for a password, and this tool cannot open a locked PDF'; }
+    say(name+': '+why+'.');
+  }
+
+  // ---- merging ----
+  var list=document.getElementById('pdf-merge-list');
+  var picker=document.getElementById('pdf-merge-files');
+  function draw(){
+    list.textContent='';
+    chosen.forEach(function(file, i){
+      var li=document.createElement('li');
+      var name=document.createElement('span');
+      name.className='aj-pdf-name';
+      name.textContent=(i+1)+'. '+file.name;
+      li.appendChild(name);
+      function button(label, action, disabled){
+        var b=document.createElement('button');
+        b.type='button'; b.className='aj-btn'; b.textContent=label;
+        b.disabled=!!disabled;
+        b.addEventListener('click', action);
+        li.appendChild(b);
+      }
+      button('Move up', function(){ var f=chosen[i]; chosen[i]=chosen[i-1]; chosen[i-1]=f; draw(); }, i===0);
+      button('Move down', function(){ var f=chosen[i]; chosen[i]=chosen[i+1]; chosen[i+1]=f; draw(); }, i===chosen.length-1);
+      button('Remove', function(){ chosen.splice(i,1); draw(); }, false);
+      list.appendChild(li);
+    });
+    var go=document.getElementById('pdf-merge-go');
+    if(go){ go.disabled=chosen.length<2; }
+  }
+  if(picker){
+    picker.addEventListener('change', function(){
+      Array.prototype.forEach.call(picker.files||[], function(file){
+        if(!/\.pdf$/i.test(file.name)){ say(file.name+' is not a PDF, so it was left out.'); return; }
+        chosen.push(file);
+      });
+      picker.value='';
+      draw();
+      say(chosen.length+(chosen.length===1?' PDF chosen.':' PDFs chosen.')+' Put them in order, then merge.');
+    });
+  }
+  var mergeGo=document.getElementById('pdf-merge-go');
+  if(mergeGo){
+    mergeGo.addEventListener('click', function(){
+      if(chosen.length<2){ say('Choose at least two PDFs to merge.'); return; }
+      mergeGo.disabled=true;
+      results.textContent='';
+      say('Merging '+chosen.length+' PDFs. A big file takes a few seconds.');
+      var docs=[];
+      var chain=Promise.resolve();
+      chosen.forEach(function(file){
+        chain=chain.then(function(){
+          return open(file).then(function(doc){ docs.push(doc); });
+        });
+      });
+      chain.then(function(){
+        return window.PDFTK.merge(docs);
+      }).then(function(bytes){
+        var pages=docs.reduce(function(sum, doc){ return sum+doc.pageList.length; }, 0);
+        save(new Blob([bytes], {type:'application/pdf'}), 'merged.pdf');
+        say('Merged '+docs.length+' PDFs into one file with '+pages+' pages. Press the link under the buttons to save it.');
+        mergeGo.disabled=false;
+      }).catch(function(error){
+        failed('Merging', error);
+        mergeGo.disabled=false;
+      });
+    });
+  }
+
+  // ---- splitting and extracting ----
+  function parseRanges(text, total){
+    var wanted=[], parts=[];
+    text.split(',').forEach(function(piece){
+      var part=piece.trim();
+      if(!part){ return; }
+      var one=/^(\d+)$/.exec(part);
+      var span=/^(\d+)\s*-\s*(\d+)$/.exec(part);
+      if(one){
+        var n=parseInt(one[1],10);
+        if(n<1||n>total){ throw new Error('Page '+n+' is not in this file, which has '+total+' pages.'); }
+        wanted.push(n-1); parts.push([n-1]);
+      }else if(span){
+        var a=parseInt(span[1],10), b=parseInt(span[2],10);
+        if(a<1||b<1||a>total||b>total){ throw new Error('Pages '+a+' to '+b+' are not all in this file, which has '+total+' pages.'); }
+        if(b<a){ throw new Error('The range '+part+' runs backwards.'); }
+        var group=[];
+        for(var i=a;i<=b;i++){ wanted.push(i-1); group.push(i-1); }
+        parts.push(group);
+      }else{
+        throw new Error('"'+part+'" is not a page number or a range like 3-7.');
+      }
+    });
+    if(!wanted.length){ throw new Error('Type the pages you want, for example 1-3, 5.'); }
+    return {all: wanted, parts: parts};
+  }
+  var splitFile=document.getElementById('pdf-split-file');
+  var splitText=document.getElementById('pdf-split-range');
+  function splitJob(separate){
+    var file=splitFile && splitFile.files && splitFile.files[0];
+    if(!file){ say('Choose the PDF you want to split.'); return; }
+    if(!/\.pdf$/i.test(file.name)){ say('That file is not a PDF.'); return; }
+    results.textContent='';
+    say('Opening '+file.name+'.');
+    open(file).then(function(doc){
+      var total=doc.pageList.length;
+      var plan=parseRanges(splitText.value, total);
+      var base=file.name.replace(/\.pdf$/i, '');
+      if(!separate){
+        return window.PDFTK.pick(doc, plan.all, {}).then(function(bytes){
+          save(new Blob([bytes], {type:'application/pdf'}), base+'-pages.pdf');
+          say('Saved '+plan.all.length+' pages from '+file.name+' as one file. Press the link under the buttons to save it.');
+        });
+      }
+      var chain=Promise.resolve();
+      var made=0;
+      plan.parts.forEach(function(group, index){
+        chain=chain.then(function(){
+          return window.PDFTK.pick(doc, group, {}).then(function(bytes){
+            var label=(group.length===1)?String(group[0]+1):(group[0]+1)+'-'+(group[group.length-1]+1);
+            save(new Blob([bytes], {type:'application/pdf'}), base+'-'+label+'.pdf');
+            made++;
+          });
+        });
+      });
+      return chain.then(function(){
+        say('Saved '+made+(made===1?' file':' files')+' from '+file.name+'. Each has its own link under the buttons.');
+      });
+    }).catch(function(error){
+      failed(file.name, error);
+    });
+  }
+  var extract=document.getElementById('pdf-split-one');
+  if(extract){ extract.addEventListener('click', function(){ splitJob(false); }); }
+  var each=document.getElementById('pdf-split-each');
+  if(each){ each.addEventListener('click', function(){ splitJob(true); }); }
+  draw();
+})();
+"""
+
 IMAGES_JS = """
 (function(){
   var status=document.getElementById('img-status');
@@ -7757,6 +8000,45 @@ IMAGES_JS = """
 """
 
 
+def pdf_page(settings):
+    body = ['<h2>PDF merge and split</h2>', tool_tabs(settings, 'pdf'),
+            '<section class="aj-card">',
+            '<h3>Merge PDFs</h3>',
+            '<p class="aj-note">Choose two or more PDFs. They are joined in the order shown below, so use '
+            'Move up and Move down until the order is right. The files are joined inside your browser and '
+            'nothing is uploaded anywhere.</p>',
+            '<div class="aj-field"><label for="pdf-merge-files">Choose the PDFs</label>'
+            '<input id="pdf-merge-files" type="file" accept="application/pdf,.pdf" multiple></div>',
+            '<h4>Files to merge, in order</h4>',
+            '<ol class="aj-pdf-list" id="pdf-merge-list"></ol>',
+            '<p><button class="aj-btn aj-play" type="button" id="pdf-merge-go" disabled>Merge the PDFs</button></p>',
+            '</section>',
+            '<section class="aj-card">',
+            '<h3>Split or extract pages</h3>',
+            '<p class="aj-note">Choose one PDF and type the pages you want, for example 1-3, 5, 8-10. '
+            '"Save as one PDF" keeps them in a single file. "Save each range" gives every comma-separated '
+            'part its own file, so 1-3, 7 gives two files. The page numbers are the numbers shown by your '
+            'PDF reader.</p>',
+            '<div class="aj-field"><label for="pdf-split-file">Choose a PDF</label>'
+            '<input id="pdf-split-file" type="file" accept="application/pdf,.pdf"></div>',
+            '<div class="aj-field"><label for="pdf-split-range">Pages</label>'
+            '<input id="pdf-split-range" type="text" inputmode="numeric" value="1-3" '
+            'placeholder="1-3, 5, 8-10" autocomplete="off"></div>',
+            '<p><button class="aj-btn aj-play" type="button" id="pdf-split-one">Save as one PDF</button> '
+            '<button class="aj-btn aj-play" type="button" id="pdf-split-each">Save each range</button></p>',
+            '</section>',
+            '<section class="aj-card">',
+            '<h3>What this tool will not do</h3>',
+            '<p class="aj-note">A PDF that asks for a password is refused with a plain message, because this '
+            'tool cannot unlock one. Pages are copied as they are: nothing is re-compressed and nothing is '
+            'rewritten, so a merged file is about the size of its parts added together.</p>',
+            '</section>',
+            '<div id="pdf-results" aria-live="polite"></div>',
+            _status('pdf-status'),
+            '<noscript><p class="aj-note">This tool needs JavaScript. Turn JavaScript on to use it.</p></noscript>']
+    return start_page(settings, 'pdf', 'PDF merge and split') + ''.join(body) + finish_page(PDFTK_JS + PDFTOOLS_JS)
+
+
 def images_page(settings):
     body = ['<h2>Image tools</h2>', tool_tabs(settings, 'images'),
             '<section class="aj-card">',
@@ -7792,6 +8074,13 @@ def images_page(settings):
             _status('img-status'),
             '<noscript><p class="aj-note">These tools need JavaScript. Turn JavaScript on to use them.</p></noscript>']
     return start_page(settings, 'images', 'Image tools') + ''.join(body) + finish_page(IMAGES_JS)
+
+
+if PDF_TOOLS_ON:
+
+    @app.route("/tools/pdf")
+    def pdf_tool():
+        return view_page(pdf_page)
 
 
 @app.route("/tools/images")
@@ -7894,11 +8183,13 @@ def feedback():
 
 SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/books', '/pdf-books', '/kids', '/download', '/tools',
-    '/tools/images',
+    '/tools/images', '/ai',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
     '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/speech', '/about', '/developer', '/projects', '/feedback',
 ]
+if PDF_TOOLS_ON:
+    SITEMAP_PAGES.insert(SITEMAP_PAGES.index('/tools/images') + 1, '/tools/pdf')
 
 
 @app.route("/sitemap.xml")

@@ -2498,6 +2498,54 @@ def select_box(id_, label, options, selected, disabled=False):
                 for value, text in options) + '</select></div>')
 
 
+PASTE_JS = r"""
+(function(){
+  // One Paste button, used by every text box that asks for it with data-paste-target.
+  var buttons=document.querySelectorAll('[data-paste-target]');
+  if(!buttons.length){ return; }
+  function say(id, text){
+    var node=id?document.getElementById(id):null;
+    if(node){ node.textContent=text; }
+  }
+  function label(button){
+    return button.getAttribute('data-paste-label')||'the box';
+  }
+  Array.prototype.forEach.call(buttons, function(button){
+    button.addEventListener('click', function(){
+      var box=document.getElementById(button.getAttribute('data-paste-target'));
+      var statusId=button.getAttribute('data-paste-status')||'';
+      if(!box){ return; }
+      var name=label(button);
+      if(!navigator.clipboard || !navigator.clipboard.readText){
+        say(statusId, 'This phone did not allow reading the clipboard. Long-press ' + name + ' and choose Paste.');
+        return;
+      }
+      navigator.clipboard.readText().then(function(text){
+        text=(text||'');
+        if(!text){ say(statusId, 'The clipboard is empty, so nothing was pasted.'); return; }
+        var had=box.value && box.value.trim().length>0;
+        if(had){
+          var joiner=/\s$/.test(box.value) ? '' : ' ';
+          box.value=box.value+joiner+text;
+        } else {
+          box.value=text;
+        }
+        var count=text.length;
+        var message='Pasted ' + count + (count===1?' character':' characters') + '. '
+            + (had?'The box already had words, so the clipboard was added after them.':'')
+            + (box.maxLength>0 && box.value.length>box.maxLength?' The box now holds more than it can speak at once.':'');
+        try{ box.dispatchEvent(new Event('input', {bubbles:true})); }catch(e){}
+        box.focus();
+        // The page's own input handler clears the status line, so the message is set after it.
+        setTimeout(function(){ say(statusId, message); }, 40);
+      }).catch(function(){
+        say(statusId, 'This phone did not allow reading the clipboard. Long-press ' + name + ' and choose Paste.');
+      });
+    });
+  });
+})();
+"""
+
 def public_page(settings):
     languages = enabled_languages(settings) or LANGUAGES
     default_lang = pick_default(settings['default_language'], [row[0] for row in languages])
@@ -2519,7 +2567,13 @@ def public_page(settings):
                  '<div class="aj-field"><label for="aj-text">Text to speak</label>'
                  f'<textarea id="aj-text" rows="6" maxlength="{MAX_CHARS}" aria-describedby="aj-text-hint"></textarea>'
                  f'<p class="aj-hint" id="aj-text-hint">Up to {MAX_CHARS} characters</p>'
-                 f'<p class="aj-counter" id="aj-counter" aria-hidden="true">0 of {MAX_CHARS} characters</p></div>')
+                 f'<p class="aj-counter" id="aj-counter" aria-hidden="true">0 of {MAX_CHARS} characters</p>'
+                 '<p><button class="aj-btn" type="button" id="aj-paste" data-paste-target="aj-text" '
+                 'data-paste-status="aj-status" data-paste-label="the text box" '
+                 'aria-describedby="aj-paste-help">Paste</button></p>'
+                 '<p class="aj-hint" id="aj-paste-help">Puts whatever is on your clipboard into the box above. '
+                 'If the box already has words, they are kept and the clipboard goes after them.</p>'
+                 '</div>')
     parts.append('<div class="aj-two aj-actions">')
     for key, id_, label, colour, kind in (('show_play', 'aj-play', 'Play', settings['play_color'], 'submit'),
                                               ('show_download', 'aj-download', 'Download the voice', settings['download_color'], 'button')):
@@ -2569,7 +2623,7 @@ def public_page(settings):
     parts.append('<div class="aj-alert" id="aj-alert" role="alert"></div>'
                  '<div class="aj-status" id="aj-status" role="status" aria-live="polite" aria-atomic="true"></div>'
                  '<audio id="aj-audio" controls hidden preload="none" aria-label="Speech audio player"></audio></form></section>')
-    return ''.join(parts) + finish_page(PUBLIC_JS)
+    return ''.join(parts) + finish_page(PUBLIC_JS + PASTE_JS)
 
 
 # Read-only music sources. Audio goes directly from the source to the browser.
@@ -7912,7 +7966,12 @@ def video_page(settings):
             'words on screen and the voice reading them. The words go to the voice service on this site and to '
             'nobody else; the video itself is made on your phone.</p>',
             '<div class="aj-field"><label for="video-text">Words for the video</label>'
-            '<textarea id="video-text" rows="4" maxlength="900"></textarea></div>',
+            '<textarea id="video-text" rows="4" maxlength="900"></textarea>'
+            '<p><button class="aj-btn" type="button" id="video-paste" data-paste-target="video-text" '
+            'data-paste-status="video-status" data-paste-label="the words box" '
+            'aria-describedby="video-paste-help">Paste</button></p>'
+            '<p class="aj-hint" id="video-paste-help">Puts whatever is on your clipboard into the box. If the '
+            'box already has words, they are kept and the clipboard goes after them.</p></div>',
             '<div class="aj-field"><label for="video-lang">Voice</label>'
             '<select id="video-lang">'
             '<option value="ml-IN" selected>Malayalam</option>'
@@ -7932,7 +7991,7 @@ def video_page(settings):
             '<video id="video-preview" controls playsinline hidden style="display:block;width:100%;max-width:340px;height:auto"></video></div>',
             '</section>',
             _status('video-status')]
-    return (start_page(settings, 'ai', 'Video Generator') + ''.join(body) + finish_page(VIDEO_JS))
+    return (start_page(settings, 'ai', 'Video Generator') + ''.join(body) + finish_page(VIDEO_JS + PASTE_JS))
 
 
 @app.route("/ai/video")

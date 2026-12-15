@@ -3829,6 +3829,15 @@ PDF_JS = """
     var sub=[book.creator,book.year].filter(function(v){return !!v;}).join(' - ');
     meta.appendChild(make('p',null,sub||'Internet Archive'));
     var actions=make('div','aj-pdf-actions');
+    var play=make('button','aj-btn aj-play','Play');
+    play.type='button';
+    play.setAttribute('aria-label','Read '+book.title+' aloud in '+langEl.options[langEl.selectedIndex].text);
+    play.addEventListener('click',function(){ toggleRead(li,book,play,stop); });
+    var stop=make('button','aj-btn aj-stop','Stop');
+    stop.type='button'; stop.hidden=true;
+    stop.setAttribute('aria-label','Stop reading '+book.title);
+    stop.addEventListener('click',function(){ stopRead(true); });
+    actions.appendChild(play); actions.appendChild(stop);
     var open=make('a','aj-btn aj-play','Open');
     open.href=book.pdf; open.target='_blank'; open.rel='noopener';
     open.setAttribute('aria-label','Open '+book.title+' as a PDF in a new tab');
@@ -3877,7 +3886,165 @@ PDF_JS = """
       .catch(function(){ setStatus('The book list could not load. Choose the language again to retry.'); moreBtn.hidden=true; })
       .then(function(){ clearTimeout(slowTimer); busy=false; moreBtn.disabled=false; });
   }
-  langEl.addEventListener('change', function(){ load(true); });
+  var LANG_CODE={ml:'ml-IN', hi:'hi-IN', ta:'ta-IN', en:'en-IN'};
+  var reader={book:null, row:null, play:null, stop:null, code:'', name:'', queue:[], next:null, busy:false, active:false, voice:null};
+  function voicesReady(cb){
+    if(!('speechSynthesis' in window)){ cb(null); return; }
+    var voices=window.speechSynthesis.getVoices();
+    if(voices&&voices.length){ cb(voices); return; }
+    var done=false;
+    function finish(){ if(done){return;} done=true; cb(window.speechSynthesis.getVoices()); }
+    window.speechSynthesis.onvoiceschanged=finish;
+    setTimeout(finish, 1500);
+  }
+  function pickVoice(voices, code){
+    if(!voices){return null;}
+    var exact=voices.filter(function(v){return v.lang&&v.lang.toLowerCase()===code.toLowerCase();});
+    if(exact.length){return exact[0];}
+    var base=code.split('-')[0].toLowerCase();
+    var near=voices.filter(function(v){return v.lang&&v.lang.toLowerCase().split('-')[0]===base;});
+    return near.length?near[0]:null;
+  }
+  function stopRead(announce){
+    var was=reader.book;
+    try{ window.speechSynthesis.cancel(); }catch(e){}
+    reader.queue=[]; reader.next=null; reader.active=false; reader.busy=false;
+    if(reader.row){ if(reader.stop){reader.stop.hidden=true;} if(reader.play){reader.play.textContent='Play';} }
+    var title=was?was.title:'';
+    reader.book=null; reader.row=null; reader.play=null; reader.stop=null;
+    if(announce&&title){ setStatus('Stopped reading '+title+'.'); }
+  }
+  function scriptRange(code){
+    if(code.indexOf('ml')===0){ return [0x0D00,0x0D7F]; }
+    if(code.indexOf('hi')===0){ return [0x0900,0x097F]; }
+    if(code.indexOf('ta')===0){ return [0x0B80,0x0BFF]; }
+    return null;
+  }
+  // A scan whose OCR came out as Latin gibberish is not worth reading aloud in Malayalam,
+  // Hindi or Tamil, so a chunk has to actually contain that script to be spoken.
+  function looksReadable(text, code){
+    if(!text){ return false; }
+    var range=scriptRange(code||'');
+    var total=0, inScript=0, latin=0;
+    for(var i=0;i<text.length;i++){
+      var c=text.charCodeAt(i);
+      if(c<=32){ continue; }
+      total++;
+      if(range&&c>=range[0]&&c<=range[1]){ inScript++; }
+      if((c>=65&&c<=90)||(c>=97&&c<=122)){ latin++; }
+    }
+    if(!total){ return false; }
+    if(range){ return inScript/total>0.2; }
+    return latin/total>0.5;
+  }
+  function splitText(text){
+    var parts=text.replace(/\\r/g,'').split(/(?<=[.!?])\s+/);
+    var out=[], buf='';
+    parts.forEach(function(part){
+      if((buf+' '+part).length>700){ if(buf){out.push(buf);} buf=part; }
+      else { buf=buf?buf+' '+part:part; }
+    });
+    if(buf){out.push(buf);}
+    return out;
+  }
+  function speakNext(){
+    if(!reader.active){return;}
+    if(!reader.queue.length){
+      if(reader.next==null){ setStatus('Finished reading '+reader.book.title+'.'); stopRead(false); return; }
+      fetchChunk(); return;
+    }
+    var piece=reader.queue.shift();
+    var utter=new SpeechSynthesisUtterance(piece);
+    utter.lang=reader.code;
+    if(reader.voice){ utter.voice=reader.voice; }
+    utter.rate=0.95;
+    utter.onend=function(){ if(reader.active){ speakNext(); } };
+    utter.onerror=function(){
+      if(reader.active){
+        setStatus('Reading stopped. The phone voice failed part way through '+reader.book.title+'.');
+        stopRead(false);
+      }
+    };
+    try{ window.speechSynthesis.speak(utter); }
+    catch(e){ setStatus('This phone would not read the book aloud.'); stopRead(false); }
+  }
+  function fetchChunk(){
+    if(!reader.active||reader.busy){return;}
+    reader.busy=true;
+    fetch('/api/booktext?id='+encodeURIComponent(reader.book.id)+'&file='+encodeURIComponent(reader.book.text)+'&start='+(reader.next||0))
+      .then(function(r){return r.json();})
+      .then(function(data){
+        reader.busy=false;
+        if(!reader.active){return;}
+        if(!data||!data.ok){
+          setStatus('The book text could not be read, so '+reader.book.title+' cannot be read aloud here.');
+          stopRead(false);
+          return;
+        }
+        var pieces=splitText(data.text||'').filter(function(piece){ return looksReadable(piece, reader.code); });
+        if(!pieces.length){
+          reader.next=data.next;
+          if(reader.next==null){
+            setStatus('The text in this scan is too poor to read aloud. Open the PDF to read it.');
+            stopRead(false);
+            return;
+          }
+          reader.emptyFetches=(reader.emptyFetches||0)+1;
+          if(reader.emptyFetches>4){
+            setStatus('The text in this scan is too poor to read aloud. Open the PDF to read it.');
+            stopRead(false);
+            return;
+          }
+          fetchChunk();
+          return;
+        }
+        reader.emptyFetches=0;
+        reader.next=data.next;
+        reader.queue=reader.queue.concat(pieces);
+        speakNext();
+      })
+      .catch(function(){
+        reader.busy=false;
+        if(reader.active){
+          setStatus('The book text could not be read, so it cannot be read aloud here.');
+          stopRead(false);
+        }
+      });
+  }
+  function toggleRead(row, book, play, stop){
+    if(reader.active && reader.book && reader.book.id===book.id){
+      if(window.speechSynthesis.paused){
+        window.speechSynthesis.resume(); play.textContent='Pause';
+        setStatus('Reading '+book.title+' aloud in '+reader.name+'.');
+      } else {
+        window.speechSynthesis.pause(); play.textContent='Resume';
+        setStatus('Paused '+book.title+'.');
+      }
+      return;
+    }
+    stopRead(false);
+    var code=LANG_CODE[langEl.value]||'';
+    var name=langEl.options[langEl.selectedIndex].text;
+    if(!('speechSynthesis' in window)){ setStatus('This browser cannot read text aloud.'); return; }
+    if(!code){ setStatus('There is no reading voice set for this language.'); return; }
+    if(!book.text){
+      setStatus('This book has no text file on archive.org, so it cannot be read aloud. Open the PDF to read it.');
+      return;
+    }
+    voicesReady(function(voices){
+      var voice=pickVoice(voices, code);
+      if(!voice){
+        setStatus('This phone has no '+name+' voice, so '+book.title+' cannot be read aloud here. Open the PDF to read it.');
+        return;
+      }
+      reader={book:book, row:row, play:play, stop:stop, code:code, name:name, queue:[], next:0, busy:false, active:true, voice:voice};
+      if(stop){ stop.hidden=false; }
+      play.textContent='Pause';
+      setStatus('Reading '+book.title+' aloud in '+name+'. The text is machine-read from the scan, so some words will sound wrong.');
+      fetchChunk();
+    });
+  }
+  langEl.addEventListener('change', function(){ stopRead(false); load(true); });
   moreBtn.addEventListener('click', function(){ page=page+1; load(false); });
   load(true);
 })();
@@ -3899,6 +4066,8 @@ def pdf_books_page(settings):
              '<p><button class="aj-btn" type="button" id="pdf-more" hidden>Load more</button></p>',
              '<p class="aj-note">Books come from the Internet Archive. Open shows the PDF in a new tab, '
              'and Download saves it.</p>',
+             '<p class="aj-note">Play reads the text that archive.org stores with each scan, in the book own '
+             'language. It is machine-read, so Malayalam, Hindi and Tamil will mispronounce in places.</p>',
              '<noscript><p class="aj-note">The PDF book list needs JavaScript. Turn JavaScript on to browse '
              'the books.</p></noscript>',
              '</section>']
@@ -4523,6 +4692,23 @@ def song_tracks(religion, item, deadline, language=None):
                        'url': 'https://archive.org/download/' + item['id'] + '/' + urllib.parse.quote(name)}))
     found.sort(key=lambda pair: pair[0])
     tracks = [track for _, track in found]
+    # An item can be tagged Malayalam and still hold Hindi tracks, so the language test is
+    # repeated on each track's own title. A track that names another language is dropped
+    # unless it also names the one that was asked for.
+    if language:
+        own_words = SONGS_LANGUAGE_MARKERS.get(language, ())
+        other_words = [word for other, words in SONGS_LANGUAGE_MARKERS.items() if other != language
+                       for word in words]
+        keep = []
+        for track in tracks:
+            low = track['title'].casefold()
+            if any(word in low for word in own_words):
+                keep.append(track)
+            elif any(word in low for word in other_words):
+                continue
+            else:
+                keep.append(track)
+        tracks = keep
     # Some uploads put the album name in every file's title, so every track would read the
     # same. Where a title repeats, the file name is the real track name.
     seen_titles = {}
@@ -7592,6 +7778,43 @@ def images_page(settings):
 @app.route("/tools/images")
 def images_tool():
     return view_page(images_page)
+
+
+@app.route('/api/booktext')
+def booktext_api():
+    """A slice of a book's OCR text, read through this server so the browser has no CORS problem."""
+    if not load_settings()['site_open']:
+        return _json({'ok': False}, 503)
+    identifier = (request.args.get('id') or '').strip()
+    name = (request.args.get('file') or '').strip()
+    start = request.args.get('start', type=int) or 0
+    if not re.fullmatch(r'[A-Za-z0-9._-]{1,200}', identifier):
+        return _json({'ok': False, 'error': 'bad id'}, 400)
+    if not name.lower().endswith('_djvu.txt') or '/' in name or '\\' in name or len(name) > 220:
+        return _json({'ok': False, 'error': 'bad file'}, 400)
+    if start < 0 or start > 40000000:
+        return _json({'ok': False, 'error': 'bad start'}, 400)
+    chunk = 12000
+    url = ('https://archive.org/download/' + urllib.parse.quote(identifier) + '/'
+           + urllib.parse.quote(name))
+    request_obj = urllib.request.Request(url, headers={
+        'Range': 'bytes=' + str(start) + '-' + str(start + chunk - 1),
+        'User-Agent': 'AJ-Library/1.0'})
+    try:
+        with urllib.request.urlopen(request_obj, timeout=9.0) as response:
+            raw = response.read(chunk)
+            total = None
+            found = re.search(r'/(\d+)$', response.headers.get('Content-Range') or '')
+            if found:
+                total = int(found.group(1))
+            elif response.headers.get('Content-Length'):
+                total = start + int(response.headers['Content-Length'])
+    except Exception:
+        return _json({'ok': False, 'error': 'the book text could not be read'}, 502)
+    nxt = start + len(raw)
+    more = bool(total) and nxt < total
+    return _json({'ok': True, 'text': raw.decode('utf-8', 'replace'),
+                  'next': nxt if more else None, 'total': total})
 
 
 @app.route('/api/pdfbooks')

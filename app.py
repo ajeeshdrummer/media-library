@@ -1290,7 +1290,10 @@ h3{font-size:1rem;margin:14px 0 0;color:#C7D3DF}
 .aj-head-balance{display:block;width:40px;height:1px}
 .aj-brand{text-align:center;min-width:0}
 .aj-brand h1,.aj-brand-name{font-size:clamp(1.4rem,5.6vw,1.8rem);margin:0;line-height:1.08;font-weight:800}
-.aj-meta{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:0 14px;margin:0}
+.aj-meta{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:2px 14px;margin:0}
+.aj-clock{display:flex;flex-direction:column;align-items:center;gap:1px;min-width:9ch}
+.aj-greeting{margin:0;font-size:.82rem;color:#c7d3df;line-height:1.2}
+.aj-clocktime{margin:0;font-size:.82rem;color:#9FB3C8;font-variant-numeric:tabular-nums;letter-spacing:.02em;line-height:1.2;min-width:8ch;text-align:center}
 /* The title rises and fades in once, the byline follows 180ms later, and the title keeps a
    very slow, low glow in the section colour. Only opacity and transform move, so nothing
    reflows and the tab bar cannot jump. The words are in the page from the first byte, so a
@@ -2177,6 +2180,42 @@ def section_for(key):
     return SECTION_OF.get(key, key if key in SECTION_NAMES else 'home')
 
 
+HEADER_CLOCK_JS = """
+(function(){
+  var clock=document.getElementById('aj-clock');
+  var readable=document.getElementById('aj-time-readable');
+  var greeting=document.getElementById('aj-greeting');
+  if(!clock||!greeting){ return; }
+  function two(n){ return n<10 ? '0'+n : String(n); }
+  function greetingFor(hour){
+    if(hour>=5 && hour<12){ return 'Good morning'; }
+    if(hour>=12 && hour<17){ return 'Good afternoon'; }
+    if(hour>=17 && hour<22){ return 'Good evening'; }
+    return 'Still up? Welcome back';
+  }
+  function spoken(date){
+    var hour=date.getHours(), minute=date.getMinutes();
+    var h12=hour%12; if(h12===0){ h12=12; }
+    return 'The time is '+h12+'.'+two(minute)+' '+(hour<12?'am':'pm')+'.';
+  }
+  var lastMinute=-1;
+  function tick(){
+    var now=new Date();
+    clock.textContent=two(now.getHours())+':'+two(now.getMinutes())+':'+two(now.getSeconds());
+    greeting.textContent=greetingFor(now.getHours());
+    // The readable line changes once a minute, and it is not a live region, so nothing is
+    // announced every second; a screen reader user reads the current time when they reach it.
+    if(now.getMinutes()!==lastMinute){
+      lastMinute=now.getMinutes();
+      readable.textContent=spoken(now);
+    }
+  }
+  tick();
+  window.setInterval(tick, 1000);
+})();
+"""
+
+
 def start_page(settings, here, title):
     return (_head(APP_TITLE + ' | ' + title, here, PAGE_META.get(here, ''))
             + '<body data-sec="' + section_for(here) + '"><div class="aj-top" aria-hidden="true"></div>'
@@ -2185,12 +2224,18 @@ def start_page(settings, here, title):
             '<div class="aj-headtop">' + AVATAR_MINI_HTML
             + '<div class="aj-brand"><p class="aj-brand-name">AJ Library</p></div>'
             '<span class="aj-head-balance" aria-hidden="true"></span></div>'
-            '<div class="aj-meta"><p class="aj-byline">Developed by Ajeesh</p></div>'
+            '<div class="aj-meta"><p class="aj-byline">Developed by Ajeesh</p>'
+            '<div class="aj-clock">'
+            '<p class="aj-greeting" id="aj-greeting">Welcome</p>'
+            '<p class="aj-clocktime" aria-hidden="true" id="aj-clock">--:--:--</p>'
+            '<p class="aj-sr" id="aj-time-readable"></p>'
+            '</div></div>'
             + _nav(settings, here) + '</header><main id="aj-main" tabindex="-1">'
             + ((HOME_TAGLINE_HTML + AVATAR_HTML) if here == 'home' else '')
             + '<script>' + (NAV_PREFETCH_JS % json.dumps(_prefetch_paths(settings, here))) + '</script>'
 
             '<script>' + FILE_DOWNLOAD_JS + '</script>'
+            '<script>' + HEADER_CLOCK_JS + '</script>'
             '<script>' + USERS_JS + '</script>')
 
 

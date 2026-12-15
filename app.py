@@ -44,7 +44,9 @@ MAX_BODY_BYTES = 20000
 
 API_BASE = (os.environ.get("GEMINI_API_BASE") or "https://generativelanguage.googleapis.com/v1beta").rstrip("/")
 TEXT_MODEL = (os.environ.get("TEXT_MODEL") or "gemini-3.8-flash").strip()
-TTS_MODEL = (os.environ.get("TTS_MODEL") or "gemini-3.8-flash-tts").strip()
+# Flash-Lite TTS first: Google's free tier counts requests, not minutes of audio, and Lite
+# allows far more requests a day than Flash. Flash is the fallback if Lite is unavailable.
+TTS_MODEL = (os.environ.get("TTS_MODEL") or "gemini-3.8-flash-lite-tts").strip()
 
 SETTINGS_PATH = os.environ.get("SETTINGS_PATH") or "/tmp/aj_tts_settings.json"
 USAGE_PATH = os.environ.get("USAGE_PATH") or "/tmp/aj_tts_usage.json"
@@ -609,7 +611,9 @@ def stamp(epoch):
 
 
 MSG = {
-    "no_key": "The speech service is not set up yet. Please tell the developer.",
+    "no_key": ("The Gemini key is missing or was not accepted, so the Gemini voice cannot be made. "
+               "Tell the developer to check GEMINI_API_KEY. The free standard voice and the Microsoft voice "
+               "still work."),
     "empty": "Type or paste some text first.",
     "too_long": "That text is too long. Please use %d characters or fewer." % MAX_CHARS,
     "quota": "The free limit is used up for now. Please try again later.",
@@ -637,7 +641,7 @@ TRANSLATE_SYSTEM = (
 )
 
 # The TTS model to try first, then the documented older one if the name is refused.
-TTS_FALLBACK_MODEL = (os.environ.get("TTS_FALLBACK_MODEL") or "gemini-3.1-flash-tts-preview").strip()
+TTS_FALLBACK_MODEL = (os.environ.get("TTS_FALLBACK_MODEL") or "gemini-3.8-flash-tts").strip()
 TEXT_FALLBACK_MODEL = (os.environ.get("TEXT_FALLBACK_MODEL") or "gemini-3.5-flash-lite").strip()
 DEBUG = clean_secret(os.environ.get("GEMINI_DEBUG")) in ("1", "true", "yes", "on")
 
@@ -915,14 +919,10 @@ def _tts_payloads(text, voice):
     speech_config = {"speech_config": [{"voice": voice}]}
     return [
         (
-            "interactions:mp3",
+            "interactions:wav",
             API_BASE + "/interactions",
-            {
-                "model": TTS_MODEL,
-                "input": structured,
-                "response_format": {"type": "audio", "mime_type": "audio/mp3", "delivery": "inline"},
-                "generation_config": speech_config,
-            },
+            {"model": TTS_MODEL, "input": structured, "response_format": {"type": "audio"},
+             "generation_config": speech_config},
         ),
         (
             "interactions:mp3-plain",
@@ -935,10 +935,14 @@ def _tts_payloads(text, voice):
             },
         ),
         (
-            "interactions:wav",
+            "interactions:mp3",
             API_BASE + "/interactions",
-            {"model": TTS_MODEL, "input": structured, "response_format": {"type": "audio"},
-             "generation_config": speech_config},
+            {
+                "model": TTS_MODEL,
+                "input": structured,
+                "response_format": {"type": "audio", "mime_type": "audio/mp3", "delivery": "inline"},
+                "generation_config": speech_config,
+            },
         ),
         (
             "generateContent:" + TTS_MODEL,
@@ -2553,7 +2557,8 @@ def public_page(settings):
                  'voice.</p>')
     parts.append('<p class="aj-hint" id="aj-cloud-hint"' + (' hidden' if default_engine == 'device' else '') + '>'
                  'Cloud voices sound better and are limited by a daily count. They translate the text into the '
-                 'chosen language first, then speak it.</p>')
+                 'chosen language first, then speak it. On Google free tier the text may be used to improve '
+                 'their products; the paid tier does not do that.</p>')
     if 'free' in engines:
         parts.append('<label id="aj-direct-label" class="aj-switch" hidden><input type="checkbox" id="aj-direct">'
                      'My text is already in the selected language. Read it without translation.</label>')
@@ -8855,6 +8860,9 @@ def api_speak():
         backup = free_speech(translated, lang_code, trace, deadline)
         if backup[0]:
             spare.append(engine)
+            # Keep the real reason so the page can say the key was missing rather than
+            # a vague "could not be made".
+            spare.append(result[4] or '')
             return backup
         return result
 
@@ -8876,8 +8884,13 @@ def api_speak():
         # it did not use.
         used_engine = "free"
         used_voice = "Standard voice"
-        message = ("The " + ENGINE_SHORT.get(spare[0], "chosen") + " voice could not be made just now, "
-                   "so this was read with the free standard voice. Press the audio player to listen.")
+        reason = str(spare[1] or '')
+        if 'key' in reason.lower():
+            message = ("The Gemini key is missing or was not accepted, so this was read with the free standard "
+                       "voice. Press the audio player to listen. Tell the developer to check GEMINI_API_KEY.")
+        else:
+            message = ("The " + ENGINE_SHORT.get(spare[0], "chosen") + " voice could not be made just now, "
+                       "so this was read with the free standard voice. Press the audio player to listen.")
     return _json(
         {
             "ok": True,

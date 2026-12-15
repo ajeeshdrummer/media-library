@@ -1546,8 +1546,14 @@ PUBLIC_JS = """
     if(deviceHint) deviceHint.hidden=!device;
     if(cloudHint) cloudHint.hidden=device;
   }
+  function downloadLabel(){
+    if (!dlBtn) return;
+    if (isDevice()) { dlBtn.textContent = 'Cannot save the phone voice. Choose a cloud voice.'; return; }
+    dlBtn.textContent = 'Download the voice';
+  }
   function invalidateAudio(){
     stopSpeech();
+    downloadLabel();
     if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl=null; }
     if (audioEl) { audioEl.pause(); audioEl.removeAttribute('src'); audioEl.hidden=true; }
     if (statusEl) statusEl.textContent='';
@@ -1598,7 +1604,7 @@ PUBLIC_JS = """
   textEl.addEventListener('input', invalidateAudio);
   if(voiceEl) voiceEl.addEventListener('change', invalidateAudio);
   if(direct) direct.addEventListener('change', invalidateAudio);
-  if (engineEl) engineEl.addEventListener('change', function(){ refreshVoices(false); });
+  if (engineEl) engineEl.addEventListener('change', function(){ refreshVoices(false); downloadLabel(); });
   if (langEl) langEl.addEventListener('change', function(){ refreshVoices(false); });
   if(textEl&&counter){
     textEl.addEventListener('input',function(){counter.textContent=textEl.value.length+' of '+textEl.maxLength+' characters';});
@@ -1693,7 +1699,10 @@ PUBLIC_JS = """
         blobUrl=URL.createObjectURL(blob);
         lastName=data.filename||'aj-speech.mp3';
         if(audioEl){audioEl.hidden=false;audioEl.src=blobUrl;var p=audioEl.play();if(p&&p.catch){p.catch(function(){});}}
-        var msg=(data.message||'Audio ready.')+' Spoken in '+data.language+'. Voice '+data.voice+'.'+(data.engine_name?(' Engine: '+data.engine_name+'.'):'');
+        // The same audio that was just played is what the download saves, so the button
+        // can say exactly how big the file is before he presses it.
+        if (dlBtn) { dlBtn.textContent = 'Download the voice (' + Math.max(1, Math.round(blob.size / 1024)) + ' KB)'; }
+        var msg=(data.message||'Audio ready.')+' Spoken in '+data.language+'. Voice '+data.voice+'.'+(data.engine_name?(' Engine: '+data.engine_name+'.'):'')+' Press Download the voice to keep this as a file.';
         setStatus(msg,'ok');
       });
     });
@@ -1766,6 +1775,7 @@ PUBLIC_JS = """
     }
   }
   if(isDevice()){refreshVoices(true);}
+  downloadLabel();
 })();
 """
 
@@ -1795,6 +1805,7 @@ PAGE_PATHS = {
     'tuner': '/tools/tuner', 'tap': '/tools/tap', 'decibel': '/tools/decibel',
     'recorder': '/tools/recorder', 'timer': '/tools/timer', 'words': '/tools/words',
     'password': '/tools/password', 'qr': '/tools/qr', 'convert': '/tools/converter', 'images': '/tools/images',
+    'audiocut': '/tools/audio-cut',
     'contrast': '/tools/contrast', 'dictate': '/tools/speech',
 }
 PAGE_META = {
@@ -2000,7 +2011,7 @@ AVATAR_HTML = ('<div class="aj-profile"><img class="aj-avatar" alt="Ajeesh" widt
 
 
 TOOL_KEYS = {'metronome', 'tone', 'tuner', 'tap', 'decibel', 'recorder', 'timer', 'words',
-             'password', 'qr', 'convert', 'contrast', 'dictate', 'images'}
+             'password', 'qr', 'convert', 'contrast', 'dictate', 'images', 'audiocut'}
 
 
 def _nav(settings, here):
@@ -2507,7 +2518,7 @@ def public_page(settings):
                  f'<p class="aj-counter" id="aj-counter" aria-hidden="true">0 of {MAX_CHARS} characters</p></div>')
     parts.append('<div class="aj-two aj-actions">')
     for key, id_, label, colour, kind in (('show_play', 'aj-play', 'Play', settings['play_color'], 'submit'),
-                                              ('show_download', 'aj-download', 'Download', settings['download_color'], 'button')):
+                                              ('show_download', 'aj-download', 'Download the voice', settings['download_color'], 'button')):
         if settings[key]:
             parts.append(f'<button class="aj-btn" id="{id_}" type="{kind}" style="background:{colour};color:{ink_on(colour)}"' + ('' if engines else ' disabled') + f'>{label}</button>')
     parts.append('</div><div class="aj-two aj-choices">')
@@ -2537,7 +2548,9 @@ def public_page(settings):
         parts.append('<input type="hidden" id="aj-engine" value="' + esc(default_engine) + '">')
     parts.append('<p class="aj-hint" id="aj-device-hint"' + ('' if default_engine == 'device' else ' hidden') + '>'
                  'The device voice is free and unlimited. It reads your text exactly as you typed it, without '
-                 'translating it, and it cannot be saved as a file.</p>')
+                 'translating it. The phone does not hand its own speech to the page as audio, so a device-voice '
+                 'clip cannot be saved as a file. Choose Gemini, Google or Microsoft Edge to download the '
+                 'voice.</p>')
     parts.append('<p class="aj-hint" id="aj-cloud-hint"' + (' hidden' if default_engine == 'device' else '') + '>'
                  'Cloud voices sound better and are limited by a daily count. They translate the text into the '
                  'chosen language first, then speak it.</p>')
@@ -6089,6 +6102,7 @@ TOOLS_INDEX = [
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
     ('images', '/tools/images', 'Image tools'),
+    ('audiocut', '/tools/audio-cut', 'Audio cutter'),
     ('convert', '/tools/converter', 'Unit converter'),
     ('contrast', '/tools/contrast', 'Colour contrast checker'),
     ('dictate', '/tools/speech', 'Speech to text'),
@@ -6118,6 +6132,7 @@ TOOL_BLURBS = {
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
     'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
+    'audiocut': 'Cuts a piece out of a sound file and saves it on its own.',
     'convert': 'Converts between units of length, weight, temperature and more.',
     'contrast': 'Checks whether text and its background are easy enough to read.',
     'dictate': 'Types what you say, using the phone speech recognition.',
@@ -6149,6 +6164,93 @@ def _status(node_id):
     return ('<p class="aj-note aj-music-status" id="' + node_id
             + '" role="status" aria-live="polite" aria-atomic="true"></p>')
 
+
+AUDIOCUT_JS = r"""
+(function(){
+  var file=document.getElementById('cut-file');
+  var startEl=document.getElementById('cut-start');
+  var endEl=document.getElementById('cut-end');
+  var go=document.getElementById('cut-go');
+  var status=document.getElementById('cut-status');
+  var results=document.getElementById('cut-results');
+  if(!go){ return; }
+  var buffer=null, ctxAudio=null, name='sound';
+  function say(t){ if(status){ status.textContent=t; } }
+  function human(bytes){
+    if(bytes<1024){ return bytes+' bytes'; }
+    if(bytes<1048576){ return (bytes/1024).toFixed(0)+' KB'; }
+    return (bytes/1048576).toFixed(1)+' MB';
+  }
+  function wavBlob(channels, sampleRate){
+    var n=channels[0].length, count=channels.length;
+    var bytes=44+n*count*2;
+    var buf=new ArrayBuffer(bytes), view=new DataView(buf);
+    function str(offset, text){ for(var i=0;i<text.length;i++){ view.setUint8(offset+i, text.charCodeAt(i)); } }
+    str(0,'RIFF'); view.setUint32(4, bytes-8, true); str(8,'WAVE'); str(12,'fmt ');
+    view.setUint32(16,16,true); view.setUint16(20,1,true); view.setUint16(22,count,true);
+    view.setUint32(24,sampleRate,true); view.setUint32(28,sampleRate*count*2,true);
+    view.setUint16(32,count*2,true); view.setUint16(34,16,true);
+    str(36,'data'); view.setUint32(40, n*count*2, true);
+    var offset=44;
+    for(var i=0;i<n;i++){
+      for(var c=0;c<count;c++){
+        var v=Math.max(-1, Math.min(1, channels[c][i]));
+        view.setInt16(offset, v<0 ? v*0x8000 : v*0x7FFF, true);
+        offset+=2;
+      }
+    }
+    return new Blob([buf], {type:'audio/wav'});
+  }
+  if(file){
+    file.addEventListener('change', function(){
+      var chosen=file.files&&file.files[0];
+      results.textContent='';
+      buffer=null;
+      if(!chosen){ return; }
+      if(!/^audio\//.test(chosen.type||'') && !/\.(mp3|wav|m4a|aac|ogg|opus|webm)$/i.test(chosen.name)){
+        say('That file is not a sound file.'); return;
+      }
+      name=chosen.name.replace(/\.[^.]+$/,'') || 'sound';
+      say('Opening ' + chosen.name + '.');
+      chosen.arrayBuffer().then(function(raw){
+        var ac=ctxAudio||(ctxAudio=new (window.AudioContext||window.webkitAudioContext)());
+        return ac.decodeAudioData(raw);
+      }).then(function(decoded){
+        buffer=decoded;
+        startEl.value='0';
+        endEl.value=decoded.duration.toFixed(1);
+        say('This sound is ' + decoded.duration.toFixed(1) + ' seconds long. Type where to start and where to stop.');
+      }).catch(function(){
+        say('This sound file could not be opened here. Some formats, such as some voice recordings, cannot be read by a browser.');
+      });
+    });
+  }
+  go.addEventListener('click', function(){
+    if(!buffer){ say('Choose a sound file first.'); return; }
+    var total=buffer.duration;
+    var from=parseFloat(startEl.value||'0');
+    var to=parseFloat(endEl.value||'0');
+    if(isNaN(from)||from<0||from>=total){ say('The start must be between 0 and ' + total.toFixed(1) + ' seconds.'); return; }
+    if(isNaN(to)||to<=from||to>total){ say('The end must be after the start and no longer than ' + total.toFixed(1) + ' seconds.'); return; }
+    var rate=buffer.sampleRate;
+    var first=Math.floor(from*rate), last=Math.min(buffer.length, Math.floor(to*rate));
+    var channels=[];
+    for(var c=0;c<buffer.numberOfChannels;c++){
+      channels.push(buffer.getChannelData(c).slice(first, last));
+    }
+    var blob=wavBlob(channels, rate);
+    var url=URL.createObjectURL(blob);
+    var p=document.createElement('p');
+    var a=document.createElement('a');
+    a.className='aj-btn aj-play'; a.href=url; a.download=name+'-cut.wav';
+    a.textContent='Save ' + name + '-cut.wav (' + human(blob.size) + ')';
+    p.appendChild(a); results.appendChild(p);
+    var player=document.getElementById('cut-player');
+    player.hidden=false; player.src=url;
+    say('Cut ' + (to-from).toFixed(1) + ' seconds out of ' + name + '. Press the link to save it. The file is WAV, which is uncompressed, so it is bigger than the original.');
+  });
+})();
+"""
 
 def tools_page(settings):
     """Every tool as its own card: heading, one line saying what it does, and a button."""
@@ -7540,24 +7642,198 @@ PHOTO_JS = r"""
 })();
 """
 
+VIDEO_JS = r"""
+(function(){
+  var text=document.getElementById('video-text');
+  var lang=document.getElementById('video-lang');
+  var go=document.getElementById('video-go');
+  var silentBtn=document.getElementById('video-silent');
+  var out=document.getElementById('video-out');
+  var status=document.getElementById('video-status');
+  if(!go){ return; }
+  var busy=false, ctxAudio=null;
+  function say(t){ if(status){ status.textContent=t; } }
+  function pickMime(){
+    var wants=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+    for(var i=0;i<wants.length;i++){ if(window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(wants[i])){ return wants[i]; } }
+    return '';
+  }
+  function wrapLines(ctx, words, maxWidth){
+    var lines=[], line='';
+    for(var i=0;i<words.length;i++){
+      var test=line?line+' '+words[i]:words[i];
+      if(ctx.measureText(test).width>maxWidth && line){ lines.push(line); line=words[i]; }
+      else { line=test; }
+    }
+    if(line){ lines.push(line); }
+    return lines;
+  }
+  function drawFrame(canvas, words, progress){
+    var ctx=canvas.getContext('2d');
+    var W=canvas.width, H=canvas.height;
+    ctx.fillStyle='#000000'; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#FFD400'; ctx.fillRect(0,0,W,10);
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillStyle='#FFFFFF';
+    var size=54, lineH=78;
+    ctx.font='bold '+size+'px sans-serif';
+    var lines=wrapLines(ctx, words, W-110);
+    while(lines.length*lineH > H-320 && size > 26){
+      size-=4; lineH=size+24; ctx.font='bold '+size+'px sans-serif';
+      lines=wrapLines(ctx, words, W-110);
+    }
+    var startY=H/2-((lines.length-1)*lineH)/2;
+    for(var i=0;i<lines.length;i++){ ctx.fillText(lines[i], W/2, startY+i*lineH); }
+    ctx.fillStyle='#FFD400';
+    ctx.fillRect(70, H-140, (W-140)*progress, 12);
+    ctx.fillStyle='#9BD3FF';
+    ctx.font='30px sans-serif';
+    ctx.fillText('AJ Library', W/2, H-70);
+  }
+  function record(audioBuffer){
+    return new Promise(function(resolve, reject){
+      var canvas=document.getElementById('video-canvas');
+      var words=(text.value||'').replace(/\s+/g,' ').trim().split(' ');
+      var mime=pickMime();
+      if(!mime){ reject(new Error('this browser cannot record a video')); return; }
+      var stream=canvas.captureStream(30);
+      var ac=ctxAudio||(ctxAudio=new (window.AudioContext||window.webkitAudioContext)());
+      var duration=0, source=null;
+      if(audioBuffer){
+        source=ac.createBufferSource(); source.buffer=audioBuffer;
+        var dest=ac.createMediaStreamDestination();
+        source.connect(dest);
+        dest.stream.getAudioTracks().forEach(function(t){ stream.addTrack(t); });
+        duration=audioBuffer.duration;
+      } else {
+        duration=Math.max(6, Math.min(60, words.length/2.2));
+      }
+      var rec=new MediaRecorder(stream, mime?{mimeType:mime}:undefined);
+      var chunks=[];
+      rec.ondataavailable=function(e){ if(e.data && e.data.size){ chunks.push(e.data); } };
+      var stopped=new Promise(function(r){ rec.onstop=r; });
+      rec.start();
+      var t0=performance.now();
+      if(source){ source.start(); }
+      function frame(){
+        var t=(performance.now()-t0)/1000;
+        drawFrame(canvas, words, Math.min(1, t/duration));
+        var left=Math.max(0, Math.ceil(duration-t));
+        say('Recording on your phone. ' + left + (left===1?' second left.':' seconds left.'));
+        if(t < duration+0.4){ requestAnimationFrame(frame); }
+        else { try{ rec.stop(); }catch(e){} }
+      }
+      frame();
+      stopped.then(function(){
+        var wrote=(rec.mimeType||mime||'video/webm');
+        var blob=new Blob(chunks, {type: wrote.split(';')[0]});
+        var ext=wrote.indexOf('mp4')>=0?'mp4':'webm';
+        var url=URL.createObjectURL(blob);
+        var video=document.getElementById('video-preview');
+        video.src=url; video.hidden=false;
+        var link=document.getElementById('video-save');
+        link.href=url; link.download='aj-library-video.'+ext;
+        link.textContent='Save the video ('+ext.toUpperCase()+', '+(blob.size/1048576).toFixed(1)+' MB)';
+        link.hidden=false;
+        out.hidden=false;
+        resolve();
+      });
+      rec.onerror=function(){ reject(new Error('the recording stopped unexpectedly')); };
+    });
+  }
+  function make(withVoice){
+    if(busy){ return; }
+    var words=(text.value||'').trim();
+    if(words.length<2){ say('Type the words you want in the video first.'); return; }
+    if(words.length>900){ say('That is too long. Keep it under 900 characters so the video stays short.'); return; }
+    busy=true; go.disabled=true; if(silentBtn){ silentBtn.disabled=true; }
+    out.hidden=true;
+    document.getElementById('video-preview').hidden=true;
+    document.getElementById('video-save').hidden=true;
+    var done=function(){ busy=false; go.disabled=false; if(silentBtn){ silentBtn.disabled=false; } };
+    var startSilent=function(reason){
+      say((reason?reason+' ':'') + 'Making the video without sound instead.');
+      record(null).then(function(){
+        say('Video ready, without sound. ' + (reason?reason+' ':'')
+            + 'Press the link under it to save it.'); done();
+      })
+        .catch(function(e){ say('The video could not be made. ' + (e.message||'')); done(); });
+    };
+    if(!withVoice){ startSilent(''); return; }
+    say('Asking the voice service for the audio.');
+    fetch('/api/speak', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({text:words, language:lang.value, mode:'play'})})
+      .then(function(r){ return r.json(); })
+      .then(function(data){
+        if(!data || !data.ok || !data.audio){
+          startSilent((data && data.message) ? data.message : 'The voice service did not answer.');
+          return;
+        }
+        var bin=atob(data.audio);
+        var bytes=new Uint8Array(bin.length);
+        for(var i=0;i<bin.length;i++){ bytes[i]=bin.charCodeAt(i); }
+        var ac=ctxAudio||(ctxAudio=new (window.AudioContext||window.webkitAudioContext)());
+        var saidIn=(data.voice||'')?(' It was read with the voice '+data.voice+'.'):'';
+        return ac.decodeAudioData(bytes.buffer).then(function(buffer){
+          say('The voice is ready. Recording the video now.');
+          return record(buffer).then(function(){
+            say('Video ready with the voice on it.' + saidIn + ' Press the link under it to save it.');
+            done();
+          });
+        });
+      })
+      .catch(function(error){
+        startSilent('The voice could not be fetched.');
+        console.error(error);
+      });
+  }
+  go.addEventListener('click', function(){ make(true); });
+  if(silentBtn){ silentBtn.addEventListener('click', function(){ make(false); }); }
+  drawFrame(document.getElementById('video-canvas'), 'Your words will appear here'.split(' '), 0);
+})();
+"""
+
 AI_GENERATOR_NOTE = 'Turn your own words into speech with a voice you choose.'
 
 
+def _ai_back():
+    """The way back to the AI Generator list from one of its tools."""
+    return ('<nav class="aj-subtabs" aria-label="AI Generator">'
+            '<a href="/ai">AI Generator</a></nav>')
+
+
 def ai_page(settings):
-    """AI Generator: one card that opens the Text to Speech tool. The tool itself is
-    unchanged at /tts, and it is a button here rather than a tab of its own."""
-    body = ['<h2>AI Generator</h2>',
+    """The AI Generator list. Each card is only an entry: heading, one line, one button.
+    The tools themselves live on their own pages, the way Text to Speech always has."""
+    cards = [
+        ('Text to Speech', AI_GENERATOR_NOTE, 'Create a Text to Speech', '/tts'),
+        ('Photo Reader',
+         "Photograph a printed page and hear it read aloud in the phone's own voice.",
+         'Open Photo Reader', '/ai/photo'),
+        ('Video Generator',
+         'Turn written words into a vertical video with a voice reading them.',
+         'Generate a Video', '/ai/video'),
+    ]
+    body = ['<h2>AI Generator</h2>']
+    for title, line, label, href in cards:
+        body.append('<section class="aj-card"><h3>' + esc(title) + '</h3>'
+                    '<p class="aj-note">' + esc(line) + '</p>'
+                    '<form method="get" action="' + href + '">'
+                    '<button class="aj-btn aj-play" type="submit">' + esc(label) + '</button>'
+                    '</form></section>')
+    return start_page(settings, 'ai', 'AI Generator') + ''.join(body) + finish_page()
+
+
+@app.route("/ai")
+def ai_generator():
+    return view_page(ai_page)
+
+
+def photo_reader_page(settings):
+    body = ['<h2>Photo Reader</h2>', _ai_back(),
             '<section class="aj-card">',
-            '<h3>Text to Speech</h3>',
-            '<p class="aj-note">' + esc(AI_GENERATOR_NOTE) + '</p>',
-            '<form method="get" action="/tts">',
-            '<button class="aj-btn aj-play" type="submit">Create a Text to Speech</button>',
-            '</form>',
-            '</section>',
-            '<section class="aj-card">',
-            '<h3>Photo to Speech</h3>',
             '<p class="aj-note">Photograph a printed page, a book, a signboard or a form, and this page reads '
-            'it aloud in your phone\'s own voice. The photo is read on your phone and is never uploaded. The '
+            'it aloud in the phone own voice. The photo is read on your phone and is never uploaded. The '
             'first time you use it, a reading engine of a few megabytes is downloaded.</p>',
             '<div class="aj-field"><label for="photo-file">Photo of the page</label>'
             '<input id="photo-file" type="file" accept="image/*" capture="environment"></div>',
@@ -7576,12 +7852,47 @@ def ai_page(settings):
             '<p><button class="aj-btn" type="button" id="photo-stop">Stop reading</button></p></div>',
             '</section>',
             _status('photo-status')]
-    return start_page(settings, 'ai', 'AI Generator') + ''.join(body) + finish_page(PHOTO_JS)
+    return (start_page(settings, 'ai', 'Photo Reader') + ''.join(body) + finish_page(PHOTO_JS))
 
 
-@app.route("/ai")
-def ai_generator():
-    return view_page(ai_page)
+@app.route("/ai/photo")
+def photo_reader():
+    return view_page(photo_reader_page)
+
+
+def video_page(settings):
+    body = ['<h2>Video Generator</h2>', _ai_back(),
+            '<section class="aj-card">',
+            '<p class="aj-note">Type the words, choose a voice, and this makes a vertical 9:16 video with the '
+            'words on screen and the voice reading them. The words go to the voice service on this site and to '
+            'nobody else; the video itself is made on your phone.</p>',
+            '<div class="aj-field"><label for="video-text">Words for the video</label>'
+            '<textarea id="video-text" rows="4" maxlength="900"></textarea></div>',
+            '<div class="aj-field"><label for="video-lang">Voice</label>'
+            '<select id="video-lang">'
+            '<option value="ml-IN" selected>Malayalam</option>'
+            '<option value="en-IN">English</option>'
+            '<option value="hi-IN">Hindi</option>'
+            '<option value="ta-IN">Tamil</option>'
+            '<option value="kn-IN">Kannada</option>'
+            '<option value="te-IN">Telugu</option>'
+            '</select></div>',
+            '<p class="aj-note">It records in real time, so a 30 second video takes about 30 seconds, and the '
+            'frame rate and picture quality are whatever the phone can do.</p>',
+            '<p><button class="aj-btn aj-play" type="button" id="video-go">Make the video</button></p>',
+            '<p><button class="aj-btn" type="button" id="video-silent">Make it without sound</button></p>',
+            '<div id="video-out" hidden><h4>Your video</h4>'
+            '<canvas id="video-canvas" width="720" height="1280" style="display:block;width:100%;max-width:340px;height:auto" aria-label="The frames of the video"></canvas>'
+            '<p><a class="aj-btn aj-play" id="video-save" href="#" download hidden>Save the video</a></p>'
+            '<video id="video-preview" controls playsinline hidden style="display:block;width:100%;max-width:340px;height:auto"></video></div>',
+            '</section>',
+            _status('video-status')]
+    return (start_page(settings, 'ai', 'Video Generator') + ''.join(body) + finish_page(VIDEO_JS))
+
+
+@app.route("/ai/video")
+def video_generator():
+    return view_page(video_page)
 
 
 @app.route("/tts")
@@ -8214,6 +8525,38 @@ def images_page(settings):
     return start_page(settings, 'images', 'Image tools') + ''.join(body) + finish_page(IMAGES_JS)
 
 
+def audio_cut_page(settings):
+    body = ['<h2>Audio cutter</h2>', tool_tabs(settings, 'audiocut'),
+        '<section class="aj-card">',
+        '<h3>Cut a piece out of a sound file</h3>',
+        '<p class="aj-note">Choose a sound file, type where to start and where to stop in seconds, and this '
+        'saves that piece as its own file. The cutting happens on your phone; the file is never uploaded.</p>',
+        '<div class="aj-field"><label for="cut-file">Sound file</label>'
+        '<input id="cut-file" type="file" accept="audio/*"></div>',
+        '<div class="aj-field"><label for="cut-start">Start, in seconds</label>'
+        '<input id="cut-start" type="number" min="0" step="0.1" inputmode="decimal" value="0"></div>',
+        '<div class="aj-field"><label for="cut-end">Stop, in seconds</label>'
+        '<input id="cut-end" type="number" min="0" step="0.1" inputmode="decimal" value="0"></div>',
+        '<p><button class="aj-btn aj-play" type="button" id="cut-go">Cut the sound</button></p>',
+        '<div id="cut-results" aria-live="polite"></div>',
+        '<audio id="cut-player" controls hidden></audio>',
+        '</section>',
+        '<section class="aj-card">',
+        '<h3>What this tool will not do</h3>',
+        '<p class="aj-note">The piece is saved as a WAV file, which is uncompressed and therefore bigger than '
+        'the file you started with. A phone browser cannot make an MP3 without a paid add-on, so this page '
+        'does not pretend to. Nothing is re-recorded, so the sound you cut out is exactly the sound you '
+        'started with.</p>',
+        '</section>',
+        _status('cut-status'),
+        '<noscript><p class="aj-note">This tool needs JavaScript. Turn JavaScript on to use it.</p></noscript>']
+    return start_page(settings, 'audiocut', 'Audio cutter') + ''.join(body) + finish_page(AUDIOCUT_JS)
+
+
+@app.route("/tools/audio-cut")
+def audio_cut_tool():
+    return view_page(audio_cut_page)
+
 if PDF_TOOLS_ON:
 
     @app.route("/tools/pdf")
@@ -8321,10 +8664,10 @@ def feedback():
 
 SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/books', '/pdf-books', '/kids', '/download', '/tools',
-    '/tools/images', '/ai',
+    '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
     '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
-    '/tools/contrast', '/tools/speech', '/about', '/developer', '/projects', '/feedback',
+    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/about', '/developer', '/projects', '/feedback',
 ]
 if PDF_TOOLS_ON:
     SITEMAP_PAGES.insert(SITEMAP_PAGES.index('/tools/images') + 1, '/tools/pdf')

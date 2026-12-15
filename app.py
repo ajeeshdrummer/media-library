@@ -4458,6 +4458,23 @@ SONGS_LANGUAGE_MARKERS = {
     'nepali': ('nepali', 'नेपाली'),
     'indonesian': ('indonesian', 'bahasa'),
 }
+# Track titles often say which language they are in, e.g. "Vaishnava Janatho (Gujarati)"
+# on an item tagged Malayalam. A track that names any other language is dropped, whatever
+# that language is, not just the six the site offers.
+SONGS_OTHER_LANGUAGE_NAMES = (
+    'gujarati', 'marathi', 'bengali', 'bangla', 'punjabi', 'sanskrit', 'urdu', 'konkani',
+    'oriya', 'odia', 'assamese', 'nepali', 'sinhala', 'sinhalese', 'bhojpuri', 'rajasthani',
+    'kashmiri', 'sindhi', 'manipuri', 'tulu', 'telugu', 'kannada', 'tamil', 'malayalam',
+    'hindi', 'english', 'arabic', 'persian', 'farsi', 'pashto', 'balochi', 'braj', 'awadhi',
+    'maithili', 'dogri', 'santali', 'gondi', 'khandeshi', 'chhattisgarhi', 'haryanvi',
+    'garhwali', 'kumaoni', 'mizo', 'khasi', 'bodo', 'tibetan', 'burmese', 'thai', 'chinese',
+    'japanese', 'korean', 'russian', 'french', 'german', 'spanish', 'portuguese', 'italian',
+    'dutch', 'turkish', 'swahili', 'indonesian', 'tagalog', 'hebrew', 'greek', 'latin',
+    # Common misspellings on uploads: Gujerati with an e, Gujrati, Kanarese and so on.
+    'gujerati', 'gujrati', 'gujarathi', 'gujarati', 'maratti', 'maratha', 'bangla', 'bengli',
+    'panjabi', 'samskrit', 'sanskritam', 'sanskrit', 'oordoo', 'kanarese', 'oriya', 'odia',
+    'telgu', 'tamilian', 'malayali', 'malyalam', 'kanadda',
+)
 SONGS_RELIGION_LANGUAGE_QUERIES = {
     ('muslim', 'malayalam'): ('mediatype:audio AND (mappila OR mappilapattu OR "mappila pattu" OR '
                               'മാപ്പിള OR മാപ്പിളപ്പാട്ട്)'),
@@ -4692,23 +4709,6 @@ def song_tracks(religion, item, deadline, language=None):
                        'url': 'https://archive.org/download/' + item['id'] + '/' + urllib.parse.quote(name)}))
     found.sort(key=lambda pair: pair[0])
     tracks = [track for _, track in found]
-    # An item can be tagged Malayalam and still hold Hindi tracks, so the language test is
-    # repeated on each track's own title. A track that names another language is dropped
-    # unless it also names the one that was asked for.
-    if language:
-        own_words = SONGS_LANGUAGE_MARKERS.get(language, ())
-        other_words = [word for other, words in SONGS_LANGUAGE_MARKERS.items() if other != language
-                       for word in words]
-        keep = []
-        for track in tracks:
-            low = track['title'].casefold()
-            if any(word in low for word in own_words):
-                keep.append(track)
-            elif any(word in low for word in other_words):
-                continue
-            else:
-                keep.append(track)
-        tracks = keep
     # Some uploads put the album name in every file's title, so every track would read the
     # same. Where a title repeats, the file name is the real track name.
     seen_titles = {}
@@ -4722,6 +4722,25 @@ def song_tracks(religion, item, deadline, language=None):
             stem = re.sub(r'^[\s\d._-]+', '', stem).replace('_', ' ').strip()
             if len(stem) > 2:
                 track['title'] = stem[:120]
+    # An item can be tagged Malayalam and still hold Hindi or Gujarati tracks, so the language
+    # test runs on what the row actually shows: the track's own title and its file name. A
+    # track that names another language is dropped unless it also names the one asked for.
+    if language:
+        own_words = SONGS_LANGUAGE_MARKERS.get(language, ())
+        own_name = language[:-1] if language.endswith('i') else language
+        other_words = [name for name in SONGS_OTHER_LANGUAGE_NAMES
+                       if name not in (language, own_name)]
+        keep = []
+        for track in tracks:
+            stem = re.sub(r'\.mp3$', '', track['id'].split('/', 1)[-1], flags=re.I)
+            low = (track['title'] + ' ' + stem).casefold()
+            if any(word in low for word in own_words):
+                keep.append(track)
+            elif any(word in low for word in other_words):
+                continue
+            else:
+                keep.append(track)
+        tracks = keep
     with _SONG_TRACKS_LOCK:
         if len(_SONG_TRACKS) >= SONGS_ITEM_MAX:
             for key in list(_SONG_TRACKS)[:SONGS_ITEM_MAX // 4]:

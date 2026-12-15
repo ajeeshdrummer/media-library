@@ -2045,7 +2045,7 @@ TOOL_KEYS = {'metronome', 'tone', 'tuner', 'tap', 'decibel', 'recorder', 'timer'
 
 def _nav(settings, here):
     tabs = [('home', '/', 'Home'), ('ai', '/ai', 'AI Generator'),
-            ('tracks', '/tracks', 'Music World'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Book Library'), ('kids', '/kids', 'Kids'), ('news', '/news', 'News'), ('download', '/download', 'Download (soon)'), ('tools', '/tools', 'Tools')]
+            ('tracks', '/tracks', 'Music World'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Book Library'), ('kids', '/kids', 'Kids'), ('news', '/news', 'News'), ('cv', '/create-cv', 'Create a CV'), ('download', '/download', 'Download (soon)'), ('tools', '/tools', 'Tools')]
     current = ('tracks' if here in ('music', 'songs') else 'tools' if here in TOOL_KEYS
                else 'ai' if here == 'speech' else here)
     def entry(key, href, name):
@@ -2157,7 +2157,7 @@ USERS_JS = """
 """
 
 
-SECTION_OF = {'music': 'tracks', 'songs': 'tracks', 'artist': 'tracks', 'speech': 'tts', 'ai': 'tts', 'pdfbooks': 'books',
+SECTION_OF = {'music': 'tracks', 'songs': 'tracks', 'artist': 'tracks', 'speech': 'tts', 'ai': 'tts', 'pdfbooks': 'books', 'cv': 'home',
               'about': 'home', 'feedback': 'developer'}
 for _tool_key in TOOL_KEYS:
     SECTION_OF[_tool_key] = 'tools'
@@ -2351,7 +2351,9 @@ def projects_page(settings):
 # stay in this file so it can be switched back on later by adding one line here.
 TRACK_TABS = [('music', '/music', 'Tracks'), ('songs', '/songs', 'Songs'),
               ('tones', '/instrument-tones', 'Instrument tones'),
-              ('rhythm', '/rhythm-tracks', 'Rhythm tracks')]
+              ('rhythm', '/rhythm-tracks', 'Rhythm tracks'),
+              ('ringtones', '/ringtones', 'Ringtones'),
+              ('notify', '/notification-tones', 'Notification tones')]
 
 
 def track_tabs(here):
@@ -9857,6 +9859,508 @@ def tone_sample(name):
                     headers={'Content-Disposition': disposition, 'Cache-Control': 'public, max-age=604800'})
 
 
+# ---------------------------------------------------------------- CV builder
+# A blind person has to be able to make a CV alone, so every control is a real label plus a
+# real input, and the PDF is made here rather than by the browser's print: print turns a black
+# page white, and the black page with white text is the point for low vision.
+CV_JS = r"""
+(function(){
+  var form=document.getElementById('cv-form');
+  var status=document.getElementById('cv-status');
+  var photoInput=document.getElementById('cv-photo');
+  var preview=document.getElementById('cv-photo-preview');
+  var previewWrap=document.getElementById('cv-photo-wrap');
+  var download=document.getElementById('cv-download');
+  if(!form){ return; }
+  var photoData='';
+  var KEY='ajCvDraft';
+  function say(t){ if(status){ status.textContent=t; } }
+
+  // ---- tabs: real buttons with aria-selected, panels shown and hidden, focus left alone
+  var tabs=[].slice.call(document.querySelectorAll('.cv-tab'));
+  tabs.forEach(function(tab){
+    tab.addEventListener('click', function(){
+      tabs.forEach(function(t){
+        var on=(t===tab);
+        t.setAttribute('aria-selected', on?'true':'false');
+        var panel=document.getElementById(t.getAttribute('aria-controls'));
+        if(panel){ panel.hidden=!on; }
+      });
+      say(tab.textContent + ' tab.');
+    });
+  });
+
+  // ---- save as they type
+  function collect(){
+    var data={};
+    form.querySelectorAll('input[type=text],input[type=email],input[type=tel],input[type=date],textarea,select').forEach(function(el){
+      if(!el.name){ return; }
+      if(el.type==='checkbox'||el.type==='radio'){ if(el.checked){ data[el.name]=el.value; } return; }
+      data[el.name]=el.value;
+    });
+    data['photo']=photoData;
+    return data;
+  }
+  function save(){
+    try{ window.localStorage.setItem(KEY, JSON.stringify(collect())); }catch(e){}
+  }
+  var saveTimer=0;
+  form.addEventListener('input', function(){ clearTimeout(saveTimer); saveTimer=setTimeout(save, 400); });
+  form.addEventListener('change', function(){ clearTimeout(saveTimer); saveTimer=setTimeout(save, 400); });
+
+  // ---- restore a draft
+  (function restore(){
+    var raw=null;
+    try{ raw=window.localStorage.getItem(KEY); }catch(e){}
+    if(!raw){ return; }
+    var data={};
+    try{ data=JSON.parse(raw); }catch(e){ return; }
+    Object.keys(data).forEach(function(name){
+      if(name==='photo'){
+        if(data[name]){ photoData=data[name]; showPhoto(data[name], true); }
+        return;
+      }
+      var el=form.querySelector('[name="'+name+'"]');
+      if(!el){ return; }
+      el.value=data[name];
+    });
+  })();
+
+  // ---- the photo: cropped square in the browser, so it is never stretched in the CV
+  function squareJpeg(file, done){
+    var reader=new FileReader();
+    reader.onload=function(){
+      var img=new Image();
+      img.onload=function(){
+        var side=Math.min(img.width, img.height), size=600;
+        var canvas=document.createElement('canvas'); canvas.width=size; canvas.height=size;
+        var ctx=canvas.getContext('2d');
+        ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,size,size);
+        ctx.drawImage(img, (img.width-side)/2, (img.height-side)/2, side, side, 0, 0, size, size);
+        done(canvas.toDataURL('image/jpeg', 0.85));
+      };
+      img.onerror=function(){ say('That file is not a picture the phone can read.'); };
+      img.src=reader.result;
+    };
+    reader.onerror=function(){ say('That file could not be read.'); };
+    reader.readAsDataURL(file);
+  }
+  function showPhoto(url, quiet){
+    preview.src=url; previewWrap.hidden=false;
+    if(!quiet){ say('Photo chosen and cropped to a square. It will be on the CV.'); }
+  }
+  if(photoInput){
+    photoInput.addEventListener('change', function(){
+      var file=photoInput.files && photoInput.files[0];
+      if(!file){ return; }
+      squareJpeg(file, function(url){ photoData=url; showPhoto(url); save(); });
+    });
+  }
+
+  // ---- repeating sections
+  document.querySelectorAll('.cv-add').forEach(function(button){
+    button.addEventListener('click', function(){
+      var group=document.getElementById(button.getAttribute('data-group'));
+      if(!group){ return; }
+      var template=group.querySelector('.cv-set');
+      var copy=template.cloneNode(true);
+      copy.querySelectorAll('input,textarea').forEach(function(el){ el.value=''; });
+      group.appendChild(copy);
+      var first=copy.querySelector('input,textarea');
+      if(first){ first.focus(); }
+      say('Another set of fields added. ' + button.getAttribute('data-group-label') + '.');
+      renumber(button.getAttribute('data-group'));
+    });
+  });
+  // Every set of a repeating group carries its position in both its name and its id, so the
+  // labels stay tied to the right boxes and the server can read each set apart.
+  function renumber(groupId){
+    var group=document.getElementById(groupId);
+    if(!group){ return; }
+    group.querySelectorAll('.cv-set').forEach(function(set, index){
+      set.querySelectorAll('input,textarea,select').forEach(function(el){
+        if(!el.name){ return; }
+        var base=el.name.replace(/__\d+$/, '');
+        el.name=base+'__'+index;
+        el.id='cv-'+base+'-'+index;
+      });
+      set.querySelectorAll('label').forEach(function(label){
+        var field=label.parentNode.querySelector('input,textarea,select');
+        if(field){ label.htmlFor=field.id; }
+      });
+    });
+  }
+  ['education','work','languages','projects','references'].forEach(function(key){
+    renumber('cv-group-'+key);
+  });
+  document.addEventListener('click', function(event){
+    var remove=event.target.closest('.cv-remove');
+    if(!remove){ return; }
+    var set=remove.closest('.cv-set');
+    var group=set && set.parentNode;
+    if(!set||!group){ return; }
+    var sets=group.querySelectorAll('.cv-set');
+    if(sets.length<2){ say('This is the only set of these fields, so it stays.'); return; }
+    set.parentNode.removeChild(set);
+    say('That set of fields removed.');
+    renumber(group.id);
+  });
+
+  // ---- deleting the saved draft: one clear question, no dialog box, nothing lost by accident
+  var deleteButton=document.getElementById('cv-delete');
+  var confirmBox=document.getElementById('cv-delete-confirm');
+  var deleteYes=document.getElementById('cv-delete-yes');
+  var deleteNo=document.getElementById('cv-delete-no');
+  if(deleteButton){
+    deleteButton.addEventListener('click', function(){
+      confirmBox.hidden=false;
+      deleteButton.setAttribute('aria-expanded','true');
+      say('Delete everything this CV has saved on this phone? Yes, delete it, or No, keep it.');
+      deleteNo.focus();
+    });
+    deleteNo.addEventListener('click', function(){
+      confirmBox.hidden=true;
+      deleteButton.setAttribute('aria-expanded','false');
+      say('Nothing was deleted. Your CV is still saved on this phone.');
+      deleteButton.focus();
+    });
+    deleteYes.addEventListener('click', function(){
+      try{ window.localStorage.removeItem(KEY); }catch(e){}
+      form.reset();
+      photoData='';
+      if(preview){ preview.removeAttribute('src'); }
+      if(previewWrap){ previewWrap.hidden=true; }
+      confirmBox.hidden=true;
+      deleteButton.setAttribute('aria-expanded','false');
+      say('The saved CV draft is deleted from this phone, and the form is empty.');
+      deleteButton.focus();
+    });
+  }
+
+  // ---- the PDF
+  download.addEventListener('click', function(){
+    download.disabled=true;
+    say('Making your CV PDF.');
+    fetch('/api/cv/pdf', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(collect())})
+      .then(function(r){
+        if(!r.ok){ throw new Error('bad'); }
+        return r.blob();
+      })
+      .then(function(blob){
+        download.disabled=false;
+        var url=URL.createObjectURL(blob);
+        var a=document.createElement('a');
+        a.href=url; a.download='my-cv.pdf';
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        setTimeout(function(){ URL.revokeObjectURL(url); }, 20000);
+        say('Your CV PDF is ready. It is downloading now.');
+      })
+      .catch(function(){
+        download.disabled=false;
+        say('The CV could not be made just now. Try again.');
+      });
+  });
+})();
+"""
+
+
+CV_BASIC_FIELDS = [
+    ('first', 'First name', 'text'),
+    ('second', 'Second name or family name', 'text'),
+    ('father', "Father's name", 'text'),
+    ('address', 'Address', 'text'),
+    ('email', 'Email id', 'email'),
+    ('phone', 'Phone number', 'tel'),
+    ('dob', 'Date of birth', 'text'),
+]
+
+CV_ADVANCED_FIELDS = [
+    ('nationality', 'Nationality', 'text'),
+    ('marital', 'Marital status', 'text'),
+    ('gender', 'Gender', 'text'),
+    ('religion', 'Religion, if you want it on the CV', 'text'),
+    ('technical', 'Technical skills', 'text'),
+    ('hobbies', 'Hobbies', 'text'),
+    ('achievements', 'Achievements', 'text'),
+    ('certifications', 'Certifications', 'text'),
+    ('about', 'About me', 'textarea'),
+]
+
+CV_GROUPS = [
+    ('education', 'Education', [('qualification', 'Qualification'), ('institution', 'Institution'),
+                                ('year', 'Year'), ('marks', 'Marks or grade')], 'cv-basic'),
+    ('work', 'Work experience', [('role', 'Role'), ('organisation', 'Organisation'),
+                                 ('dates', 'From and to'), ('duties', 'What you did')], 'cv-basic'),
+    ('languages', 'Languages', [('language', 'Language'), ('level', 'Level, such as fluent or basic')], 'cv-advanced'),
+    ('projects', 'Projects', [('project', 'Project'), ('projectdetail', 'What it does')], 'cv-advanced'),
+    ('references', 'References', [('refname', 'Name'), ('refcontact', 'Phone or email')], 'cv-advanced'),
+]
+
+
+def _cv_field(name, label, kind='text'):
+    if kind == 'textarea':
+        return ('<div class="aj-field"><label for="cv-' + name + '">' + esc(label) + '</label>'
+                '<textarea id="cv-' + name + '" name="' + name + '" rows="4"></textarea></div>')
+    return ('<div class="aj-field"><label for="cv-' + name + '">' + esc(label) + '</label>'
+            '<input id="cv-' + name + '" name="' + name + '" type="' + kind + '"></div>')
+
+
+def _cv_group(key, label, fields, panel):
+    sets = ''.join('<div class="cv-set">' + ''.join(
+        _cv_field(key + '_' + name, text) for name, text in fields)
+        + '<p><button type="button" class="aj-btn cv-remove">Remove this set</button></p></div>')
+    return ('<fieldset class="cv-group" id="cv-group-' + key + '" data-panel="' + panel + '">'
+            '<legend>' + esc(label) + '</legend>' + sets
+            + '<p><button type="button" class="aj-btn cv-add" data-group="cv-group-' + key
+            + '" data-group-label="' + esc(label) + '">Add another ' + esc(label.lower()) + '</button></p>'
+            '</fieldset>')
+
+
+def cv_page(settings):
+    basic = ['<div id="cv-panel-basic" role="tabpanel" aria-labelledby="cv-tab-basic">']
+    basic.append('<div class="aj-field"><label for="cv-photo">Photo</label>'
+                 '<input id="cv-photo" type="file" accept="image/*" aria-describedby="cv-photo-hint">'
+                 '<p class="aj-note" id="cv-photo-hint">Choose a photo and it is cropped to a square for you, '
+                 'so it never looks stretched on the CV.</p>'
+                 '<div id="cv-photo-wrap" hidden><img id="cv-photo-preview" alt="The photo you chose, '
+                 'cropped to a square" width="120" height="120"></div></div>')
+    basic += [_cv_field(name, label, kind) for name, label, kind in CV_BASIC_FIELDS]
+    basic.append(_cv_group('education', 'Education', CV_GROUPS[0][2], 'cv-basic'))
+    basic.append(_cv_group('work', 'Work experience', CV_GROUPS[1][2], 'cv-basic'))
+    basic.append(_cv_field('skills', 'Skills'))
+    basic.append('</div>')
+
+    advanced = ['<div id="cv-panel-advanced" role="tabpanel" aria-labelledby="cv-tab-advanced" hidden>']
+    advanced += [_cv_field(name, label, kind) for name, label, kind in CV_ADVANCED_FIELDS]
+    for key, label, fields, panel in CV_GROUPS:
+        if panel == 'cv-advanced':
+            advanced.append(_cv_group(key, label, fields, 'cv-advanced'))
+    advanced.append('</div>')
+
+    body = ['<h2>Create a CV</h2>',
+            '<section class="aj-card">',
+            '<p class="aj-note">Fill this in and download your CV as a PDF. Everything you type is saved on '
+            'this phone only, so a call or a reload will not lose it, and you can wipe it with the '
+            '"Delete the saved CV draft" button under the download. Basic has enough for a real CV; '
+            'Advanced has the rest. The PDF is a black page with white text, which is easier to read for many '
+            'people with low vision.</p>',
+            '<div class="cv-tabs" role="tablist" aria-label="CV sections">'
+            '<button type="button" class="aj-btn cv-tab" id="cv-tab-basic" role="tab" aria-selected="true" '
+            'aria-controls="cv-panel-basic">Basic CV</button>'
+            '<button type="button" class="aj-btn cv-tab" id="cv-tab-advanced" role="tab" aria-selected="false" '
+            'aria-controls="cv-panel-advanced">Advanced</button></div>',
+            '<form id="cv-form" novalidate>']
+    body += basic + advanced
+    body.append('</form>')
+    body.append('<p><button type="button" class="aj-btn aj-play" id="cv-download">Download the CV as a PDF</button></p>')
+    body.append('<p class="aj-note" id="cv-script-note">The PDF prints English letters only for now, so a CV '
+                'written in Malayalam or another script will not show correctly yet.</p>')
+    body.append('<p><button type="button" class="aj-btn" id="cv-delete">Delete the saved CV draft</button></p>')
+    body.append('<div id="cv-delete-confirm" hidden>'
+                '<p class="aj-note" id="cv-delete-question">Delete everything this CV has saved on this phone? '
+                'The form will be emptied and the photo removed. This cannot be undone.</p>'
+                '<p><button type="button" class="aj-btn" id="cv-delete-yes" aria-describedby="cv-delete-question">'
+                'Yes, delete it</button> '
+                '<button type="button" class="aj-btn" id="cv-delete-no" aria-describedby="cv-delete-question">'
+                'No, keep it</button></p></div>')
+    body.append(_status('cv-status'))
+    body.append('</section>')
+    body.append('<noscript><p class="aj-note">This page needs JavaScript. Turn JavaScript on to use it.</p></noscript>')
+    return start_page(settings, 'cv', 'Create a CV') + ''.join(body) + finish_page(CV_JS)
+
+
+@app.route('/create-cv')
+def create_cv():
+    return view_page(cv_page)
+
+
+# ---- the PDF, written here with the standard library only: no new dependency, nothing to
+# install on Vercel. Black page, white text, the photo as a JPEG image.
+CV_SECTIONS = [
+    ('education', 'Education', [('qualification', 'Qualification'), ('institution', 'Institution'),
+                                ('year', 'Year'), ('marks', 'Marks')]),
+    ('work', 'Work experience', [('role', 'Role'), ('organisation', 'Organisation'),
+                                 ('dates', 'Dates'), ('duties', 'Work done')]),
+    ('projects', 'Projects', [('project', 'Project'), ('projectdetail', 'Detail')]),
+    ('languages', 'Languages', [('language', 'Language'), ('level', 'Level')]),
+    ('references', 'References', [('refname', 'Name'), ('refcontact', 'Contact')]),
+]
+
+
+def _pdf_escape(text):
+    return (str(text).replace('\\', r'\\').replace('(', r'\(').replace(')', r'\)')
+            .replace('\r', ' ').replace('\n', ' '))
+
+
+def _pdf_text_width(text, size):
+    # Helvetica average width, near enough for wrapping
+    return len(text) * size * 0.5
+
+
+def _pdf_wrap(text, size, width):
+    words = str(text).split()
+    lines, line = [], ''
+    for word in words:
+        trial = (line + ' ' + word).strip()
+        if _pdf_text_width(trial, size) > width and line:
+            lines.append(line)
+            line = word
+        else:
+            line = trial
+    if line:
+        lines.append(line)
+    return lines or ['']
+
+
+class _CVPDF:
+    """A very small PDF writer: black pages, white Helvetica text, one embedded JPEG."""
+
+    def __init__(self):
+        self.pages = []
+        self.photo = None
+        self.new_page()
+
+    def new_page(self):
+        self.ops = []
+        self.ops.append('0 0 0 rg 0 0 595 842 re f')          # the black page
+        self.y = 802
+        self.pages.append(self.ops)
+
+    def space(self, amount):
+        self.y -= amount
+        if self.y < 70:
+            self.new_page()
+
+    def text(self, x, text, size=11, bold=False, colour='1 1 1', width=None):
+        font = '/F2' if bold else '/F1'
+        for line in _pdf_wrap(text, size, width or (595 - x - 50)):
+            if self.y < 60:
+                self.new_page()
+            self.ops.append(colour + ' rg BT ' + font + ' ' + str(size) + ' Tf '
+                            + str(round(x, 1)) + ' ' + str(round(self.y, 1)) + ' Td ('
+                            + _pdf_escape(line) + ') Tj ET')
+            self.y -= size + 4
+
+    def heading(self, text):
+        self.space(10)
+        self.text(50, text.upper(), 12, bold=True, colour='1 1 1')
+        self.space(2)
+
+    def rule(self):
+        self.ops.append('1 1 1 RG 1 w 50 ' + str(round(self.y, 1)) + ' m 545 '
+                        + str(round(self.y, 1)) + ' l S')
+        self.space(12)
+
+    def image(self, jpeg, width=95):
+        """The photo in its own space at the top right, with the text kept clear of it."""
+        self.photo = jpeg
+        x, y = 450, 712
+        self.ops.append('q ' + str(width) + ' 0 0 ' + str(width) + ' ' + str(x) + ' ' + str(y)
+                        + ' cm /Im1 Do Q')
+        self.y = y - 14
+
+    def build(self):
+        objects = []
+
+        def add(body):
+            objects.append(body)
+            return len(objects)
+
+        font1 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>')
+        font2 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>')
+        im_obj = None
+        if self.photo:
+            im_obj = add('<< /Type /XObject /Subtype /Image /Width 600 /Height 600 /ColorSpace /DeviceRGB '
+                         '/BitsPerComponent 8 /Filter /DCTDecode /Length ' + str(len(self.photo))
+                         + ' >>\nstream\n' + self.photo.decode('latin-1') + '\nendstream')
+        pages_id = len(objects) + 1 + 2 * len(self.pages)
+        kids = []
+        for ops in self.pages:
+            stream = '\n'.join(ops)
+            content = add('<< /Length ' + str(len(stream)) + ' >>\nstream\n' + stream + '\nendstream')
+            resources = ('<< /Font << /F1 ' + str(font1) + ' 0 R /F2 ' + str(font2) + ' 0 R >>'
+                         + (' /XObject << /Im1 ' + str(im_obj) + ' 0 R >>' if im_obj else '') + ' >>')
+            kids.append(add('<< /Type /Page /Parent ' + str(pages_id) + ' 0 R /MediaBox [0 0 595 842] '
+                            '/Resources ' + resources + ' /Contents ' + str(content) + ' 0 R >>'))
+        pages_obj = add('<< /Type /Pages /Count ' + str(len(kids)) + ' /Kids ['
+                        + ' '.join(str(k) + ' 0 R' for k in kids) + '] >>')
+        catalog = add('<< /Type /Catalog /Pages ' + str(pages_obj) + ' 0 R >>')
+        out = '%PDF-1.4\n'
+        offsets = []
+        for index, body in enumerate(objects, start=1):
+            offsets.append(len(out))
+            out += str(index) + ' 0 obj\n' + body + '\nendobj\n'
+        xref = len(out)
+        out += 'xref\n0 ' + str(len(objects) + 1) + '\n0000000000 65535 f \n'
+        for offset in offsets:
+            out += ('%010d 00000 n \n' % offset)
+        out += ('trailer\n<< /Size ' + str(len(objects) + 1) + ' /Root ' + str(catalog) + ' 0 R >>\n'
+                'startxref\n' + str(xref) + '\n%%EOF\n')
+        return out.encode('latin-1', 'replace')
+
+
+@app.route('/api/cv/pdf', methods=['POST'])
+def cv_pdf():
+    if not load_settings().get('site_open', True):
+        return _json({'ok': False, 'error': 'The site is closed just now.'}, 503)
+    data = request.get_json(silent=True) or {}
+    doc = _CVPDF()
+    photo = data.get('photo') or ''
+    if isinstance(photo, str) and photo.startswith('data:image/jpeg;base64,'):
+        try:
+            doc.image(base64.b64decode(photo.split(',', 1)[1]))
+        except Exception:                            # noqa: BLE001 - a broken data URL is not fatal
+            pass
+    name = ' '.join(part for part in (data.get('first', ''), data.get('second', '')) if part).strip()
+    doc.text(50, name or 'Curriculum Vitae', 20, bold=True, width=380)
+    doc.space(4)
+    doc.rule()
+    if doc.photo:
+        doc.space(2)
+    contact = [data.get(key, '') for key in ('father', 'address', 'email', 'phone', 'dob')]
+    labels = ['Father', 'Address', 'Email', 'Phone', 'Date of birth']
+    for label, value in zip(labels, contact):
+        if value:
+            doc.text(50, label + ': ' + str(value), 10)
+    for key, label in (('nationality', 'Nationality'), ('marital', 'Marital status'),
+                       ('gender', 'Gender'), ('religion', 'Religion')):
+        if data.get(key):
+            doc.text(50, label + ': ' + str(data[key]), 10)
+    if data.get('about'):
+        doc.heading('About me')
+        doc.text(50, str(data['about']), 10)
+    if data.get('skills'):
+        doc.heading('Skills')
+        doc.text(50, str(data['skills']), 10)
+    if data.get('technical'):
+        doc.heading('Technical skills')
+        doc.text(50, str(data['technical']), 10)
+    for key, label, fields in CV_SECTIONS:
+        rows = []
+        for index in range(20):
+            values = {fname: data.get(key + '_' + fname + '__' + str(index), '') for fname, _ in fields}
+            if any(values.values()):
+                rows.append(values)
+        if not rows:
+            continue
+        doc.heading(label)
+        for values in rows:
+            first_line = ' - '.join(str(values[fname]) for fname, _ in fields[:2] if values[fname])
+            rest = [str(values[fname]) for fname, _ in fields[2:] if values[fname]]
+            doc.text(50, first_line, 11, bold=True)
+            if rest:
+                doc.text(60, ', '.join(rest), 10)
+            doc.space(2)
+    for key, label in (('achievements', 'Achievements'), ('certifications', 'Certifications'),
+                       ('hobbies', 'Hobbies')):
+        if data.get(key):
+            doc.heading(label)
+            doc.text(50, str(data[key]), 10)
+    pdf = doc.build()
+    return Response(pdf, mimetype='application/pdf',
+                    headers={'Content-Disposition': 'attachment; filename="my-cv.pdf"'})
+
+
 # ---------------------------------------------------------------- temp mail
 # Guerrilla Mail: their API is public and open to all, and third-party apps are invited.
 # One request per press of the button, nothing polling. The address itself does not expire;
@@ -10453,6 +10957,286 @@ RHYTHM_JS = r"""(function(){
 """
 
 
+RINGTONE_JS = r"""(function(){
+  var brand=document.getElementById('ring-brand');
+  var list=document.getElementById('ring-list');
+  var status=document.getElementById('ring-status');
+  var page=document.getElementById('ring-page');
+  if(!brand||!list||!page){ return; }
+  var MODE=page.getAttribute('data-mode')||'ringtone';
+  function say(t){ if(status){ status.textContent=t; } }
+
+  // Every tone here is made by this site's own synth. The brands group the STYLE, not the
+  // phone maker's catalogue: their real tones are their recordings and are not handed out.
+  var FAMILIES={
+    chime:{name:'Classic chime', partials:[[1,1],[2.76,0.42],[5.4,0.2]], decay:1.9, step:1.9},
+    bell:{name:'Soft bell', partials:[[1,1],[2,0.5],[3.01,0.24]], decay:2.6, step:2.4},
+    marimba:{name:'Marimba', partials:[[1,1],[4,0.3],[7,0.08]], decay:0.55, step:1.1},
+    piano:{name:'Piano note', partials:[[1,1],[2,0.5],[3,0.25],[4,0.12]], decay:1.4, step:1.6},
+    blip:{name:'Electronic blip', wave:'square', decay:0.13, step:0.9},
+    arp:{name:'Digital arpeggio', seq:[0,4,7,12,7,4], noteLen:0.13, step:2.2},
+    retro:{name:'Retro telephone', wave:'square', pattern:[[0,0.35],[0.42,0.35]], decay:0.3, step:1.4},
+    click:{name:'Subtle click', noise:true, decay:0.035, step:0.7},
+    doubleblip:{name:'Double blip', seq:[0,7], noteLen:0.09, step:1.0},
+    pop:{name:'Pop', sweep:[900,320], decay:0.09, step:0.8},
+    glass:{name:'Glass', partials:[[1,1],[3.01,0.4],[5.2,0.18]], decay:1.7, step:1.8},
+    wood:{name:'Wood tap', noiseBand:1100, decay:0.06, step:0.7},
+    water:{name:'Water drop', sweep:[1300,420], decay:0.2, step:1.0}
+  };
+
+  var RING=[
+    {key:'iphone', label:'iPhone-style', base:880, tones:[['chime','Classic chime'],['marimba','Soft marimba'],['bell','Glass bell'],['piano','Piano note']]},
+    {key:'samsung', label:'Samsung-style', base:784, tones:[['blip','Bright blip'],['arp','Bright arpeggio'],['glass','Clear glass'],['chime','Airy chime']]},
+    {key:'vivo', label:'Vivo-style', base:988, tones:[['pop','Soft pop'],['water','Water drop'],['chime','Airy chime'],['glass','Light glass']]},
+    {key:'xiaomi', label:'Xiaomi-style', base:660, tones:[['marimba','Wooden marimba'],['wood','Wood tap'],['bell','Soft bell'],['arp','Rising arpeggio']]},
+    {key:'oneplus', label:'OnePlus-style', base:830, tones:[['glass','Bright glass'],['blip','Clean blip'],['arp','Quick arpeggio'],['chime','Bell chime']]},
+    {key:'pixel', label:'Pixel-style', base:740, tones:[['piano','Piano note'],['chime','Soft chime'],['glass','Glass shimmer'],['marimba','Marimba']]},
+    {key:'nokia', label:'Nokia-style', base:620, tones:[['retro','Retro telephone'],['blip','Old blip'],['doubleblip','Double blip'],['chime','Simple chime']]},
+    {key:'any', label:'Any phone', base:880, tones:[['chime','Classic chime'],['bell','Soft bell'],['marimba','Marimba'],['piano','Piano note'],['blip','Electronic blip'],['arp','Digital arpeggio'],['retro','Retro telephone'],['glass','Glass'],['wood','Wood tap'],['water','Water drop']]}
+  ];
+
+  var NOTIFY=[
+    {key:'iphone', label:'iPhone-style', base:1046, tones:[['click','Subtle click'],['pop','Soft pop'],['doubleblip','Double blip'],['chime','Short chime']]},
+    {key:'samsung', label:'Samsung-style', base:988, tones:[['blip','Bright blip'],['doubleblip','Double blip'],['glass','Clear glass'],['pop','Pop']]},
+    {key:'vivo', label:'Vivo-style', base:1174, tones:[['water','Water drop'],['pop','Soft pop'],['click','Light click'],['glass','Light glass']]},
+    {key:'xiaomi', label:'Xiaomi-style', base:784, tones:[['wood','Wood tap'],['marimba','Short marimba'],['blip','Blip'],['click','Click']]},
+    {key:'oneplus', label:'OnePlus-style', base:932, tones:[['glass','Bright glass'],['blip','Clean blip'],['doubleblip','Double blip'],['click','Soft click']]},
+    {key:'pixel', label:'Pixel-style', base:880, tones:[['piano','Piano note'],['chime','Soft chime'],['click','Subtle click'],['pop','Pop']]},
+    {key:'nokia', label:'Nokia-style', base:698, tones:[['retro','Retro blip'],['blip','Old blip'],['doubleblip','Double blip'],['wood','Wood tap']]},
+    {key:'any', label:'Any phone', base:988, tones:[['click','Subtle click'],['pop','Pop'],['doubleblip','Double blip'],['blip','Electronic blip'],['glass','Glass'],['wood','Wood tap'],['water','Water drop'],['chime','Short chime'],['bell','Short bell']]}
+  ];
+
+  var BRANDS=(MODE==='notification')?NOTIFY:RING;
+  var LENGTH=(MODE==='notification')?1.6:5.0;    // a notification is one or two seconds, a ringtone a few
+
+  // ---- synth
+  var noiseBuf=null;
+  function noise(ctx){
+    if(noiseBuf&&noiseBuf.sampleRate===ctx.sampleRate){ return noiseBuf; }
+    var n=ctx.createBuffer(1, Math.floor(ctx.sampleRate*0.4), ctx.sampleRate), d=n.getChannelData(0);
+    for(var i=0;i<d.length;i++){ d[i]=Math.random()*2-1; }
+    noiseBuf=n; return n;
+  }
+  function partials(ctx, out, t, freq, fam, amp){
+    fam.partials.forEach(function(pair){
+      var o=ctx.createOscillator(); o.type='sine'; o.frequency.value=freq*pair[0];
+      var g=ctx.createGain();
+      g.gain.setValueAtTime(0.0001,t);
+      g.gain.linearRampToValueAtTime(amp*pair[1], t+0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, t+fam.decay*(1/Math.max(1,pair[0]*0.5)));
+      o.connect(g); g.connect(out); o.start(t); o.stop(t+fam.decay+0.1);
+    });
+  }
+  function hit(ctx, out, family, freq, t, amp){
+    var fam=FAMILIES[family];
+    if(!fam){ return; }
+    amp=amp||0.5;
+    if(fam.partials){ partials(ctx,out,t,freq,fam,amp); return; }
+    if(fam.noise){
+      var s=ctx.createBufferSource(); s.buffer=noise(ctx);
+      var f=ctx.createBiquadFilter(); f.type='highpass'; f.frequency.value=3000;
+      var g=ctx.createGain(); g.gain.setValueAtTime(amp,t); g.gain.exponentialRampToValueAtTime(0.0001,t+fam.decay);
+      s.connect(f); f.connect(g); g.connect(out); s.start(t); s.stop(t+fam.decay+0.05); return;
+    }
+    if(fam.noiseBand){
+      var s2=ctx.createBufferSource(); s2.buffer=noise(ctx);
+      var f2=ctx.createBiquadFilter(); f2.type='bandpass'; f2.frequency.value=fam.noiseBand; f2.Q.value=3;
+      var g2=ctx.createGain(); g2.gain.setValueAtTime(amp,t); g2.gain.exponentialRampToValueAtTime(0.0001,t+fam.decay);
+      s2.connect(f2); f2.connect(g2); g2.connect(out); s2.start(t); s2.stop(t+fam.decay+0.05); return;
+    }
+    if(fam.seq){
+      fam.seq.forEach(function(semi, index){
+        var o=ctx.createOscillator(); o.type='triangle'; o.frequency.value=freq*Math.pow(2,semi/12);
+        var g=ctx.createGain();
+        var at=t+index*(fam.noteLen||0.1);
+        g.gain.setValueAtTime(0.0001,at);
+        g.gain.linearRampToValueAtTime(amp, at+0.005);
+        g.gain.exponentialRampToValueAtTime(0.0001, at+(fam.noteLen||0.1)*1.6);
+        o.connect(g); g.connect(out); o.start(at); o.stop(at+(fam.noteLen||0.1)*2);
+      });
+      return;
+    }
+    if(fam.pattern){
+      fam.pattern.forEach(function(pair){
+        var o=ctx.createOscillator(); o.type=fam.wave||'square'; o.frequency.value=freq;
+        var g=ctx.createGain(); var at=t+pair[0];
+        g.gain.setValueAtTime(amp,at); g.gain.setValueAtTime(amp*0.8, at+pair[1]*0.8);
+        g.gain.exponentialRampToValueAtTime(0.0001, at+pair[1]);
+        o.connect(g); g.connect(out); o.start(at); o.stop(at+pair[1]+0.05);
+      });
+      return;
+    }
+    var osc=ctx.createOscillator(); osc.type=fam.wave||'sine';
+    osc.frequency.setValueAtTime(freq, t);
+    if(fam.sweep){ osc.frequency.exponentialRampToValueAtTime(freq*(fam.sweep[1]/fam.sweep[0]), t+fam.decay); }
+    var gain=ctx.createGain();
+    gain.gain.setValueAtTime(amp,t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t+fam.decay);
+    osc.connect(gain); gain.connect(out); osc.start(t); osc.stop(t+fam.decay+0.05);
+  }
+
+  function secondsOf(tone){
+    var fam=FAMILIES[tone.family];
+    if(MODE==='notification'){ return 1.6; }
+    return Math.max(3.0, Math.min(LENGTH, (fam.step||1.5)*3));
+  }
+
+  function render(tone, brandDef){
+    var length=secondsOf(tone), ctx=new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(1, Math.ceil(44100*length), 44100);
+    var master=ctx.createGain(); master.gain.value=1; master.connect(ctx.destination);
+    var fam=FAMILIES[tone.family], freq=brandDef.base;
+    if(MODE==='notification'){
+      hit(ctx, master, tone.family, freq, 0.02, 0.55);
+    } else {
+      var step=fam.step||1.5, at=0.02;
+      while(at < length-0.2){
+        hit(ctx, master, tone.family, freq, at, 0.55);
+        at+=step;
+      }
+    }
+    return ctx.startRendering();
+  }
+
+  function toWav(buffer){
+    var data=buffer.getChannelData(0), peak=0, i;
+    for(i=0;i<data.length;i++){ var a=Math.abs(data[i]); if(a>peak){ peak=a; } }
+    var drive=1.6, scale=peak>0 ? 0.95/(peak*Math.tanh(drive)) : 1;
+    var out=new ArrayBuffer(44+data.length*2), view=new DataView(out);
+    function str(off,s){ for(var k=0;k<s.length;k++){ view.setUint8(off+k, s.charCodeAt(k)); } }
+    str(0,'RIFF'); view.setUint32(4,36+data.length*2,true); str(8,'WAVE'); str(12,'fmt ');
+    view.setUint32(16,16,true); view.setUint16(20,1,true); view.setUint16(22,1,true);
+    view.setUint32(24,buffer.sampleRate,true); view.setUint32(28,buffer.sampleRate*2,true);
+    view.setUint16(32,2,true); view.setUint16(34,16,true); str(36,'data');
+    view.setUint32(40,data.length*2,true);
+    var off=44;
+    for(i=0;i<data.length;i++){
+      var v=Math.tanh(data[i]*scale*drive);
+      view.setInt16(off, v<0? v*0x8000 : v*0x7FFF, true); off+=2;
+    }
+    return {blob:new Blob([view],{type:'audio/wav'}), samples:data.length};
+  }
+
+  var cache={};
+  function rendered(tone, brandDef){
+    var key=MODE+'-'+brandDef.key+'-'+tone.family+'-'+tone.name;
+    if(!cache[key]){ cache[key]=render(tone, brandDef); }
+    return cache[key];
+  }
+  function picture(){
+    return '<svg class="aj-tone-art" viewBox="0 0 44 44" width="44" height="44" aria-hidden="true" focusable="false">'
+      + '<rect x="1" y="1" width="42" height="42" rx="10" fill="#101820" stroke="#4FE0D8" stroke-width="2"/>'
+      + '<path d="M13 28 L13 20 Q13 12 22 12 Q31 12 31 20 L31 28" fill="none" stroke="#FFD400" stroke-width="3"/>'
+      + '<rect x="10" y="26" width="6" height="8" rx="2" fill="#FFD400"/>'
+      + '<rect x="28" y="26" width="6" height="8" rx="2" fill="#FFD400"/></svg>';
+  }
+  var playCtx=null, player=null;
+  function play(tone, brandDef){
+    say('Getting ' + tone.name + ' ready.');
+    rendered(tone,brandDef).then(function(buffer){
+      if(!playCtx){ playCtx=new (window.AudioContext||window.webkitAudioContext)(); }
+      if(player){ try{ player.stop(); }catch(e){} }
+      var src=playCtx.createBufferSource(); src.buffer=buffer; src.connect(playCtx.destination);
+      player=src; src.start(0);
+      say('Playing ' + tone.name + ', ' + brandDef.label + ', ' + secondsOf(tone).toFixed(1) + ' seconds.');
+    }).catch(function(){ say('This phone would not play it.'); });
+  }
+  function download(tone, brandDef){
+    say('Making the WAV for ' + tone.name + '.');
+    rendered(tone,brandDef).then(function(buffer){
+      var wav=toWav(buffer), url=URL.createObjectURL(wav.blob);
+      var a=document.createElement('a');
+      a.href=url; a.download=(MODE==='notification'?'notification-':'ringtone-')+tone.family+'-'+brandDef.key+'.wav';
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 20000);
+      say('Saved ' + a.download + ': ' + (wav.samples/44100).toFixed(1) + ' seconds of audio.');
+    }).catch(function(){ say('This phone would not make the WAV.'); });
+  }
+  function row(tone, brandDef){
+    var li=document.createElement('li');
+    li.className='aj-music-row aj-tone-row';
+    var art=document.createElement('div'); art.className='aj-music-art'; art.setAttribute('aria-hidden','true'); art.innerHTML=picture();
+    var meta=document.createElement('div'); meta.className='aj-music-meta';
+    var h=document.createElement('h3');
+    h.textContent=tone.name + ', ' + secondsOf(tone).toFixed(1) + ' seconds';
+    var p=document.createElement('p');
+    p.textContent=FAMILIES[tone.family].name + ' style, made by this site.';
+    meta.appendChild(h); meta.appendChild(p);
+    var actions=document.createElement('div'); actions.className='aj-tone-actions';
+    var b1=document.createElement('button');
+    b1.type='button'; b1.className='aj-btn aj-play'; b1.textContent='Play';
+    b1.setAttribute('aria-label','Play ' + tone.name + ', ' + brandDef.label + ', ' + secondsOf(tone).toFixed(1) + ' seconds');
+    b1.addEventListener('click', function(){ play(tone,brandDef); });
+    var b2=document.createElement('button');
+    b2.type='button'; b2.className='aj-btn'; b2.textContent='Download';
+    b2.setAttribute('aria-label','Download ' + tone.name + ', ' + brandDef.label + ', as a WAV file');
+    b2.addEventListener('click', function(){ download(tone,brandDef); });
+    actions.appendChild(b1); actions.appendChild(b2);
+    li.appendChild(art); li.appendChild(meta); li.appendChild(actions);
+    return li;
+  }
+  function draw(){
+    list.textContent='';
+    var brandDef=BRANDS.filter(function(b){ return b.key===brand.value; })[0];
+    if(!brandDef){ say('No brand chosen.'); return; }
+    brandDef.tones.forEach(function(pair){
+      list.appendChild(row({family:pair[0], name:pair[1]}, brandDef));
+    });
+    say(brandDef.label + ': ' + brandDef.tones.length + ' tones. Each one made by this site.');
+  }
+  brand.addEventListener('change', draw);
+  draw();
+})();
+"""
+
+
+def _tone_tab_page(settings, here, title, mode, blurb):
+    body = ['<h2>' + esc(title) + '</h2>', track_tabs(here),
+            '<section class="aj-card">',
+            '<p class="aj-note">' + blurb + '</p>',
+            '<div class="aj-field"><label for="ring-brand">Select a brand</label>'
+            '<select id="ring-brand">'
+            '<option value="iphone" selected>iPhone-style</option>'
+            '<option value="samsung">Samsung-style</option>'
+            '<option value="vivo">Vivo-style</option>'
+            '<option value="xiaomi">Xiaomi-style</option>'
+            '<option value="oneplus">OnePlus-style</option>'
+            '<option value="pixel">Pixel-style</option>'
+            '<option value="nokia">Nokia-style</option>'
+            '<option value="any">Any phone</option>'
+            '</select></div>',
+            '</section>',
+            '<ul class="aj-music-list" id="ring-list" role="list" aria-label="' + esc(title) + '"></ul>',
+            _status('ring-status'),
+            '<noscript><p class="aj-note">This page needs JavaScript. Turn JavaScript on to use it.</p></noscript>']
+    return (start_page(settings, here, title)
+            + '<div id="ring-page" data-mode="' + mode + '">' + ''.join(body) + '</div>'
+            + finish_page(RINGTONE_JS))
+
+
+RINGTONE_BLURB = (
+    'Every tone here is made by this site itself, and they are free to use however you like. '
+    'They are <strong>not</strong> the phone makers\' originals: an iPhone, Samsung or Vivo ringtone '
+    'is that company\'s recording and cannot be copied or handed out, so the brands below group the '
+    'style of tone, not the maker\'s catalogue. Choose a brand, then press Play to hear a tone or '
+    'Download to save it to your phone as a WAV file.')
+
+NOTIFY_BLURB = (
+    'Short tones for messages and alerts, each about a second and a half, made by this site itself '
+    'and free to use. They are <strong>not</strong> the phone makers\' originals: those are their '
+    'recordings, so the brands below group the style, not the maker\'s catalogue. Choose a brand, '
+    'then press Play or Download to save one as a WAV file.')
+
+
+@app.route('/ringtones')
+def ringtones_page():
+    return view_page(lambda settings: _tone_tab_page(settings, 'ringtones', 'Ringtones', 'ringtone', RINGTONE_BLURB))
+
+
+@app.route('/notification-tones')
+def notification_tones_page():
+    return view_page(lambda settings: _tone_tab_page(settings, 'notify', 'Notification tones', 'notification', NOTIFY_BLURB))
+
+
 def rhythm_page(settings):
     body = ['<h2>Rhythm tracks</h2>', track_tabs('rhythm'),
             '<section class="aj-card">',
@@ -10671,7 +11455,7 @@ SITEMAP_PAGES = [
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
     '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
-    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/about', '/developer', '/projects', '/feedback',
+    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/ringtones', '/notification-tones', '/tools/temp-mail', '/create-cv', '/about', '/developer', '/projects', '/feedback',
 ]
 if PDF_TOOLS_ON:
     SITEMAP_PAGES.insert(SITEMAP_PAGES.index('/tools/images') + 1, '/tools/pdf')

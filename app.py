@@ -1234,7 +1234,7 @@ textarea:focus-visible,input:focus-visible,select:focus-visible,button:focus-vis
 .aj-btn{display:inline-flex;flex-direction:row;align-items:center;justify-content:center;gap:6px;width:100%;min-height:46px;padding:10px 16px;font-size:1rem;font-weight:600;font-family:inherit;border-radius:10px;border:2px solid #3C4A5A;background:#141821;color:#f2f5f9;cursor:pointer;text-align:center;text-decoration:none;line-height:1.25}
 .aj-btn+.aj-btn{margin-top:10px}
 .aj-play{background:#FFD400;color:#000}
-.aj-download{background:#FF3B30;color:#fff}
+.aj-download{background:#141821;color:#f2f5f9}
 .aj-contact{background:#101820;color:#fff;border-color:var(--accent)}
 .aj-donate{background:#45E08A;color:#04220F}
 .aj-btn[aria-disabled=true],.aj-btn:disabled{opacity:.55;cursor:not-allowed}
@@ -1319,6 +1319,10 @@ h3{font-size:1rem;margin:14px 0 0;color:#C7D3DF}
 .aj-nav ul{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:8px;margin:0;padding:0;width:auto}
 .aj-tone-row{align-items:flex-start}
 .aj-tone-actions{display:flex;flex-wrap:wrap;gap:8px}
+.aj-music-row.aj-oss-row{grid-template-columns:minmax(0,1fr);align-items:start}
+.aj-oss-mark{display:inline-block;font-size:.72rem;font-weight:700;letter-spacing:.02em;color:#101010;background:#FFD400;border-radius:6px;padding:1px 6px;margin-right:6px;vertical-align:middle}
+.aj-oss-lic{color:#9FB3C8;font-size:.86rem;margin:4px 0 0}
+.aj-oss-source{color:#9BD3FF;margin-left:8px}
 .aj-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
 .tm-address{font-size:1.05rem;font-weight:700;color:#FFD400;background:#101820;border:2px solid #4FE0D8;border-radius:10px;padding:14px 12px;margin:0 0 12px;overflow-wrap:anywhere;word-break:break-word;user-select:all}
 .aj-tone-actions{display:flex;flex-wrap:wrap;gap:8px}
@@ -2054,7 +2058,7 @@ TOOL_KEYS = {'metronome', 'tone', 'tuner', 'tap', 'decibel', 'recorder', 'timer'
 
 def _nav(settings, here):
     tabs = [('home', '/', 'Home'), ('ai', '/ai', 'AI Generator'),
-            ('tracks', '/tracks', 'Music World'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Book Library'), ('kids', '/kids', 'Kids'), ('news', '/news', 'News'), ('cv', '/create-cv', 'Create a CV'), ('download', '/download', 'Download (soon)'), ('tools', '/tools', 'Tools')]
+            ('tracks', '/tracks', 'Music World'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Book Library'), ('kids', '/kids', 'Kids'), ('news', '/news', 'News'), ('cv', '/create-cv', 'Create a CV'), ('oss', '/open-source', 'Open source'), ('download', '/download', 'Download (soon)'), ('tools', '/tools', 'Tools')]
     current = ('tracks' if here in ('music', 'songs') else 'tools' if here in TOOL_KEYS
                else 'ai' if here == 'speech' else here)
     def entry(key, href, name):
@@ -2123,21 +2127,7 @@ def _prefetch_paths(settings, here):
     return [href for key, href, _ in tabs if key != here and (key != 'projects' or settings['show_projects']) and (key != 'tone' or settings.get('show_tone', True))]
 
 
-NAV_SCROLL_JS = """
-(function(){
-  var box=document.querySelector('.aj-nav-scroll');
-  if(!box) return;
-  var cur=box.querySelector('a[aria-current="page"]');
-  if(!cur) return;
-  function centre(){
-    var b=box.getBoundingClientRect(), r=cur.getBoundingClientRect();
-    var left=box.scrollLeft+(r.left-b.left)-(b.width-r.width)/2;
-    box.scrollLeft=left>0?left:0;
-  }
-  centre();
-  window.addEventListener('load', centre);
-})();
-"""
+
 
 
 USERS_LINE = ('<p class="aj-users" id="aj-users" hidden>AJ Library Users '
@@ -6910,6 +6900,11 @@ AUDIOCUT_JS = r"""
 })();
 """
 
+# Open-source software by platform, from a researched list: every URL was landed on after redirects
+# and answered 200. Licences are shown on every entry because the licence is the credit.
+OPEN_SOURCE = [{'name': 'NVDA', 'what': 'Free screen reader for Windows that speaks what is on screen.', 'url': 'https://www.nvaccess.org/', 'license': 'GPL-2.0-or-later', 'platforms': ['Windows'], 'category': 'accessibility', 'standout': True, 'source': 'https://github.com/nvaccess/nvda', 'note': 'The screen reader most blind Windows users rely on.'}, {'name': 'OptiKey', 'what': 'On-screen keyboard you control with your eyes or head.', 'url': 'https://www.optikey.org/', 'license': 'GPL-3.0', 'platforms': ['Windows'], 'category': 'accessibility', 'standout': False, 'source': 'https://github.com/OptiKey/OptiKey'}, {'name': 'eSpeak NG', 'what': 'Small text-to-speech engine many screen readers use as a voice.', 'url': 'https://github.com/espeak-ng/espeak-ng', 'license': 'GPL-3.0', 'platforms': ['Windows', 'macOS', 'Android'], 'category': 'accessibility', 'standout': False, 'note': 'Not an app on its own: it gives NVDA, TalkBack and others a free voice.'}, {'name': 'VLC', 'what': 'Plays almost any audio or video file without extra codecs.', 'url': 'https://www.videolan.org/vlc/', 'license': 'GPL-2.0', 'platforms': ['Windows', 'macOS', 'Android', 'iOS'], 'category': 'general', 'standout': True, 'source': 'https://github.com/videolan/vlc'}, {'name': '7-Zip', 'what': 'Opens rar, zip and 7z archives, and creates new ones.', 'url': 'https://www.7-zip.org/', 'license': 'LGPL-2.1', 'platforms': ['Windows'], 'category': 'general', 'standout': True}, {'name': 'LibreOffice', 'what': 'Full office suite: word processor, spreadsheet, slides and database.', 'url': 'https://www.libreoffice.org/', 'license': 'MPL-2.0', 'platforms': ['Windows', 'macOS'], 'category': 'general', 'standout': False}, {'name': 'KeePassXC', 'what': 'Offline password manager that keeps your database on your own device.', 'url': 'https://keepassxc.org/', 'license': 'GPL-3.0', 'platforms': ['Windows', 'macOS'], 'category': 'general', 'standout': False, 'source': 'https://github.com/keepassxreboot/keepassxc'}, {'name': 'Bitwarden', 'what': 'Password manager that syncs between desktop and phone.', 'url': 'https://bitwarden.com/', 'license': 'GPL-3.0', 'platforms': ['Windows', 'macOS', 'Android', 'iOS'], 'category': 'general', 'standout': False, 'source': 'https://github.com/bitwarden/clients'}, {'name': 'Notepad++', 'what': 'Light text and code editor with tabs and syntax highlighting.', 'url': 'https://notepad-plus-plus.org/', 'license': 'GPL-3.0', 'platforms': ['Windows'], 'category': 'general', 'standout': False}, {'name': 'ShareX', 'what': 'Screenshots, screen recording and quick file sharing.', 'url': 'https://getsharex.com/', 'license': 'GPL-3.0', 'platforms': ['Windows'], 'category': 'general', 'standout': False, 'source': 'https://github.com/ShareX/ShareX'}, {'name': 'OBS Studio', 'what': 'Records and live streams your screen with scene switching and audio mixing.', 'url': 'https://obsproject.com/', 'license': 'GPL-2.0', 'platforms': ['Windows', 'macOS'], 'category': 'general', 'standout': False, 'source': 'https://github.com/obsproject/obs-studio'}, {'name': 'Thunderbird', 'what': 'Desktop email, calendar and contacts client from Mozilla.', 'url': 'https://www.thunderbird.net/', 'license': 'MPL-2.0', 'platforms': ['Windows', 'macOS'], 'category': 'general', 'standout': False}, {'name': 'HandBrake', 'what': 'Converts video between formats with ready-made presets.', 'url': 'https://handbrake.fr/', 'license': 'GPL-2.0', 'platforms': ['Windows', 'macOS'], 'category': 'general', 'standout': False, 'source': 'https://github.com/HandBrake/HandBrake'}, {'name': 'Signal', 'what': 'Private messenger with encrypted messages and calls.', 'url': 'https://signal.org/download/', 'license': 'GPL-3.0', 'platforms': ['Windows', 'macOS', 'Android', 'iOS'], 'category': 'general', 'standout': False, 'source': 'https://github.com/signalapp/Signal-Desktop', 'note': 'Desktop app is AGPL-3.0; the Android and iOS apps are GPL-3.0.'}, {'name': 'Homebrew', 'what': 'Command-line installer for open-source software on macOS.', 'url': 'https://brew.sh/', 'license': 'BSD-2-Clause', 'platforms': ['macOS'], 'category': 'general', 'standout': True, 'source': 'https://github.com/Homebrew/brew'}, {'name': 'iTerm2', 'what': 'Terminal replacement for macOS with split panes and search.', 'url': 'https://iterm2.com/', 'license': 'GPL-2.0', 'platforms': ['macOS'], 'category': 'general', 'standout': False}, {'name': 'IINA', 'what': 'Modern video player built for macOS, based on mpv.', 'url': 'https://iina.io/', 'license': 'GPL-3.0', 'platforms': ['macOS'], 'category': 'general', 'standout': True, 'source': 'https://github.com/iina/iina'}, {'name': 'Rectangle', 'what': 'Moves and resizes windows with keyboard shortcuts.', 'url': 'https://rectangleapp.com/', 'license': 'MIT', 'platforms': ['macOS'], 'category': 'accessibility', 'standout': False, 'source': 'https://github.com/rxhanson/Rectangle', 'note': 'Useful when you enlarge text: puts a window full screen or in a corner without dragging.'}, {'name': 'Karabiner-Elements', 'what': 'Remaps keys and changes keyboard behaviour system-wide.', 'url': 'https://karabiner-elements.pqrs.org/', 'license': 'Public domain', 'platforms': ['macOS'], 'category': 'accessibility', 'standout': False, 'source': 'https://github.com/pqrs-org/Karabiner-Elements', 'note': 'Used for one-handed layouts, sticky keys and custom shortcuts.'}, {'name': 'NetNewsWire', 'what': 'RSS reader that syncs feeds between Mac, iPhone and iPad.', 'url': 'https://netnewswire.com/', 'license': 'MIT', 'platforms': ['macOS', 'iOS'], 'category': 'general', 'standout': True, 'source': 'https://github.com/Ranchero-Software/NetNewsWire'}, {'name': 'TalkBack', 'what': "Google's open-source screen reader for Android.", 'url': 'https://github.com/google/talkback', 'license': 'Apache-2.0', 'platforms': ['Android'], 'category': 'accessibility', 'standout': True, 'note': 'Ships with Android Accessibility Suite; source is public.'}, {'name': 'F-Droid', 'what': 'App store that lists only free and open-source Android apps.', 'url': 'https://f-droid.org/', 'license': 'GPL-3.0', 'platforms': ['Android'], 'category': 'general', 'standout': True, 'source': 'https://github.com/f-droid/fdroidclient'}, {'name': 'NewPipe', 'what': 'Lightweight YouTube front end with no ads and no login.', 'url': 'https://newpipe.net/', 'license': 'GPL-3.0', 'platforms': ['Android'], 'category': 'general', 'standout': True, 'source': 'https://github.com/TeamNewPipe/NewPipe'}, {'name': 'Organic Maps', 'what': 'Offline maps and navigation using OpenStreetMap data.', 'url': 'https://organicmaps.app/', 'license': 'Apache-2.0', 'platforms': ['Android', 'iOS'], 'category': 'general', 'standout': False, 'source': 'https://github.com/organicmaps/organicmaps'}, {'name': 'OsmAnd', 'what': 'Offline maps with turn-by-turn navigation and terrain profiles.', 'url': 'https://osmand.net/', 'license': 'GPL-3.0', 'platforms': ['Android', 'iOS'], 'category': 'general', 'standout': False, 'source': 'https://github.com/osmandapp/OsmAnd'}, {'name': 'AntennaPod', 'what': 'Podcast player with no ads and full offline listening.', 'url': 'https://antennapod.org/', 'license': 'GPL-3.0', 'platforms': ['Android'], 'category': 'general', 'standout': False, 'source': 'https://github.com/AntennaPod/AntennaPod'}, {'name': 'Aegis Authenticator', 'what': 'Offline two-factor authenticator with encrypted backups.', 'url': 'https://getaegis.app/', 'license': 'GPL-3.0', 'platforms': ['Android'], 'category': 'general', 'standout': False, 'source': 'https://github.com/beemdevelopment/Aegis'}, {'name': 'KeePassDX', 'what': 'KeePass password manager for Android with autofill.', 'url': 'https://www.keepassdx.com/', 'license': 'GPL-3.0', 'platforms': ['Android'], 'category': 'general', 'standout': False, 'source': 'https://github.com/Kunzisoft/KeePassDX'}, {'name': 'Aurora Store', 'what': 'Alternative client for downloading Play Store apps.', 'url': 'https://auroraoss.com/', 'license': 'GPL-3.0', 'platforms': ['Android'], 'category': 'general', 'standout': False, 'source': 'https://github.com/AuroraOSS/AuroraStore'}, {'name': 'Termux', 'what': 'Linux terminal and package manager that runs on Android.', 'url': 'https://termux.dev/en/', 'license': 'GPL-3.0', 'platforms': ['Android'], 'category': 'general', 'standout': False, 'source': 'https://github.com/termux/termux-app'}, {'name': 'KeePassium', 'what': 'KeePass password manager built for iPhone and iPad.', 'url': 'https://keepassium.com/', 'license': 'GPL-3.0', 'platforms': ['iOS'], 'category': 'general', 'standout': True, 'source': 'https://github.com/keepassium/KeePassium'}, {'name': 'Wikipedia', 'what': 'Official Wikipedia app with saved articles for offline reading.', 'url': 'https://github.com/wikimedia/wikipedia-ios', 'license': 'MIT', 'platforms': ['iOS'], 'category': 'general', 'standout': False}, {'name': 'Nextcloud', 'what': 'Client for your own private cloud storage and files.', 'url': 'https://nextcloud.com/', 'license': 'GPL-3.0', 'platforms': ['iOS'], 'category': 'general', 'standout': False, 'source': 'https://github.com/nextcloud/ios'}, {'name': 'AltStore', 'what': 'Installs apps from outside the App Store on your own iPhone.', 'url': 'https://altstore.io/', 'license': 'AGPL-3.0', 'platforms': ['iOS'], 'category': 'general', 'standout': False, 'source': 'https://github.com/AltStoreIO/AltStore'}, {'name': 'iSH', 'what': 'Linux shell emulator that runs on iPhone and iPad.', 'url': 'https://ish.app/', 'license': 'GPL-3.0', 'platforms': ['iOS'], 'category': 'general', 'standout': False, 'source': 'https://github.com/ish-app/ish'}, {'name': 'Audacity', 'what': 'Records and edits audio with multitrack support and effects.', 'url': 'https://www.audacityteam.org/', 'license': 'GPL-3.0', 'platforms': ['Windows', 'macOS'], 'category': 'audio', 'standout': True, 'source': 'https://github.com/audacity/audacity'}, {'name': 'Ardour', 'what': 'Multitrack recording and mixing DAW for home studios.', 'url': 'https://ardour.org/', 'license': 'GPL-2.0', 'platforms': ['Windows', 'macOS'], 'category': 'audio', 'standout': False, 'source': 'https://github.com/Ardour/ardour'}, {'name': 'Hydrogen', 'what': 'Pattern-based drum machine with sample kits and a mixer.', 'url': 'https://github.com/hydrogen-music/hydrogen', 'license': 'GPL-2.0', 'platforms': ['Windows', 'macOS'], 'category': 'audio', 'standout': True, 'source': 'https://github.com/hydrogen-music/hydrogen', 'note': 'The project site (hydrogen-music.org) has no working HTTPS, so this links to the official repository and releases.'}, {'name': 'LMMS', 'what': 'Music production suite with built-in synths and drum kits.', 'url': 'https://lmms.io/', 'license': 'GPL-2.0', 'platforms': ['Windows', 'macOS'], 'category': 'audio', 'standout': False, 'source': 'https://github.com/LMMS/lmms'}, {'name': 'MuseScore', 'what': 'Writes and plays sheet music with full notation.', 'url': 'https://musescore.org/', 'license': 'GPL-3.0', 'platforms': ['Windows', 'macOS'], 'category': 'audio', 'standout': True, 'source': 'https://github.com/musescore/MuseScore'}, {'name': 'Mixxx', 'what': 'DJ software for beatmatching and mixing tracks live.', 'url': 'https://mixxx.org/', 'license': 'GPL-2.0', 'platforms': ['Windows', 'macOS'], 'category': 'audio', 'standout': False, 'source': 'https://github.com/mixxxdj/mixxx'}, {'name': 'Sonic Pi', 'what': 'Write code that makes music, live.', 'url': 'https://sonic-pi.net/', 'license': 'AGPL-3.0', 'platforms': ['Windows', 'macOS'], 'category': 'audio', 'standout': False, 'source': 'https://github.com/sonic-pi-net/sonic-pi'}, {'name': 'Sonic Visualiser', 'what': 'Shows waveforms, spectrograms and pitch of audio files.', 'url': 'https://www.sonicvisualiser.org/', 'license': 'GPL-2.0', 'platforms': ['Windows', 'macOS'], 'category': 'audio', 'standout': False, 'source': 'https://github.com/sonic-visualiser/sonic-visualiser'}, {'name': 'Metronome', 'what': 'Simple Android metronome with tap tempo, no ads or trackers.', 'url': 'https://f-droid.org/packages/com.bobek.metronome/', 'license': 'GPL-3.0', 'platforms': ['Android'], 'category': 'audio', 'standout': False, 'source': 'https://github.com/Kr0oked/Metronome'}, {'name': 'Tuner', 'what': 'Chromatic tuner for Android that listens through the microphone.', 'url': 'https://f-droid.org/packages/com.bobek.tuner/', 'license': 'GPL-3.0', 'platforms': ['Android'], 'category': 'audio', 'standout': False, 'source': 'https://github.com/Kr0oked/Tuner'}]
+
+
 def tools_page(settings):
     """Every tool as its own card: heading, one line saying what it does, and a button."""
     cards = []
@@ -10989,6 +10984,54 @@ def rhythm_tracks():
     return view_page(rhythm_page)
 
 
+OPEN_SOURCE_JS = ""
+
+
+def _oss_row(entry):
+    mark = ('<span class="aj-oss-mark">Standout</span> ' if entry.get('standout') else '')
+    source = ''
+    if entry.get('source'):
+        source = (' <a class="aj-oss-source" href="' + esc(entry['source']) + '">Source code'
+                  '<span class="aj-sr"> for ' + esc(entry['name']) + '</span></a>')
+    return ('<li class="aj-music-row aj-oss-row">'
+            '<div class="aj-music-meta">'
+            '<h3>' + mark + '<a href="' + esc(entry['url']) + '">' + esc(entry['name']) + '</a></h3>'
+            '<p>' + esc(entry.get('what', '')) + '</p>'
+            '<p class="aj-oss-lic">' + esc(entry.get('license', '')) + source + '</p>'
+            '</div></li>')
+
+
+def _oss_group(title, entries, note=''):
+    if not entries:
+        return ''
+    ordered = [e for e in entries if e.get('standout')] + [e for e in entries if not e.get('standout')]
+    return ('<section class="aj-card"><h2>' + esc(title) + '</h2>'
+            + ('<p class="aj-note">' + esc(note) + '</p>' if note else '')
+            + '<ul class="aj-music-list" role="list" aria-label="' + esc(title) + '">'
+            + ''.join(_oss_row(e) for e in ordered) + '</ul></section>')
+
+
+PLATFORMS = ('Windows', 'macOS', 'Android', 'iOS')
+
+
+def open_source_page(settings):
+    general = [e for e in OPEN_SOURCE if e.get('category') == 'general']
+    audio = [e for e in OPEN_SOURCE if e.get('category') == 'audio']
+    access = [e for e in OPEN_SOURCE if e.get('category') == 'accessibility']
+    body = ['<h2>Open source</h2>',
+            '<p class="aj-lead">Free, open-source programs you can install. The licence is shown on every one.</p>',
+            _oss_group('Accessibility', access),
+            _oss_group('Audio', audio)]
+    for platform in PLATFORMS:
+        body.append(_oss_group(platform, [e for e in general if platform in e.get('platforms', [])]))
+    return start_page(settings, 'oss', 'Open source') + ''.join(body) + finish_page()
+
+
+@app.route('/open-source')
+def open_source():
+    return view_page(open_source_page)
+
+
 def tones_page(settings):
     body = ['<h2>Instrument tones</h2>', track_tabs('tones'),
             '<section class="aj-card">',
@@ -11164,7 +11207,7 @@ SITEMAP_PAGES = [
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
     '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
-    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/about', '/developer', '/projects', '/feedback',
+    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/open-source', '/about', '/developer', '/projects', '/feedback',
 ]
 if PDF_TOOLS_ON:
     SITEMAP_PAGES.insert(SITEMAP_PAGES.index('/tools/images') + 1, '/tools/pdf')

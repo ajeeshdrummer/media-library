@@ -24,6 +24,7 @@ import io
 import json
 import os
 import re
+import secrets
 import time
 import threading
 import queue
@@ -1318,6 +1319,7 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-nav ul{display:flex;flex-wrap:nowrap;justify-content:flex-start;gap:6px;margin:0;padding:0;width:max-content}
 .aj-tone-row{align-items:flex-start}
 .aj-tone-actions{display:flex;flex-wrap:wrap;gap:8px}
+.tm-address{font-size:1.05rem;font-weight:700;color:#FFD400;background:#101820;border:2px solid #4FE0D8;border-radius:10px;padding:14px 12px;margin:0 0 12px;overflow-wrap:anywhere;word-break:break-word;user-select:all}
 .aj-tone-actions .aj-btn{min-width:96px}
 .aj-subtabs-here{display:inline-flex;align-items:center;min-height:52px;padding:10px 16px;border:2px solid var(--accent);border-radius:12px;font-weight:700;color:#fff;background:#171b24}
 .aj-nav-soon{display:inline-flex;align-items:center;justify-content:center;min-width:50px;min-height:50px;padding:6px 8px;border:2px dashed #3a3f4a;border-radius:12px;color:#8b93a1;font-size:clamp(.70rem,2.6vw,.84rem)}
@@ -6747,6 +6749,7 @@ TOOLS_INDEX = [
     ('convert', '/tools/converter', 'Unit converter'),
     ('contrast', '/tools/contrast', 'Colour contrast checker'),
     ('dictate', '/tools/speech', 'Speech to text'),
+    ('tempmail', '/tools/temp-mail', 'Temp mail'),
 ]
 
 if PDF_TOOLS_ON:
@@ -6778,6 +6781,7 @@ TOOL_BLURBS = {
     'convert': 'Converts between units of length, weight, temperature and more.',
     'contrast': 'Checks whether text and its background are easy enough to read.',
     'dictate': 'Types what you say, using the phone speech recognition.',
+    'tempmail': 'Makes a throwaway email address you can use instead of your own.',
     'metronome': 'A steady click to play along with, at any speed.',
     'tone': 'Plays a steady tone you can tune an instrument to.',
     'tuner': 'Listens to your instrument and shows the note and how far off it is.',
@@ -9650,8 +9654,10 @@ TONES_JS = r"""
   function picture(){
     return '<svg class="aj-tone-art" viewBox="0 0 44 44" width="44" height="44" aria-hidden="true" focusable="false">'
       + '<rect x="1" y="1" width="42" height="42" rx="10" fill="#101820" stroke="#4FE0D8" stroke-width="2"/>'
-      + '<circle cx="22" cy="22" r="9" fill="none" stroke="#FFD400" stroke-width="3"/>'
-      + '<circle cx="22" cy="22" r="3" fill="#FFD400"/></svg>';
+      + '<rect x="10" y="18" width="4" height="10" rx="2" fill="#FFD400"/>'
+      + '<rect x="17" y="13" width="4" height="20" rx="2" fill="#FFD400"/>'
+      + '<rect x="24" y="16" width="4" height="14" rx="2" fill="#FFD400"/>'
+      + '<rect x="31" y="20" width="4" height="6" rx="2" fill="#FFD400"/></svg>';
   }
   function rows(){
     var instrument=instruments[file.value];
@@ -9663,7 +9669,7 @@ TONES_JS = r"""
     var li=document.createElement('li');
     li.className='aj-music-row aj-tone-row';
     var art=document.createElement('div');
-    art.className='aj-music-art';
+    art.className='aj-music-art'; art.setAttribute('aria-hidden','true');
     art.innerHTML=picture();
     var meta=document.createElement('div');
     meta.className='aj-music-meta';
@@ -9708,7 +9714,7 @@ TONES_JS = r"""
       var li=document.createElement('li');
       li.className='aj-music-row aj-tone-row';
       var art=document.createElement('div');
-      art.className='aj-music-art';
+      art.className='aj-music-art'; art.setAttribute('aria-hidden','true');
       art.innerHTML=picture();
       var meta=document.createElement('div');
       meta.className='aj-music-meta';
@@ -9851,99 +9857,366 @@ def tone_sample(name):
                     headers={'Content-Disposition': disposition, 'Cache-Control': 'public, max-age=604800'})
 
 
+# ---------------------------------------------------------------- temp mail
+# Guerrilla Mail: their API is public and open to all, and third-party apps are invited.
+# One request per press of the button, nothing polling. The address itself does not expire;
+# the mail sent to it is deleted after about an hour, and the page says exactly that.
+GUERRILLA_API = 'https://api.guerrillamail.com/ajax.php'
+GUERRILLA_AGENT = 'AJLibrary/1.0 (temp mail page)'
+# A small per-IP limit, so one person pressing Generate again and again cannot hammer them.
+TEMP_MAIL_HITS = {}
+TEMP_MAIL_PER_MINUTE = 4
+
+
+def _temp_mail_ip():
+    """The end user's address, as their API asks for it, with a harmless fallback."""
+    forwarded = request.headers.get('X-Forwarded-For', '')
+    if forwarded:
+        return forwarded.split(',')[0].strip()
+    return request.remote_addr or '0.0.0.0'
+
+
+def _temp_mail_allowed(ip):
+    now = time.time()
+    hits = [stamp for stamp in TEMP_MAIL_HITS.get(ip, []) if now - stamp < 60]
+    if len(hits) >= TEMP_MAIL_PER_MINUTE:
+        TEMP_MAIL_HITS[ip] = hits
+        return False
+    hits.append(now)
+    TEMP_MAIL_HITS[ip] = hits
+    return True
+
+
+def _guerrilla(params):
+    """One call to Guerrilla Mail. Returns the decoded JSON, or None when it will not answer."""
+    query = urllib.parse.urlencode(dict(params, agent=GUERRILLA_AGENT, lang='en'))
+    request = urllib.request.Request(GUERRILLA_API + '?' + query, method='GET')
+    request.add_header('Accept', 'application/json')
+    request.add_header('User-Agent', GUERRILLA_AGENT)
+    try:
+        with urllib.request.urlopen(request, timeout=12) as answer:
+            return json.loads(answer.read().decode('utf-8', 'replace'))
+    except Exception:                                # noqa: BLE001 - a timeout, a DNS failure, bad JSON
+        return None
+
+
+@app.route('/api/temp-mail/generate', methods=['POST'])
+def temp_mail_generate():
+    """Make one throwaway address. The browser never talks to Guerrilla Mail itself."""
+    if not load_settings().get('site_open', True):
+        return _json({'ok': False, 'error': 'The site is closed just now.'}, 503)
+    ip = _temp_mail_ip()
+    if not _temp_mail_allowed(ip):
+        return _json({'ok': False, 'error': 'You have made several addresses in the last minute. '
+                                           'Please wait a minute, then press Generate temp mail again.'}, 429)
+    body = _guerrilla({'f': 'get_email_address', 'ip': ip})
+    if not isinstance(body, dict) or not body.get('email_addr'):
+        return _json({'ok': False, 'error': 'The temp mail service is not answering just now. '
+                                           'Press Generate temp mail again in a minute.'}, 502)
+    return _json({'ok': True, 'address': body['email_addr']})
+
+
+TEMP_MAIL_JS = r"""
+(function(){
+  var generate=document.getElementById('tm-generate');
+  var result=document.getElementById('tm-result');
+  var field=document.getElementById('tm-address');
+  var copy=document.getElementById('tm-copy');
+  var status=document.getElementById('tm-status');
+  if(!generate){ return; }
+  function say(text){ if(status){ status.textContent=text; } }
+  // Nothing is stored on the device at all: the address lives on the page until the person
+  // leaves it, which is all this flow needs.
+  generate.addEventListener('click', function(){
+    generate.disabled=true;
+    say('Getting an address.');
+    fetch('/api/temp-mail/generate', {method:'POST', headers:{'Accept':'application/json'}})
+      .then(function(r){ return r.json(); })
+      .then(function(data){
+        generate.disabled=false;
+        if(!data || !data.ok){
+          say((data && data.error) || 'The temp mail service is not answering just now. Press Generate temp mail again in a minute.');
+          return;
+        }
+        result.hidden=false;
+        field.textContent=data.address;
+        say('Your temp mail address is ' + data.address + '. Mail sent here is deleted after about an hour, so use it straight away. Press Copy to put it on your clipboard.');
+      })
+      .catch(function(){
+        generate.disabled=false;
+        say('The temp mail service is not answering just now. Press Generate temp mail again in a minute.');
+      });
+  });
+  copy.addEventListener('click', function(){
+    var value=(field.textContent || '').trim();
+    if(!value){ say('Press Generate temp mail first.'); return; }
+    function done(){ say('Copied. ' + value + ' is on your clipboard.'); }
+    function fallback(){
+      try{
+        var range=document.createRange(); range.selectNodeContents(field);
+        var pick=window.getSelection(); pick.removeAllRanges(); pick.addRange(range);
+        document.execCommand('copy'); done();
+      }catch(e){ say('The phone would not copy it. The address is above; press and hold it to copy.'); }
+    }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(value).then(done).catch(fallback);
+    } else { fallback(); }
+  });
+})();
+"""
+
+
+def temp_mail_page(settings):
+    body = ['<h2>Temp mail</h2>', tool_tabs(settings, 'tempmail'),
+            '<section class="aj-card">',
+            '<p class="aj-note">A throwaway address for a sign-up you do not want your own mail going to. '
+            'Press the button and one is made for you; copy it and paste it where the site asks for an email. '
+            'Mail sent here is deleted after about an hour, so use it straight away. The address comes from '
+            '<a href="https://www.guerrillamail.com/" rel="noopener">Guerrilla Mail</a>, whose service this is, '
+            'and the request goes to them with your IP address because that is what their API asks for. '
+            'Inbox reading is not here yet.</p>',
+            '<p><button type="button" class="aj-btn aj-play" id="tm-generate">Generate temp mail</button></p>',
+            '<div id="tm-result" hidden>',
+            '<h3 id="tm-address-label">Your temp mail address</h3>',
+            '<p class="tm-address" id="tm-address" aria-describedby="tm-copy-hint"></p>',
+            '<p><button type="button" class="aj-btn" id="tm-copy">Copy</button></p>',
+            '<p class="aj-note" id="tm-copy-hint">Copy puts the address on your clipboard.</p>',
+            '</div>',
+            '</section>',
+            _status('tm-status'),
+            '<noscript><p class="aj-note">This page needs JavaScript. Turn JavaScript on to use it.</p></noscript>']
+    return start_page(settings, 'tools', 'Temp mail') + ''.join(body) + finish_page(TEMP_MAIL_JS)
+
+
+@app.route('/tools/temp-mail')
+def temp_mail():
+    return view_page(temp_mail_page)
+
+
 RHYTHM_JS = r"""(function(){
   var inst=document.getElementById('rhythm-instrument');
   var cat=document.getElementById('rhythm-category');
+  var bpm=document.getElementById('rhythm-bpm');
   var list=document.getElementById('rhythm-list');
   var status=document.getElementById('rhythm-status');
-  if(!inst||!cat||!list){ return; }
+  if(!inst||!cat||!bpm||!list){ return; }
   function say(t){ if(status){ status.textContent=t; } }
 
-  // ---- the tracks -------------------------------------------------------
-  // steps are 16th notes inside one bar unless the track says otherwise.
+  // ---- the patterns ------------------------------------------------------
+  // steps are 16th notes inside one bar unless the entry says otherwise.
   var KICK='kick', SNARE='snare', HAT='hat', RIDE='ride', SHAKER='shaker', TAMB='tambourine',
-      CLAVE='clave', CONGA='conga', TABLA='tabla', BASS='bass', KEYS='keys';
+      CLAVE='clave', CONGA='conga', TABLA='tabla', BASS='bass', KEYS='keys',
+      DJEMBE='djembe', CAJON='cajon', BONGO='bongo', FRAME='frame', POT='pot',
+      DHOL='dhol', DHOLHI='dhol_hi', CLAP='clap', GUITAR='guitar', PAD='pad';
 
-  function p(pattern, bars){ var out=[]; for(var b=0;b<(bars||1);b++){ out=out.concat(pattern); } return out; }
+  var EIGHTHS=[0,2,4,6,8,10,12,14], SIXTEENTHS=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],
+      QUARTERS=[0,4,8,12];
+
+  // Every drum style, at a slow, a middle and a fast tempo. The name of the style is the
+  // category; the three tempos are the rows inside it.
+  var DRUM_STYLES=[
+    {key:'rock', name:'Rock', tempos:[72,100,132],
+     line:'Kick on 1 and 3, snare on 2 and 4, even eighth-note hi-hat.',
+     voices:{kick:[0,10], snare:[4,12], hat:EIGHTHS}},
+    {key:'funk', name:'Funk', tempos:[84,96,112],
+     line:'Syncopated kick, snare on 2 and 4, sixteenth hi-hat.',
+     voices:{kick:[0,6,10,14], snare:[4,12], hat:SIXTEENTHS}},
+    {key:'jazz', name:'Jazz ride', tempos:[96,132,168], swing:true,
+     line:'Swung ride pattern with the hi-hat on 2 and 4.',
+     voices:{ride:EIGHTHS, hat:[4,12], kick:[0,8], snare:[6,14]}},
+    {key:'shuffle', name:'Shuffle', tempos:[96,120,144], swing:true,
+     line:'Swung eighth hi-hat, snare on 2 and 4, kick on 1 and the last eighth.',
+     voices:{hat:EIGHTHS, snare:[4,12], kick:[0,10]}},
+    {key:'waltz', name:'Waltz', tempos:[96,120,150], steps:12, beats:3,
+     line:'Three-four time: kick on 1, snare on 2, hi-hat on every beat.',
+     voices:{kick:[0], snare:[4], hat:[0,4,8]}},
+    {key:'latin', name:'Latin groove', tempos:[88,104,124],
+     line:'Son clave on the block, conga on the offbeats, shaker through.',
+     voices:{clave:[0,6,12], conga:[3,7,10,14], shaker:EIGHTHS, kick:[0], snare:[4,12]}},
+    {key:'bossa', name:'Bossa nova', tempos:[100,130,150],
+     line:'Bossa kick on 1 and the and-of-2, clave on the offbeats, soft hi-hat.',
+     voices:{kick:[0,6,8], clave:[3,6,10,13], hat:EIGHTHS}},
+    {key:'reggae', name:'Reggae one-drop', tempos:[70,78,92],
+     line:'One drop: rim on 2 and 4, kick on 3, hi-hat on the offbeats.',
+     voices:{snare:[4,12], kick:[8], hat:[2,6,10,14]}},
+    {key:'country', name:'Country train', tempos:[96,120,144],
+     line:'Train beat: rolling sixteenths on the snare, kick on 1 and 3.',
+     voices:{snare:[2,3,6,7,10,11,14,15], kick:[0,8], hat:QUARTERS}},
+    {key:'disco', name:'Disco', tempos:[104,118,130],
+     line:'Four on the floor, offbeat hi-hat, snare on 2 and 4.',
+     voices:{kick:QUARTERS, hat:[2,6,10,14], snare:[4,12]}},
+    {key:'hiphop', name:'Hip-hop boom bap', tempos:[80,90,100],
+     line:'Boom bap: kick on 1, the and-of-2 and 3, snare on 2 and 4.',
+     voices:{kick:[0,7,10], snare:[4,12], hat:EIGHTHS}},
+    {key:'edm', name:'EDM four to the floor', tempos:[120,128,140],
+     line:'Kick on every beat, offbeat hi-hat, clap on 2 and 4.',
+     voices:{kick:QUARTERS, hat:[2,6,10,14], clap:[4,12]}},
+    {key:'gospel', name:'Gospel shuffle', tempos:[80,100,120], swing:true,
+     line:'Swung hi-hat, snare on 2 and 4 with soft ghost notes between.',
+     voices:{hat:EIGHTHS, snare:[3,4,11,12], kick:[0,8]}},
+    {key:'afrobeat', name:'Afrobeat', tempos:[96,108,124],
+     line:'Afrobeat: kick on 1, the and-of-2 and 3, rim on the offbeats, shaker through.',
+     voices:{kick:[0,6,10], snare:[4,12,14], shaker:SIXTEENTHS, conga:[2,7,11]}},
+    {key:'bhangra', name:'Bhangra dhol', tempos:[100,120,140],
+     line:'Dhol pattern: low drum on 1 and the and-of-2, high drum on the offbeats.',
+     voices:{dhol:[0,3,8,11], dhol_hi:[4,7,12,15], kick:[0]}},
+    {key:'punk', name:'Punk', tempos:[140,165,185],
+     line:'Fast four on the floor kick, snare on 2 and 4, eighth hi-hat.',
+     voices:{kick:QUARTERS, snare:[4,12], hat:EIGHTHS}},
+    {key:'metal', name:'Metal double-time', tempos:[130,160,190],
+     line:'Double-time kick on the eighths, snare on 2 and 4, ride through.',
+     voices:{kick:EIGHTHS, snare:[4,12], ride:EIGHTHS}},
+    {key:'secondline', name:'Second line', tempos:[92,110,130], swing:true,
+     line:'New Orleans second line: snare on the offbeats, kick on 1 and 3.',
+     voices:{snare:[2,6,10,14], kick:[0,8], hat:QUARTERS}},
+    {key:'halftime', name:'Half-time ballad', tempos:[60,72,84],
+     line:'Half time: snare on 3, soft kick on 1, hi-hat on the quarters.',
+     voices:{kick:[0,10], snare:[8], hat:QUARTERS}},
+    {key:'indian', name:'Indian eight beat', tempos:[80,100,120], steps:8, beats:4,
+     line:'Keherva, the common eight-beat cycle: dha ge na ti na ka dhi na.',
+     voices:{tabla:[0,1,2,3,4,5,6,7]}}
+  ];
+
+  var PERCUSSION=[
+    {key:'djembe', name:'Djembe', tempos:[92,116],
+     line:'Djembe: bass on the beat, open tones between.',
+     voices:{djembe:[0,2,4,6,8,10,12,14]}},
+    {key:'cajon', name:'Cajon', tempos:[88,108],
+     line:'Cajon: bass tone on 1 and 3, slap on the offbeats.',
+     voices:{cajon:[0,2,4,6,8,10,12,14]}},
+    {key:'bongos', name:'Bongos', tempos:[104,128],
+     line:'Bongo pattern: high on the offbeats, low on the beat.',
+     voices:{bongo:[0,2,3,6,8,10,11,14]}},
+    {key:'frame', name:'Frame drum', tempos:[76,96],
+     line:'Frame drum: steady quarters with a lift on the last beat.',
+     voices:{frame:[0,4,8,12,14]}},
+    {key:'pot', name:'Clay pot', tempos:[88,112],
+     line:'Clay pot (ghatam style): open tones on the beat, closed on the offbeats.',
+     voices:{pot:[0,2,4,6,8,10,12,14]}},
+    {key:'shaker', name:'Shakers', tempos:[92,120],
+     line:'Sixteenth-note shaker with a lift on the offbeats.',
+     voices:{shaker:SIXTEENTHS}},
+    {key:'congas', name:'Congas', tempos:[96,112],
+     line:'Tumbao conga: open tones on the offbeats, slap on 4.',
+     voices:{conga:[2,3,6,7,10,11,14,15]}},
+    {key:'tamb', name:'Tambourine', tempos:[100,126],
+     line:'Eighth-note tambourine, accented on the beat.',
+     voices:{tamb:EIGHTHS}}
+  ];
+
+  var TABLA=[
+    {key:'teental', name:'Teental', tempos:[80,110], steps:16, beats:4,
+     line:'Sixteen-beat teental: dha dhin dhin dha, dha dhin dhin dha.',
+     voices:{tabla:[0,2,4,6,8,10,12,14]}},
+    {key:'jhaptal', name:'Jhaptal', tempos:[76,100], steps:10, beats:5,
+     line:'Ten-beat jhaptal: dhi na, dhi dhi na, ti na, dhi dhi na.',
+     voices:{tabla:[0,2,3,5,7,8]}},
+    {key:'rupak', name:'Rupak', tempos:[72,96], steps:7, beats:3.5,
+     line:'Seven-beat rupak: tin tin na, dhin na, dhin na.',
+     voices:{tabla:[0,2,4,6]}},
+    {key:'keherva', name:'Keherva', tempos:[80,100,120], steps:8, beats:4,
+     line:'Eight-beat keherva: dha ge na ti na ka dhi na.',
+     voices:{tabla:[0,1,2,3,4,5,6,7]}},
+    {key:'dadra', name:'Dadra', tempos:[76,90,110], steps:6, beats:3,
+     line:'Six-beat dadra: dha dhi na, dha ti na.',
+     voices:{tabla:[0,1,2,3,4,5]}}
+  ];
+
+  var BASS_PATTERNS=[
+    {key:'e', name:'E', tempos:[80,100,120], root:41.2, shape:'rootfifth',
+     line:'Eighth-note root and fifth bass in E.', voices:{bass:EIGHTHS}},
+    {key:'a', name:'A', tempos:[80,100,120], root:55.0, shape:'rootfifth',
+     line:'Eighth-note root and fifth bass in A.', voices:{bass:EIGHTHS}},
+    {key:'d', name:'D', tempos:[80,100,120], root:36.7, shape:'rootfifth',
+     line:'Eighth-note root and fifth bass in D.', voices:{bass:EIGHTHS}},
+    {key:'g', name:'G', tempos:[80,100,120], root:49.0, shape:'rootfifth',
+     line:'Eighth-note root and fifth bass in G.', voices:{bass:EIGHTHS}},
+    {key:'long', name:'Long notes', tempos:[72,90], root:41.2, shape:'long',
+     line:'Half notes on the root, for a ballad.', voices:{bass:[0,8]}},
+    {key:'walking', name:'Walking line', tempos:[100,132], root:41.2, shape:'walking',
+     line:'A walking line: root, third, fifth, sixth, one note to the beat.', voices:{bass:QUARTERS}},
+    {key:'reggae', name:'Reggae one drop', tempos:[70,84], root:41.2, shape:'reggae',
+     line:'Reggae bass: root on 1, the fifth on the and-of-2, held long.', voices:{bass:[0,6]}}
+  ];
+
+  var KEY_PROGRESSIONS=[
+    {key:'c15', name:'I-V-vi-IV in C', tempos:[80,100,120],
+     line:'C, G, A minor, F: the common pop progression.',
+     chords:[[261.6,329.6,392.0],[196.0,246.9,392.0],[220.0,261.6,329.6],[174.6,220.0,261.6]],
+     voices:{keys:[0]}},
+    {key:'g15', name:'I-V-vi-IV in G', tempos:[80,100,120],
+     line:'G, D, E minor, C: the same progression a fourth higher.',
+     chords:[[392.0,493.9,587.3],[293.7,370.0,587.3],[329.6,392.0,493.9],[261.6,329.6,392.0]],
+     voices:{keys:[0]}},
+    {key:'iiV', name:'ii-V-I jazz', tempos:[100,140],
+     line:'D minor seven, G seven, C major: the jazz cadence.',
+     chords:[[293.7,349.2,440.0],[196.0,246.9,349.2],[261.6,329.6,392.0],[261.6,329.6,392.0]],
+     voices:{keys:[0]}},
+    {key:'blues', name:'12-bar blues in C', tempos:[90,120],
+     line:'Twelve bars of the blues in C: C, F, C, G, F, C.',
+     chords:[[261.6,329.6,392.0],[261.6,329.6,392.0],[261.6,329.6,392.0],[261.6,329.6,392.0],
+             [174.6,220.0,261.6],[174.6,220.0,261.6],[261.6,329.6,392.0],[261.6,329.6,392.0],
+             [196.0,246.9,293.7],[174.6,220.0,261.6],[261.6,329.6,392.0],[196.0,246.9,293.7]],
+     bars:12, voices:{keys:[0]}},
+    {key:'minor', name:'Minor pentatonic vamp', tempos:[76,104],
+     line:'A minor pentatonic vamp: A minor to G, two bars each.',
+     chords:[[220.0,261.6,329.6],[220.0,261.6,329.6],[196.0,246.9,293.7],[196.0,246.9,293.7]],
+     voices:{keys:[0]}}
+  ];
+
+  var GUITAR=[
+    {key:'arp', name:'Arpeggio', tempos:[76,100,124],
+     line:'Arpeggiated chord: root, fifth, octave, fifth, one note per eighth.',
+     chords:[[261.6,392.0,523.3],[196.0,293.7,392.0],[220.0,329.6,440.0],[174.6,261.6,349.2]],
+     voices:{guitar:EIGHTHS}},
+    {key:'arpmin', name:'Minor arpeggio', tempos:[76,100],
+     line:'The same arpeggio on a minor chord, for a sadder tune.',
+     chords:[[220.0,329.6,440.0],[196.0,293.7,392.0],[174.6,261.6,349.2],[220.0,329.6,440.0]],
+     voices:{guitar:EIGHTHS}}
+  ];
+
+  var PAD=[
+    {key:'pad', name:'Chord pad', tempos:[70,90],
+     line:'One held chord per bar, soft and slow, for a bed under a vocal.',
+     chords:[[261.6,329.6,392.0],[196.0,246.9,392.0],[220.0,261.6,329.6],[174.6,220.0,261.6]],
+     voices:{pad:[0]}},
+    {key:'padmin', name:'Minor pad', tempos:[66,84],
+     line:'The same pad on minor chords, darker.',
+     chords:[[220.0,261.6,329.6],[174.6,220.0,261.6],[196.0,246.9,293.7],[220.0,261.6,329.6]],
+     voices:{pad:[0]}}
+  ];
+
+  function build(families){
+    return families.map(function(f){
+      var tracks=f.tempos.map(function(bpm){
+        return {id:f.key+'-'+bpm, name:f.name, bpm:bpm, bars:f.bars||4, steps:f.steps||16,
+                beats:f.beats, swing:f.swing, line:f.line, voices:f.voices,
+                root:f.root, shape:f.shape, chords:f.chords};
+      });
+      return {cat:f.key, label:f.name, tracks:tracks};
+    });
+  }
 
   var TRACKS={
-    drums:[
-      {id:'rock-100', name:'Rock beat', bpm:100, bars:4, steps:16,
-       line:'Kick on 1 and 3, snare on 2 and 4, even eighth-note hi-hat.',
-       voices:{kick:[0,10], snare:[4,12], hat:[0,2,4,6,8,10,12,14]}},
-      {id:'funk-96', name:'Funk beat', bpm:96, bars:4, steps:16,
-       line:'Syncopated kick, snare on 2 and 4, sixteenth hi-hat with accents.',
-       voices:{kick:[0,6,10,14], snare:[4,12], hat:[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]}},
-      {id:'jazz-132', name:'Jazz ride beat', bpm:132, bars:4, steps:16, swing:true,
-       line:'Swung ride pattern, hi-hat on 2 and 4, soft kick.',
-       voices:{ride:[0,2,4,6,8,10,12,14], hat:[4,12], kick:[0,8], snare:[6,14]}},
-      {id:'shuffle-120', name:'Shuffle', bpm:120, bars:4, steps:16, swing:true,
-       line:'Swung eighth hi-hat, snare on 2 and 4, kick on 1 and the last eighth.',
-       voices:{hat:[0,2,4,6,8,10,12,14], snare:[4,12], kick:[0,10]}},
-      {id:'waltz-120', name:'Waltz', bpm:120, bars:4, steps:12, beats:3,
-       line:'Three-four time: kick on 1, snare on 2, hi-hat on every beat.',
-       voices:{kick:[0], snare:[4], hat:[0,4,8]}},
-      {id:'latin-104', name:'Latin groove', bpm:104, bars:4, steps:16,
-       line:'Son clave on the block, conga on the offbeats, shaker through.',
-       voices:{clave:[0,6,12], conga:[3,7,10,14], shaker:[0,2,4,6,8,10,12,14], kick:[0], snare:[4,12]}},
-      {id:'indian-100', name:'Indian eight beat', bpm:100, bars:4, steps:8, beats:4,
-       line:'Keherva, the common eight-beat cycle: dha ge na ti na ka dhi na.',
-       voices:{tabla:[0,1,2,3,4,5,6,7]}},
-      {id:'ballad-72', name:'Ballad', bpm:72, bars:4, steps:16,
-       line:'Half-time ballad: snare on 3, soft kick on 1, hi-hat on the quarters.',
-       voices:{kick:[0,10], snare:[8], hat:[0,4,8,12]}}
-    ],
-    percussion:[
-      {id:'shaker-100', name:'Shaker loop', bpm:100, bars:4, steps:16,
-       line:'Sixteenth-note shaker with a lift on the offbeats.',
-       voices:{shaker:[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]}},
-      {id:'tambourine-120', name:'Tambourine loop', bpm:120, bars:4, steps:16,
-       line:'Eighth-note tambourine, accented on the beat.',
-       voices:{tamb:[0,2,4,6,8,10,12,14]}},
-      {id:'conga-104', name:'Conga pattern', bpm:104, bars:4, steps:16,
-       line:'Tumbao conga: open tones on the offbeats, slap on 4.',
-       voices:{conga:[2,3,6,7,10,11,14,15]}},
-      {id:'clave-108', name:'Clave pattern', bpm:108, bars:4, steps:16,
-       line:'Three-two son clave on the woodblock.',
-       voices:{clave:[0,3,6,10,12]}}
-    ],
-    tabla:[
-      {id:'tabla-keherva-100', name:'Keherva', bpm:100, bars:4, steps:8, beats:4,
-       line:'Eight-beat keherva: dha ge na ti na ka dhi na. Strokes are synthesised.',
-       voices:{tabla:[0,1,2,3,4,5,6,7]}},
-      {id:'tabla-dadra-90', name:'Dadra', bpm:90, bars:4, steps:6, beats:3,
-       line:'Six-beat dadra: dha dhi na, dha ti na. Strokes are synthesised.',
-       voices:{tabla:[0,1,2,3,4,5]}}
-    ],
-    bass:[
-      {id:'bass-root-fifth-100', name:'Root and fifth', bpm:100, bars:4, steps:16,
-       line:'Eighth-note root and fifth bass in E, for a rock or funk tune.',
-       voices:{bass:[0,2,4,6,8,10,12,14]}, root:41.2, shape:'rootfifth'},
-      {id:'bass-long-76', name:'Long notes', bpm:76, bars:4, steps:16,
-       line:'Half notes on the root, for a ballad or a slow song.',
-       voices:{bass:[0,8]}, root:41.2, shape:'long'}
-    ],
-    keys:[
-      {id:'keys-chords-90', name:'Chord bed', bpm:90, bars:4, steps:16,
-       line:'Four chords, C, G, A minor, F, one per bar, held for the bar.',
-       voices:{keys:[0]}, chords:[[261.6,329.6,392.0],[196.0,246.9,392.0],[220.0,261.6,329.6],[174.6,220.0,261.6]]},
-      {id:'keys-pad-76', name:'Slow chords', bpm:76, bars:4, steps:16,
-       line:'The same four chords, slower and softer, for a ballad.',
-       voices:{keys:[0]}, chords:[[261.6,329.6,392.0],[196.0,246.9,392.0],[220.0,261.6,329.6],[174.6,220.0,261.6]]}
-    ]
+    drums: build(DRUM_STYLES),
+    percussion: build(PERCUSSION),
+    tabla: build(TABLA),
+    bass: build(BASS_PATTERNS),
+    keys: build(KEY_PROGRESSIONS),
+    guitar: build(GUITAR),
+    pad: build(PAD)
   };
 
-  var CATS={drums:'Style', percussion:'Pattern', tabla:'Cycle', bass:'Pattern', keys:'Progression'};
-  var INSTRUMENT_NAMES={drums:'Drums', percussion:'Percussion', tabla:'Tabla', bass:'Bass', keys:'Keys'};
+  var INSTRUMENT_NAMES={drums:'Drums', percussion:'Percussion', tabla:'Tabla',
+                        bass:'Bass', keys:'Keys', guitar:'Guitar', pad:'Pad'};
 
-  function tracksFor(name){ return TRACKS[name]||[]; }
-  function byId(id){
-    var names=Object.keys(TRACKS);
-    for(var i=0;i<names.length;i++){ var t=tracksFor(names[i]).filter(function(x){return x.id===id;})[0]; if(t){ return t; } }
-    return null;
+  function family(name){ return TRACKS[name]||[]; }
+  function tracksIn(name, catKey){
+    var group=family(name).filter(function(g){ return g.cat===catKey; })[0];
+    return group ? group.tracks : [];
   }
   function beatsOf(t){ return t.beats||4; }
-  function secondsOf(t){ return (1+t.bars)*beatsOf(t)*60/t.bpm; }   // one bar of count-in plus the loop
+  function secondsOf(t){ return (1+t.bars)*beatsOf(t)*60/t.bpm; }   // one bar of count-in, then the loop
 
   // ---- the synth -------------------------------------------------------
   var noiseBuf=null;
@@ -9974,6 +10247,9 @@ RHYTHM_JS = r"""(function(){
     var g=env(ctx,t,peak,0.002,decay);
     o.connect(g); g.connect(out); o.start(t); o.stop(t+decay+0.05);
   }
+  // hand drums: a tuned body plus a little skin noise
+  var HANDS={djembe:[190,0.24], cajon:[150,0.18], bongo:[330,0.16], frame:[120,0.30],
+             pot:[260,0.14], dhol:[110,0.26], dhol_hi:[280,0.15]};
   function hit(ctx, out, voice, t, loud){
     var v=loud||1;
     if(voice===KICK){ tone(ctx,out,t,0.95*v,0.30,120,44,'sine'); }
@@ -9984,7 +10260,10 @@ RHYTHM_JS = r"""(function(){
     else if(voice===TAMB){ noiseHit(ctx,out,t,0.20*v,0.16,'bandpass',6400,1.0); }
     else if(voice===CLAVE){ tone(ctx,out,t,0.30*v,0.05,2250,2200,'sine'); }
     else if(voice===CONGA){ tone(ctx,out,t,0.42*v,0.22,300,270,'sine'); }
+    else if(voice===CLAP){ noiseHit(ctx,out,t,0.30*v,0.12,'bandpass',1500,1.4); noiseHit(ctx,out,t+0.012,0.18*v,0.10,'bandpass',1500,1.4); }
     else if(voice===TABLA){ tone(ctx,out,t,0.40*v,0.16,330,300,'sine'); noiseHit(ctx,out,t,0.10*v,0.05,'bandpass',2600,1.2); }
+    else if(HANDS[voice]){ tone(ctx,out,t,0.46*v,HANDS[voice][1],HANDS[voice][0],HANDS[voice][0]*0.85,'sine');
+                           noiseHit(ctx,out,t,0.08*v,0.04,'bandpass',1800,1.0); }
   }
   function bassNote(ctx, out, t, dur, freq, peak){
     var o=ctx.createOscillator(); o.type='triangle'; o.frequency.value=freq;
@@ -9996,9 +10275,9 @@ RHYTHM_JS = r"""(function(){
     g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
     o.connect(f); f.connect(g); g.connect(out); o.start(t); o.stop(t+dur+0.05);
   }
-  function chord(ctx, out, t, dur, freqs, peak){
+  function chord(ctx, out, t, dur, freqs, peak, type){
     freqs.forEach(function(fr){
-      var o=ctx.createOscillator(); o.type='sine'; o.frequency.value=fr;
+      var o=ctx.createOscillator(); o.type=type||'sine'; o.frequency.value=fr;
       var g=ctx.createGain();
       g.gain.setValueAtTime(0.0001,t);
       g.gain.linearRampToValueAtTime((peak||0.16), t+0.06);
@@ -10014,27 +10293,35 @@ RHYTHM_JS = r"""(function(){
         Math.ceil(44100*secondsOf(track)), 44100);
     var master=ctx.createGain(); master.gain.value=1; master.connect(ctx.destination);
     var beat=60/track.bpm, bar=beatsOf(track)*beat, step=bar/track.steps;
-    // one bar of count-in: a soft click on each beat
-    for(var c=0;c<beatsOf(track);c++){ noiseHit(ctx,master,c*beat,0.12,0.04,'bandpass',1200,3); }
+    for(var c=0;c<Math.round(beatsOf(track));c++){ noiseHit(ctx,master,c*beat,0.12,0.04,'bandpass',1200,3); }
     var start=bar;
     function stepTime(barIndex, s){
       var t=start+barIndex*bar+s*step;
-      if(track.swing && (s%2===1)){ t += step/3; }   // swung offbeats
+      if(track.swing && (s%2===1)){ t += step/3; }
       return t;
     }
     Object.keys(track.voices).forEach(function(voice){
       var steps=track.voices[voice];
       for(var b=0;b<track.bars;b++){
         for(var i=0;i<steps.length;i++){
-          var s=steps[i], t=stepTime(b,s);
-          var loud=(s%4===0)?1:0.8;
-          if(voice==='bass'){
-            var freq=(track.shape==='rootfifth' && (i%2===1)) ? (track.root*1.4983) : track.root;
-            var dur=(track.shape==='long')? bar*0.9 : step*1.6;
+          var s=steps[i], t=stepTime(b,s), loud=(s%4===0)?1:0.8;
+          if(voice===BASS){
+            var freq=track.root;
+            if(track.shape==='rootfifth' && (i%2===1)){ freq=track.root*1.4983; }
+            else if(track.shape==='walking'){ freq=track.root*[1,1.26,1.4983,1.6818][i%4]; }
+            else if(track.shape==='reggae' && i===1){ freq=track.root*1.4983; }
+            var dur=(track.shape==='long')? bar*0.9 : (track.shape==='reggae'? bar*0.45 : step*1.6);
             bassNote(ctx,master,t,dur,freq,0.42);
-          } else if(voice==='keys'){
+          } else if(voice===KEYS){
             var ch=track.chords[b % track.chords.length];
-            chord(ctx,master,t,bar*0.95,ch,0.15);
+            chord(ctx,master,t,bar*0.95,ch,0.15,'sine');
+          } else if(voice===GUITAR){
+            var gch=track.chords[b % track.chords.length];
+            var note=gch[i % gch.length];
+            tone(ctx,master,t,0.20,step*2.2,note,note,'triangle');
+          } else if(voice===PAD){
+            var pch=track.chords[b % track.chords.length];
+            chord(ctx,master,t,bar*1.05,pch,0.13,'sine');
           } else {
             hit(ctx,master,voice,t,loud);
           }
@@ -10048,8 +10335,6 @@ RHYTHM_JS = r"""(function(){
   function toWav(buffer){
     var data=buffer.getChannelData(0), peak=0, i;
     for(i=0;i<data.length;i++){ var a=Math.abs(data[i]); if(a>peak){ peak=a; } }
-    // Lift the level so a sparse loop still sits under a song, and soft-limit the peaks
-    // so nothing clips. tanh keeps every sample inside full scale.
     var drive=1.8, scale=peak>0 ? 0.95/(peak*Math.tanh(drive)) : 1;
     var out=new ArrayBuffer(44+data.length*2), view=new DataView(out);
     function str(off,s){ for(var k=0;k<s.length;k++){ view.setUint8(off+k, s.charCodeAt(k)); } }
@@ -10063,7 +10348,7 @@ RHYTHM_JS = r"""(function(){
       var v=Math.tanh(data[i]*scale*drive);
       view.setInt16(off, v<0? v*0x8000 : v*0x7FFF, true); off+=2;
     }
-    return {blob:new Blob([view],{type:'audio/wav'}), peak:peak, scale:scale, samples:data.length};
+    return {blob:new Blob([view],{type:'audio/wav'}), peak:peak, samples:data.length};
   }
 
   var cache={};
@@ -10082,7 +10367,7 @@ RHYTHM_JS = r"""(function(){
   }
   var playCtx=null, player=null;
   function play(track){
-    say('Getting ' + track.name + ' ready.');
+    say('Getting ' + track.name + ' at ' + track.bpm + ' BPM ready.');
     rendered(track).then(function(buffer){
       if(!playCtx){ playCtx=new (window.AudioContext||window.webkitAudioContext)(); }
       if(player){ try{ player.stop(); }catch(e){} }
@@ -10092,7 +10377,7 @@ RHYTHM_JS = r"""(function(){
     }).catch(function(){ say('This phone would not render the track.'); });
   }
   function download(track){
-    say('Making the WAV for ' + track.name + '.');
+    say('Making the WAV for ' + track.name + ' at ' + track.bpm + ' BPM.');
     rendered(track).then(function(buffer){
       var wav=toWav(buffer);
       var url=URL.createObjectURL(wav.blob);
@@ -10106,7 +10391,7 @@ RHYTHM_JS = r"""(function(){
   function row(track){
     var li=document.createElement('li');
     li.className='aj-music-row aj-tone-row';
-    var art=document.createElement('div'); art.className='aj-music-art'; art.innerHTML=picture();
+    var art=document.createElement('div'); art.className='aj-music-art'; art.setAttribute('aria-hidden','true'); art.innerHTML=picture();
     var meta=document.createElement('div'); meta.className='aj-music-meta';
     var h=document.createElement('h3');
     h.textContent=track.name + ', ' + track.bpm + ' BPM, ' + track.bars + ' bars';
@@ -10127,26 +10412,42 @@ RHYTHM_JS = r"""(function(){
     return li;
   }
   function fillCategories(){
-    var name=inst.value, tracks=tracksFor(name);
+    var groups=family(inst.value);
     cat.textContent='';
-    tracks.forEach(function(t){
+    groups.forEach(function(g){
       var o=document.createElement('option');
-      o.value=t.id; o.textContent=t.name + ' (' + t.bpm + ' BPM)';
+      o.value=g.cat; o.textContent=g.label;
       cat.appendChild(o);
+    });
+    fillBpms();
+  }
+  // The BPM list comes from the tracks that exist for this instrument and category, never a
+  // fixed list, so a tempo in the box always has a track behind it.
+  function fillBpms(){
+    var tracks=tracksIn(inst.value, cat.value), seen={}, tempos=[];
+    tracks.forEach(function(t){ if(!seen[t.bpm]){ seen[t.bpm]=1; tempos.push(t.bpm); } });
+    tempos.sort(function(a,b){ return a-b; });
+    bpm.textContent='';
+    tempos.forEach(function(value){
+      var o=document.createElement('option');
+      o.value=String(value); o.textContent=value + ' BPM';
+      bpm.appendChild(o);
     });
     draw();
   }
   function draw(){
     list.textContent='';
-    var track=byId(cat.value);
-    if(!track){ say('No track chosen.'); return; }
-    list.appendChild(row(track));
-    say(INSTRUMENT_NAMES[inst.value] + ', ' + cat.options[cat.selectedIndex].text + ': 1 track. '
-        + track.bars + ' bars at ' + track.bpm + ' BPM, ' + secondsOf(track).toFixed(1)
-        + ' seconds with a bar of count-in.');
+    var wanted=Number(bpm.value);
+    var tracks=tracksIn(inst.value, cat.value).filter(function(t){ return t.bpm===wanted; });
+    if(!tracks.length){ say('No track at that tempo.'); return; }
+    tracks.forEach(function(t){ list.appendChild(row(t)); });
+    say(INSTRUMENT_NAMES[inst.value] + ', ' + cat.options[cat.selectedIndex].text + ', '
+        + wanted + ' BPM: ' + tracks.length + (tracks.length===1?' track':' tracks')
+        + '. Each one starts with a bar of count-in.');
   }
   inst.addEventListener('change', fillCategories);
-  cat.addEventListener('change', draw);
+  cat.addEventListener('change', fillBpms);
+  bpm.addEventListener('change', draw);
   fillCategories();
 })();
 """
@@ -10168,9 +10469,13 @@ def rhythm_page(settings):
             '<option value="tabla">Tabla</option>'
             '<option value="bass">Bass</option>'
             '<option value="keys">Keys</option>'
+            '<option value="guitar">Guitar</option>'
+            '<option value="pad">Pad</option>'
             '</select></div>',
             '<div class="aj-field"><label for="rhythm-category">Category</label>'
             '<select id="rhythm-category"></select></div>',
+            '<div class="aj-field"><label for="rhythm-bpm">BPM</label>'
+            '<select id="rhythm-bpm"></select></div>',
             '</section>',
             '<ul class="aj-music-list" id="rhythm-list" role="list" aria-label="Rhythm tracks"></ul>',
             _status('rhythm-status'),
@@ -10366,7 +10671,7 @@ SITEMAP_PAGES = [
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
     '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
-    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/about', '/developer', '/projects', '/feedback',
+    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/about', '/developer', '/projects', '/feedback',
 ]
 if PDF_TOOLS_ON:
     SITEMAP_PAGES.insert(SITEMAP_PAGES.index('/tools/images') + 1, '/tools/pdf')

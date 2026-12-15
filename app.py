@@ -1200,25 +1200,18 @@ body{margin:0;background:#000;color:#fff;font-family:system-ui,-apple-system,"Se
    at WCAG AA or better (worst is 8.6:1). Colour never carries meaning on its own: the
    current tab keeps its aria-current, its box and its underline, and every heading says
    its own name in words. */
-body{--accent:#FFD400}
-body[data-sec=home]{--accent:#FFD400}
-body[data-sec=tts]{--accent:#7CC8FF}
-body[data-sec=tracks]{--accent:#D8A7FF}
-body[data-sec=radio]{--accent:#FFA657}
-body[data-sec=books]{--accent:#5FE3B0}
-body[data-sec=kids]{--accent:#FF9CDA}
-body[data-sec=download]{--accent:#9BE36B}
-body[data-sec=tools]{--accent:#4FE0D8}
-body[data-sec=projects]{--accent:#9FB4FF}
-body[data-sec=developer]{--accent:#FF8A8A}
+/* One accent for headings, the header rule and section names: teal. Yellow is kept for
+   actions, so a button always means "this does something". */
+body{--accent:#4FE0D8;--action:#FFD400}
 .aj-top{height:8px;background:linear-gradient(90deg,#FFD400 0%,#FF5DA2 33%,#4DA3FF 66%,#45E08A 100%)}
 .aj-wrap{max-width:760px;margin:0 auto;padding:22px 18px 60px}
-.aj-head{margin:4px 0 18px;padding-bottom:8px;border-bottom:3px solid var(--accent)}
+.aj-head{margin:0 0 10px;padding-bottom:4px;border-bottom:3px solid var(--accent)}
 h1{font-size:clamp(1.9rem,7vw,2.7rem);line-height:1.15;margin:0 0 10px;color:#FFD400;letter-spacing:.2px}
 .aj-lead{font-size:1.12rem;color:#DDE7F3;margin:0}
 .aj-card{background:#0C0C0C;border:2px solid #262626;border-radius:18px;padding:18px;margin:0 0 20px}
 .aj-card h2{font-size:1.25rem;margin:0 0 14px;color:var(--accent)}
-main h2{color:var(--accent)}
+main h2,main h1{color:var(--accent)}
+h1.aj-page-title{font-size:clamp(1.7rem,7vw,2.1rem);margin:0 0 14px;line-height:1.15}
 label{display:block;font-weight:700;font-size:1.08rem;color:#F2F7FF;margin:0 0 8px}
 .aj-hint{color:#A9BCD0;font-size:.98rem;margin:8px 0 0}
 textarea,input[type=password],input[type=text],input[type=url],input[type=email],select{width:100%;background:#000;color:#fff;border:3px solid #3C4A5A;border-radius:14px;padding:14px;font-size:1.12rem;font-family:inherit;line-height:1.5}
@@ -1231,6 +1224,8 @@ input[type=file]::file-selector-button{min-height:44px;margin-right:10px;padding
 textarea:focus,input:focus,select:focus{outline:none;border-color:#4DA3FF}
 textarea:focus-visible,input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible{outline:none;box-shadow:0 0 0 3px #000,0 0 0 7px #FFFFFF}
 .aj-field{margin:0 0 20px}
+/* Public action buttons are always the one action colour, so yellow always means "press me". */
+#aj-play,#aj-download,.aj-play,.aj-request,.aj-footer a.aj-btn{background:var(--action)!important;color:#101010!important}
 .aj-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;min-height:56px;padding:14px 18px;font-size:1.18rem;font-weight:800;font-family:inherit;border-radius:14px;border:3px solid transparent;cursor:pointer;text-align:center;text-decoration:none;line-height:1.3}
 .aj-btn+.aj-btn{margin-top:14px}
 .aj-play{background:#FFD400;color:#000}
@@ -1285,12 +1280,12 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-project-edit legend{font-weight:800;padding:0 6px;color:var(--accent)}
 .aj-inline-form{margin:0 0 10px}
 .aj-nav{margin:0}
-.aj-headtop{display:grid;grid-template-columns:40px minmax(0,1fr) 40px;align-items:center;gap:10px}
+.aj-headtop{display:grid;grid-template-columns:40px minmax(0,1fr) 40px;align-items:center;gap:8px}
 .aj-headtop .aj-topavatar{margin:0}
 .aj-head-balance{display:block;width:40px;height:1px}
 .aj-brand{text-align:center;min-width:0}
-.aj-brand h1{font-size:clamp(1.55rem,6.4vw,2rem);margin:0;line-height:1.12}
-.aj-meta{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:1px 14px;margin:2px 0 0}
+.aj-brand h1,.aj-brand-name{font-size:clamp(1.4rem,5.6vw,1.8rem);margin:0;line-height:1.08;font-weight:800}
+.aj-meta{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:0 14px;margin:0}
 /* The title rises and fades in once, the byline follows 180ms later, and the title keeps a
    very slow, low glow in the section colour. Only opacity and transform move, so nothing
    reflows and the tab bar cannot jump. The words are in the page from the first byte, so a
@@ -1307,13 +1302,17 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
   .aj-head h1,.aj-head .aj-byline{animation:none}
   .aj-head h1{text-shadow:none}
 }
-.aj-byline{margin:0;font-size:.95rem}
+.aj-byline{margin:0;font-size:.84rem}
 .aj-meta .aj-users{margin:0;font-size:.9rem}
-/* Every tab stays visible. The strip wraps onto as many rows as it needs, so nothing is
-   hidden off the side where a phone user would never find it. */
-.aj-nav-scroll{padding:7px 2px 2px}
+.aj-home-tagline{margin:0 0 14px;text-align:center;color:#cfd6e2;font-size:1.02rem}
+.aj-home-grid{display:grid;grid-template-columns:1fr;gap:12px;margin:16px 0 22px}
+@media(min-width:560px){.aj-home-grid{grid-template-columns:1fr 1fr}}
+/* The strip stays on one row and scrolls sideways, so the header stays short. The scroll
+   box is focusable and named, so a keyboard or screen reader user can move along it. */
+.aj-nav-scroll{padding:2px 2px 0;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
 .aj-nav-scroll:focus-visible{outline:none;box-shadow:0 0 0 3px #000,0 0 0 7px #FFFFFF}
-.aj-nav ul{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:0;padding:0}
+.aj-nav ul{display:flex;flex-wrap:nowrap;justify-content:flex-start;gap:6px;margin:0;padding:0;width:max-content}
+.aj-nav-soon{display:inline-flex;align-items:center;justify-content:center;min-width:50px;min-height:50px;padding:6px 8px;border:2px dashed #3a3f4a;border-radius:12px;color:#8b93a1;font-size:clamp(.70rem,2.6vw,.84rem)}
 .aj-nav a{justify-content:center;border-color:transparent;text-align:center;padding:6px 8px;min-width:50px;min-height:50px;color:#e0e4eb;font-size:clamp(.70rem,2.6vw,.84rem);line-height:1.2}
 .aj-nav a[aria-current=page]{background:#171b24;border-color:var(--accent);color:#fff;text-decoration:underline;text-underline-offset:4px}
 @media(max-width:360px){.aj-nav ul{column-gap:3px}.aj-nav a{padding-inline:5px;font-size:.70rem}}
@@ -1340,8 +1339,7 @@ input[type=checkbox]{width:22px;height:22px;margin:0 10px 0 0;vertical-align:mid
 .aj-subtabs{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 16px}
 .aj-subtabs a{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:8px 22px;border:2px solid #3C4A5A;border-radius:12px;color:#e0e4eb;font-weight:700;font-size:1.05rem;text-decoration:none}
 .aj-subtabs a[aria-current=page]{background:#171b24;border-color:var(--accent);color:#fff;text-decoration:underline;text-underline-offset:4px}
-.aj-brand h1{color:#f6f8fc;letter-spacing:-.04em}
-body[data-sec=home] .aj-brand h1{color:var(--accent)}
+.aj-brand h1,.aj-brand-name{color:#f6f8fc;letter-spacing:-.04em}
 .aj-byline{color:#aab6c7;margin:5px 0 0;font-size:.97rem}
 .aj-users{color:#bcc8d6;margin:0 0 4px;font-size:.9rem;line-height:1.35;overflow-wrap:normal;word-break:normal}
 [hidden]{display:none!important}
@@ -1552,8 +1550,9 @@ PUBLIC_JS = """
   }
   function downloadLabel(){
     if (!dlBtn) return;
-    if (isDevice()) { dlBtn.textContent = 'Cannot save the phone voice. Choose a cloud voice.'; return; }
     dlBtn.textContent = 'Download the voice';
+    var hint = document.getElementById('aj-save-hint');
+    if (hint) { hint.hidden = !isDevice(); }
   }
   function invalidateAudio(){
     stopSpeech();
@@ -2020,15 +2019,21 @@ TOOL_KEYS = {'metronome', 'tone', 'tuner', 'tap', 'decibel', 'recorder', 'timer'
 
 def _nav(settings, here):
     tabs = [('home', '/', 'Home'), ('ai', '/ai', 'AI Generator'),
-            ('tracks', '/tracks', 'Music World'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Book Library'), ('kids', '/kids', 'Kids'), ('download', '/download', 'Download'), ('tools', '/tools', 'Tools'), ('projects', '/projects', 'My Projects')]
+            ('tracks', '/tracks', 'Music World'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Book Library'), ('kids', '/kids', 'Kids'), ('download', '/download', 'Download (soon)'), ('tools', '/tools', 'Tools')]
     current = ('tracks' if here in ('music', 'songs') else 'tools' if here in TOOL_KEYS
                else 'ai' if here == 'speech' else here)
-    items = ''.join(
-        '<li><a href="' + href + '"' + (' aria-current="page"' if current == key else '') + '>' + name + '</a></li>'
-        for key, href, name in tabs if (key != 'projects' or settings['show_projects']) and (key != 'tone' or settings.get('show_tone', True)))
+    def entry(key, href, name):
+        if key == 'download':
+            # Not a working page yet, so it must not look live: no link, no tab stop.
+            return ('<li><span class="aj-nav-soon" aria-disabled="true">' + name + '</span></li>')
+        return ('<li><a href="' + href + '"' + (' aria-current="page"' if current == key else '') + '>'
+                + name + '</a></li>')
+    items = ''.join(entry(key, href, name) for key, href, name in tabs
+                    if (key != 'tone' or settings.get('show_tone', True)))
     # One line, never wrapped. It scrolls sideways when it has to, and the scroll box is
     # focusable and named so a keyboard or screen reader user can reach and move it.
-    return ('<nav class="aj-nav" aria-label="Main"><div class="aj-nav-scroll"><ul>' + items + '</ul></div></nav>')
+    return ('<nav class="aj-nav" aria-label="Main"><div class="aj-nav-scroll" role="region" '
+            'aria-label="Main sections" tabindex="0"><ul>' + items + '</ul></div></nav>')
 
 
 NAV_PREFETCH_JS = """
@@ -2130,11 +2135,11 @@ def start_page(settings, here, title):
             '<a class="aj-skip" href="#aj-main">Skip to main content</a><div class="aj-wrap">'
             '<header class="aj-head">'
             '<div class="aj-headtop">' + AVATAR_MINI_HTML
-            + '<div class="aj-brand"><h1>AJ Library</h1></div>'
+            + '<div class="aj-brand"><p class="aj-brand-name">AJ Library</p></div>'
             '<span class="aj-head-balance" aria-hidden="true"></span></div>'
-            '<div class="aj-meta"><p class="aj-byline">Developed by Ajeesh</p>' + USERS_LINE + '</div>'
+            '<div class="aj-meta"><p class="aj-byline">Developed by Ajeesh</p></div>'
             + _nav(settings, here) + '</header><main id="aj-main" tabindex="-1">'
-            + (AVATAR_HTML if here == 'home' else '')
+            + ((HOME_TAGLINE_HTML + AVATAR_HTML) if here == 'home' else '')
             + '<script>' + (NAV_PREFETCH_JS % json.dumps(_prefetch_paths(settings, here))) + '</script>'
             '<script>' + NAV_SCROLL_JS + '</script>'
             '<script>' + USERS_JS + '</script>')
@@ -2143,7 +2148,9 @@ def start_page(settings, here, title):
 def finish_page(script=''):
     return ('</main><footer class="aj-footer"><a class="aj-footer-link" href="/about">About this site</a>'
             '<a class="aj-footer-link" href="/feedback">Suggest a new feature</a>'
-            '<a class="aj-footer-link" href="/developer">Developer</a></footer>'
+            + ('<a class="aj-footer-link" href="/projects">My Projects</a>'
+               if load_settings().get('show_projects') else '')
+            + '<a class="aj-footer-link" href="/developer">Developer</a></footer>'
             '</div>' + ('<script>' + script + '</script>' if script else '') + '</body></html>')
 
 
@@ -2244,15 +2251,37 @@ def home_request_button(settings):
     else:
         href = '/feedback'
         hint = ' (opens the feedback form)'
-    return ('<a class="aj-btn aj-request" href="' + esc(href) + '">Request New Feature'
+    return ('<a class="aj-btn aj-request" href="' + esc(href) + '">Suggest a new feature'
             '<span class="aj-visually-hidden">' + hint + '</span></a>')
+
+
+HOME_TAGLINE_HTML = ('<p class="aj-home-tagline">Free Malayalam books, songs, radio and reading tools, '
+                     'built to work with a screen reader.</p>')
+HOME_CARDS = (
+    ('Text to Speech', 'Type or paste words and hear them read aloud.', '/tts'),
+    ('Book Library', 'Audio books and PDF books to read or download.', '/books'),
+    ('Songs', 'Christian, Hindu and Muslim songs in many languages.', '/songs'),
+    ('Radio', 'Live stations in six languages.', '/radio'),
+    ('Kids', 'Stories and songs for children.', '/kids'),
+    ('Tools', 'Fourteen free tools that run on your phone.', '/tools'),
+)
+
+
+def home_cards_html():
+    return ('<div class="aj-home-grid">' + ''.join(
+        '<section class="aj-card"><h3>' + esc(title) + '</h3>'
+        '<p class="aj-note">' + esc(line) + '</p>'
+        '<p><a class="aj-btn aj-play" href="' + href + '">Open ' + esc(title) + '</a></p></section>'
+        for title, line, href in HOME_CARDS) + '</div>')
 
 
 def landing_page(settings):
     built = ''.join('<p>' + esc(text) + '</p>' for text in HOME_BUILT)
     intro = ('<div class="aj-home-copy"><p>' + esc(HOME_INTRO_NAME) + '</p>'
              '<p>' + esc(HOME_INTRO_INVITE) + '</p></div>')
-    return (start_page(settings, 'home', 'Home') + intro + home_request_button(settings)
+    return (start_page(settings, 'home', 'Home')
+            + '<h1 class="aj-visually-hidden">AJ Library home</h1>' + intro + home_request_button(settings)
+            + home_cards_html()
             + '<div class="aj-home-copy">' + built + '</div>'
             + '<ul class="aj-feature-list" role="list" aria-label="What this site has">'
             + home_feature_items(settings) + '</ul>' + finish_page())
@@ -2446,7 +2475,8 @@ def about_page(settings):
                    for title, text in ABOUT_SECTIONS)
     privacy = ('<section class="aj-card"><h2>Privacy</h2>'
                + ''.join('<p>' + esc(text) + '</p>' for text in PRIVACY_PARAGRAPHS) + '</section>')
-    return start_page(settings, 'about', 'About') + body + privacy + finish_page()
+    return (start_page(settings, 'about', 'About') + '<h2>About this site</h2>' + USERS_LINE
+            + body + privacy + finish_page())
 
 
 def feedback_number(settings):
@@ -2579,7 +2609,10 @@ def public_page(settings):
                                               ('show_download', 'aj-download', 'Download the voice', settings['download_color'], 'button')):
         if settings[key]:
             parts.append(f'<button class="aj-btn" id="{id_}" type="{kind}" style="background:{colour};color:{ink_on(colour)}"' + ('' if engines else ' disabled') + f'>{label}</button>')
-    parts.append('</div><div class="aj-two aj-choices">')
+    parts.append('</div>')
+    parts.append('<p class="aj-hint" id="aj-save-hint" hidden>The device voice cannot be saved as a file. '
+                 'Choose a cloud voice to download.</p>')
+    parts.append('<div class="aj-two aj-choices">')
     parts.append(select_box('aj-lang', 'Language', [(code, name) for code, name, _ in languages], default_lang)
                  if settings['show_language'] else '<input type="hidden" id="aj-lang" value="' + esc(default_lang) + '">')
     if settings['show_voice']:
@@ -2854,7 +2887,7 @@ def music_rows(tracks):
         title = esc(track['title'])
         license_name, license_url = track['license']
         art = ('<div class="aj-music-art" aria-hidden="true"><span>&#9835;</span>'
-               + ('<img src="' + esc(track['art']) + '" alt="" width="44" height="44" loading="lazy" referrerpolicy="no-referrer">' if track['art'] else '') + '</div>')
+               + ('<img src="' + esc(track['art']) + '" alt="Cover of ' + esc(track['title']) + '" width="44" height="44" loading="lazy" referrerpolicy="no-referrer">' if track['art'] else '') + '</div>')
         credit = ('<div class="aj-music-credit"><a href="' + esc(license_url) + '" aria-label="' + esc(license_name) + ' license for ' + title + '">' + esc(license_name) + '</a>'
                   + (' <a href="' + esc(track['original']) + '" aria-label="Source for ' + title + '">Source</a>' if track['original'] else '') + '</div>')
         if track['attribution']:
@@ -3627,7 +3660,7 @@ def book_rows(books):
     output = []
     for book in books:
         title = esc(book['title'])
-        image = ('<img src="' + esc(book['cover']) + '" alt="" width="44" height="44" loading="lazy" referrerpolicy="no-referrer">'
+        image = ('<img src="' + esc(book['cover']) + '" alt="Cover of ' + esc(book['title']) + '" width="44" height="44" loading="lazy" referrerpolicy="no-referrer">'
                  if book['cover'] else '')
         output.append('<li class="aj-music-row aj-radio-row aj-book-row" data-book-id="' + esc(book['id']) + '">'
                       + '<div class="aj-music-art" aria-hidden="true"><span>&#9835;</span>' + image + '</div>'
@@ -4355,7 +4388,7 @@ def kid_rows(items):
     output = []
     for item in items:
         title = esc(item['title'])
-        image = ('<img src="' + esc(item['cover']) + '" alt="" width="44" height="44" loading="lazy" referrerpolicy="no-referrer">'
+        image = ('<img src="' + esc(item['cover']) + '" alt="Cover of ' + esc(item['title']) + '" width="44" height="44" loading="lazy" referrerpolicy="no-referrer">'
                  if item['cover'] else '')
         output.append('<li class="aj-music-row aj-radio-row aj-book-row" data-kid-id="' + esc(item['id']) + '">'
                       + '<div class="aj-music-art" aria-hidden="true"><span>&#9835;</span>' + image + '</div>'
@@ -4962,7 +4995,7 @@ def song_rows(tracks):
     for track in tracks:
         title = esc(track['title'])
         art = ('<div class="aj-music-art" aria-hidden="true"><span>&#9835;</span>'
-               + ('<img src="' + esc(track['art']) + '" alt="" width="44" height="44" loading="lazy" referrerpolicy="no-referrer">'
+               + ('<img src="' + esc(track['art']) + '" alt="Cover of ' + esc(track['title']) + '" width="44" height="44" loading="lazy" referrerpolicy="no-referrer">'
                   if track['art'] else '') + '</div>')
         output.append('<li class="aj-music-row aj-radio-row aj-song-row" data-song-id="' + esc(track['id']) + '">' + art
                       + '<div class="aj-music-meta"><h3>' + title + '</h3><p>' + esc(track['album']) + '</p></div>'
@@ -7605,6 +7638,9 @@ def view_page(render):
     except Exception:
         pass
     html = render(settings) if settings['site_open'] else closed_page(settings)
+    # The page's own name is the heading of the page. Only the first h2 is promoted, so
+    # sub-sections keep their own level.
+    html = html.replace('<h2>', '<h1 class="aj-page-title">', 1).replace('</h2>', '</h1>', 1)
     return Response(html, mimetype="text/html")
 
 

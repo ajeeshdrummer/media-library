@@ -9376,24 +9376,43 @@ TONES_JS = r"""
       rim:['Rim click','Rim knock'],
       cowbell:['Cowbell','High cowbell']}},
     percussion:{label:'Percussion', cats:{
-      shakers:['Egg shaker','Soft shaker','Tambourine shake'],
-      tambourine:['Tambourine hit','Tambourine roll'],
-      congas:['Low conga','High conga','Conga slap'],
-      bongos:['Low bongo','High bongo'],
-      claves:['Clave','Woodblock'],
-      bells:['Triangle','Bell tree','Sleigh bell']}},
+      shaker:['Egg shaker','Soft shaker','Shaker roll'],
+      tambourine:['Tambourine hit','Tambourine shake'],
+      conga:['Low conga','High conga','Conga slap'],
+      djembe:['Djembe bass','Djembe tone','Djembe slap'],
+      tabla:['Tabla na','Tabla ge','Tabla tin'],
+      blocks:['Woodblock','High block','Clave']}},
     bass:{label:'Bass', cats:{
       sub:['Sub bass','Deep sub drop'],
-      pluck:['Plucked bass','Muted pluck'],
-      synth:['Saw bass','Square bass']}},
+      finger:['Finger bass','Finger bass octave'],
+      pick:['Picked bass','Muted pick'],
+      synthbass:['Saw bass','Square bass']}},
     keys:{label:'Keys', cats:{
       piano:['Piano note','Soft piano','Piano chord'],
+      epiano:['Electric piano','Electric piano chord'],
       organ:['Organ note','Organ chord'],
-      mallets:['Marimba','Glockenspiel','Music box']}},
+      bells:['Glockenspiel','Music box','Tubular bell']}},
     synth:{label:'Synth', cats:{
-      leads:['Saw lead','Square lead','Sine lead'],
-      pads:['Warm pad','Airy pad'],
-      fx:['Riser','Downlifter','Blip']}}
+      lead:['Saw lead','Square lead','Sine lead'],
+      pad:['Warm pad','Airy pad'],
+      pluck:['Synth pluck','Short pluck'],
+      arp:['Arp up','Arp down']}},
+    guitar:{label:'Guitar', cats:{
+      acoustic:['Nylon guitar','Steel guitar','Acoustic chord'],
+      electric:['Clean electric','Clean chord'],
+      muted:['Palm mute','Muted strum']}},
+    strings:{label:'Strings', cats:{
+      violin:['Violin note','Violin vibrato'],
+      cello:['Cello note','Cello swell'],
+      ensemble:['String ensemble','String pad']}},
+    brass:{label:'Brass', cats:{
+      trumpet:['Trumpet note','Trumpet fanfare'],
+      horn:['French horn','Brass swell'],
+      trombone:['Trombone note']}},
+    woodwind:{label:'Woodwind', cats:{
+      flute:['Flute note','Flute breath'],
+      clarinet:['Clarinet note'],
+      sax:['Saxophone note']}}
   };
   var file=document.getElementById('tone-instrument');
   var cat=document.getElementById('tone-category');
@@ -9408,7 +9427,16 @@ TONES_JS = r"""
     claves:'Two sticks, one click.', bells:'Small bells.',
     sub:'Low sine bass.', pluck:'Short plucked bass.', synth:'Electronic bass.',
     piano:'A piano-like note.', organ:'Drawbar organ.', mallets:'Struck wood or metal.',
-    leads:'A solo synth line.', pads:'A held background chord.', fx:'A sweep or a blip.'
+    lead:'A solo synth line.', pad:'A held background chord.', pluck:'A short plucked synth note.',
+    arp:'Notes stepping up or down.', fx:'A sweep or a blip.',
+    acoustic:'Plucked strings, nylon or steel.', electric:'A clean electric guitar.', muted:'A short, damped strum.',
+    violin:'Bowed strings, high.', cello:'Bowed strings, low.', ensemble:'A section of strings together.',
+    trumpet:'Bright brass.', horn:'Round brass.', trombone:'Low brass.',
+    flute:'A blown wooden flute.', clarinet:'A single reed.', sax:'A reed with a growl.',
+    shaker:'A steady shake.', conga:'Hand drums.', djembe:'West African hand drum.', tabla:'Indian hand drums.',
+    blocks:'Wood and sticks.', sub:'Low sine bass.', finger:'Fingers on a bass.', pick:'A pick on a bass.',
+    synthbass:'Electronic bass.', piano:'A piano-like note.', epiano:'A soft electric piano.',
+    organ:'Drawbar organ.', bells:'Struck metal bells.'
   };
   var ctx=null, current=null;
   function say(t){ if(status){ status.textContent=t; } }
@@ -9447,6 +9475,45 @@ TONES_JS = r"""
     var g=env(context, src, when, 0.001, dur, peak);
     g.connect(f); f.connect(out);
     src.start(when); src.stop(when+dur+0.05);
+  }
+  // A plucked string: a short noise burst fed back through a delay line, which is how a
+  // real string behaves. It is still generated, not sampled.
+  function pluck(context, out, when, freq, decay, brightness){
+    var src=context.createBufferSource();
+    src.buffer=noiseBuffer(context, 0.05);
+    var delay=context.createDelay(1);
+    delay.delayTime.value=1/freq;
+    var fb=context.createGain();
+    fb.gain.value=0.96;
+    var damp=context.createBiquadFilter();
+    damp.type='lowpass'; damp.frequency.value=brightness||3000;
+    var body=context.createBiquadFilter();
+    body.type='bandpass'; body.frequency.value=freq*2; body.Q.value=0.7;
+    var g=context.createGain();
+    g.gain.setValueAtTime(0.45, when);
+    g.gain.exponentialRampToValueAtTime(0.0001, when+decay);
+    src.connect(delay); delay.connect(damp); damp.connect(fb); fb.connect(delay);
+    damp.connect(body); body.connect(g); g.connect(out);
+    src.start(when); src.stop(when+0.06);
+  }
+  // Bowed and blown voices: a saw through a lowpass, with a soft attack.
+  function bowed(context, out, when, freq, dur, peak, cut, vibrato){
+    var osc=context.createOscillator();
+    osc.type='sawtooth'; osc.frequency.value=freq;
+    if(vibrato){ var lfo=context.createOscillator(); lfo.frequency.value=vibrato;
+      var depth=context.createGain(); depth.gain.value=freq*0.006;
+      lfo.connect(depth); depth.connect(osc.frequency); lfo.start(when); lfo.stop(when+dur+0.05); }
+    var f=context.createBiquadFilter(); f.type='lowpass'; f.frequency.value=cut||2200; f.Q.value=0.7;
+    var g=context.createGain();
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.linearRampToValueAtTime(peak, when+Math.min(0.12, dur/3));
+    g.gain.setValueAtTime(peak, when+dur*0.7);
+    g.gain.exponentialRampToValueAtTime(0.0001, when+dur);
+    osc.connect(f); f.connect(g); g.connect(out);
+    osc.start(when); osc.stop(when+dur+0.05);
+  }
+  function brass(context, out, when, freq, dur, peak, cut){
+    bowed(context, out, when, freq, dur, peak, cut||1800);
   }
   var recipes={
     'Deep kick':function(c,out,w){ tone(c,out,w,'sine',120,42,0.42,0.95); },
@@ -9507,7 +9574,48 @@ TONES_JS = r"""
     'Airy pad':function(c,out,w){ [330,415].forEach(function(f){ tone(c,out,w,'triangle',f,f,1.8,0.16,2200); }); noise(c,out,w,1.2,0.06,'bandpass',3000,0.6); },
     'Riser':function(c,out,w){ noise(c,out,w,1.4,0.35,'bandpass',600,1.4); },
     'Downlifter':function(c,out,w){ noise(c,out,w,1.2,0.3,'bandpass',2400,1.2); },
-    'Blip':function(c,out,w){ tone(c,out,w,'square',1200,900,0.08,0.3); }
+    'Blip':function(c,out,w){ tone(c,out,w,'square',1200,900,0.08,0.3); },
+    'Shaker roll':function(c,out,w){ for(var i=0;i<6;i++){ noise(c,out,w+i*0.05,0.05,0.22,'highpass',5000); } },
+    'Djembe bass':function(c,out,w){ tone(c,out,w,'sine',150,95,0.28,0.85); },
+    'Djembe tone':function(c,out,w){ tone(c,out,w,'sine',260,240,0.2,0.7); noise(c,out,w,0.03,0.2,'bandpass',1800,2); },
+    'Djembe slap':function(c,out,w){ noise(c,out,w,0.07,0.55,'bandpass',2400,1.6); tone(c,out,w,'sine',300,240,0.09,0.4); },
+    'Tabla na':function(c,out,w){ tone(c,out,w,'sine',520,500,0.14,0.6); noise(c,out,w,0.03,0.25,'bandpass',2600,2.5); },
+    'Tabla ge':function(c,out,w){ tone(c,out,w,'sine',150,120,0.3,0.8); },
+    'Tabla tin':function(c,out,w){ tone(c,out,w,'triangle',700,690,0.12,0.5); },
+    'High block':function(c,out,w){ tone(c,out,w,'square',1250,1240,0.04,0.35,5000); },
+    'Finger bass':function(c,out,w){ tone(c,out,w,'sine',82,82,0.5,0.6); tone(c,out,w,'triangle',164,164,0.35,0.18,900); },
+    'Finger bass octave':function(c,out,w){ tone(c,out,w,'sine',82,82,0.5,0.55); tone(c,out,w,'triangle',328,328,0.3,0.14,1200); },
+    'Picked bass':function(c,out,w){ tone(c,out,w,'sawtooth',110,108,0.3,0.5,1400); noise(c,out,w,0.02,0.15,'bandpass',3000,1.5); },
+    'Muted pick':function(c,out,w){ tone(c,out,w,'triangle',110,108,0.12,0.45,800); },
+    'Electric piano':function(c,out,w){ tone(c,out,w,'sine',523,523,0.9,0.4); tone(c,out,w,'sine',1568,1568,0.25,0.1); },
+    'Electric piano chord':function(c,out,w){ [523,659,784].forEach(function(f){ tone(c,out,w,'sine',f,f,1.1,0.22); }); },
+    'Tubular bell':function(c,out,w){ tone(c,out,w,'sine',523,520,1.8,0.4); tone(c,out,w,'sine',1046,1040,1.2,0.12); },
+    'Synth pluck':function(c,out,w){ tone(c,out,w,'sawtooth',660,660,0.22,0.4,2600); },
+    'Short pluck':function(c,out,w){ tone(c,out,w,'triangle',880,880,0.12,0.4); },
+    'Arp up':function(c,out,w){ [523,659,784,1046].forEach(function(f,i){ tone(c,out,w+i*0.09,'triangle',f,f,0.16,0.3,4000); }); },
+    'Arp down':function(c,out,w){ [1046,784,659,523].forEach(function(f,i){ tone(c,out,w+i*0.09,'triangle',f,f,0.16,0.3,4000); }); },
+    'Nylon guitar':function(c,out,w){ pluck(c,out,w,196,0.9,1800); },
+    'Steel guitar':function(c,out,w){ pluck(c,out,w,196,1.1,4200); },
+    'Acoustic chord':function(c,out,w){ [196,247,294].forEach(function(f,i){ pluck(c,out,w+i*0.012,f,1.1,3000); }); },
+    'Clean electric':function(c,out,w){ pluck(c,out,w,196,1.0,3000); },
+    'Clean chord':function(c,out,w){ [196,247,294,392].forEach(function(f,i){ pluck(c,out,w+i*0.01,f,1.0,2800); }); },
+    'Palm mute':function(c,out,w){ pluck(c,out,w,98,0.18,1400); },
+    'Muted strum':function(c,out,w){ [98,123,147].forEach(function(f,i){ pluck(c,out,w+i*0.008,f,0.16,1600); }); },
+    'Violin note':function(c,out,w){ bowed(c,out,w,660,0.9,0.28,2600); },
+    'Violin vibrato':function(c,out,w){ bowed(c,out,w,660,1.1,0.26,2600,6); },
+    'Cello note':function(c,out,w){ bowed(c,out,w,220,1.2,0.32,1500); },
+    'Cello swell':function(c,out,w){ bowed(c,out,w,220,1.8,0.3,1200,5); },
+    'String ensemble':function(c,out,w){ [330,392,494].forEach(function(f){ bowed(c,out,w,f,1.6,0.12,2200); }); },
+    'String pad':function(c,out,w){ [220,277,330].forEach(function(f){ bowed(c,out,w,f,2.0,0.1,1600); }); },
+    'Trumpet note':function(c,out,w){ brass(c,out,w,523,0.5,0.45,2200); },
+    'Trumpet fanfare':function(c,out,w){ [523,659,784].forEach(function(f,i){ brass(c,out,w+i*0.16,f,0.3,0.4,2200); }); },
+    'French horn':function(c,out,w){ brass(c,out,w,330,0.9,0.35,1200); },
+    'Brass swell':function(c,out,w){ brass(c,out,w,262,1.4,0.3,1000); },
+    'Trombone note':function(c,out,w){ brass(c,out,w,196,0.8,0.4,900); },
+    'Flute note':function(c,out,w){ tone(c,out,w,'sine',880,880,0.9,0.4,3000); noise(c,out,w,0.25,0.05,'bandpass',2200,1.2); },
+    'Flute breath':function(c,out,w){ noise(c,out,w,0.6,0.18,'bandpass',2400,0.9); tone(c,out,w,'sine',784,784,0.7,0.2,3000); },
+    'Clarinet note':function(c,out,w){ tone(c,out,w,'square',392,392,0.8,0.3,1800); },
+    'Saxophone note':function(c,out,w){ tone(c,out,w,'sawtooth',330,330,0.8,0.35,1600); noise(c,out,w,0.15,0.06,'bandpass',1800,1.1); }
   };
   var durations={'Crash':1.6,'Open hi-hat':0.6,'Warm pad':2,'Airy pad':2.1,'Riser':1.6,'Downlifter':1.4,'Triangle':1.1,'Deep sub drop':1.1};
   function lengthOf(name){ return durations[name] || 0.9; }
@@ -9573,9 +9681,14 @@ TONES_JS = r"""
           view.setUint32(24,rate,true); view.setUint32(28,rate*2,true);
           view.setUint16(32,2,true); view.setUint16(34,16,true);
           str(36,'data'); view.setUint32(40,data.length*2,true);
+          // Keep the file inside the range: a plucked string can build up past full scale,
+          // so the whole thing is scaled down rather than clipped.
+          var peak=0;
+          for(var i=0;i<data.length;i++){ var a=Math.abs(data[i]); if(a>peak){ peak=a; } }
+          var scale = peak>0.95 ? (0.9/peak) : 1;
           var off2=44;
           for(var i=0;i<data.length;i++){
-            var v=Math.max(-1,Math.min(1,data[i]));
+            var v=Math.max(-1,Math.min(1,data[i]*scale));
             view.setInt16(off2, v<0? v*0x8000 : v*0x7FFF, true); off2+=2;
           }
           var blob=new Blob([buf],{type:'audio/wav'});
@@ -9657,6 +9770,10 @@ def tones_page(settings):
             '<option value="bass">Bass</option>'
             '<option value="keys">Keys</option>'
             '<option value="synth">Synth</option>'
+            '<option value="guitar">Guitar</option>'
+            '<option value="strings">Strings</option>'
+            '<option value="brass">Brass</option>'
+            '<option value="woodwind">Woodwind</option>'
             '</select></div>',
             '<div class="aj-field"><label for="tone-category">Category</label>'
             '<select id="tone-category"></select></div>',

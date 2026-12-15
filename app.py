@@ -6107,6 +6107,26 @@ TOOL_PATHS = {key: href for key, href, _name in TOOLS_INDEX}
 MUSIC_TOOL_KEYS = ('metronome', 'tone', 'tuner')
 
 
+# One plain line per tool, shown on its card on the Tools page. The words say what the tool
+# does for a person, not how it works.
+TOOL_BLURBS = {
+    'tap': 'Tap along with a song and this works out the beats per minute.',
+    'decibel': 'Shows how loud a room is, using the phone microphone.',
+    'recorder': 'Records your voice on the phone and plays it back.',
+    'timer': 'A stopwatch and a countdown timer.',
+    'words': 'Counts the words, characters and sentences in text you paste in.',
+    'password': 'Makes a strong random password you can copy.',
+    'qr': 'Turns a link or a line of text into a QR code you can save or show.',
+    'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
+    'convert': 'Converts between units of length, weight, temperature and more.',
+    'contrast': 'Checks whether text and its background are easy enough to read.',
+    'dictate': 'Types what you say, using the phone speech recognition.',
+    'metronome': 'A steady click to play along with, at any speed.',
+    'tone': 'Plays a steady tone you can tune an instrument to.',
+    'tuner': 'Listens to your instrument and shows the note and how far off it is.',
+}
+
+
 def _tool_items(settings):
     """The tools listed on the Tools page."""
     return [(key, href, name) for key, href, name in TOOLS_INDEX if key not in MUSIC_TOOL_KEYS]
@@ -6131,9 +6151,15 @@ def _status(node_id):
 
 
 def tools_page(settings):
-    links = ''.join('<a href="' + href + '">' + esc(name) + '</a>' for _key, href, name in _tool_items(settings))
-    return (start_page(settings, 'tools', 'Tools') + '<h2>Tools</h2>'
-            + '<nav class="aj-subtabs" aria-label="Tools">' + links + '</nav>'
+    """Every tool as its own card: heading, one line saying what it does, and a button."""
+    cards = []
+    for key, href, name in _tool_items(settings):
+        blurb = TOOL_BLURBS.get(key, '')
+        cards.append('<section class="aj-card"><h3>' + esc(name) + '</h3>'
+                     + ('<p class="aj-note">' + esc(blurb) + '</p>' if blurb else '')
+                     + '<p><a class="aj-btn aj-play" href="' + href + '">Open ' + esc(name) + '</a></p>'
+                     '</section>')
+    return (start_page(settings, 'tools', 'Tools') + '<h2>Tools</h2>' + ''.join(cards)
             + finish_page())
 
 
@@ -7424,6 +7450,96 @@ def home():
     return view_page(landing_page)
 
 
+
+PHOTO_JS = r"""
+(function(){
+  var file=document.getElementById('photo-file');
+  var lang=document.getElementById('photo-lang');
+  var go=document.getElementById('photo-go');
+  var stopBtn=document.getElementById('photo-stop');
+  var out=document.getElementById('photo-out');
+  var textNode=document.getElementById('photo-text');
+  var status=document.getElementById('photo-status');
+  if(!go){ return; }
+  var TESS='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+  var worker=null, workerLang='', busy=false;
+  function say(text){ if(status){ status.textContent=text; } }
+  function loadEngine(){
+    if(window.Tesseract){ return Promise.resolve(window.Tesseract); }
+    return new Promise(function(resolve, reject){
+      var s=document.createElement('script');
+      s.src=TESS; s.async=true;
+      s.onload=function(){ window.Tesseract?resolve(window.Tesseract):reject(new Error('the reading engine did not start')); };
+      s.onerror=function(){ reject(new Error('the reading engine could not be downloaded')); };
+      document.head.appendChild(s);
+    });
+  }
+  function voiceFor(code){
+    var voices=window.speechSynthesis?window.speechSynthesis.getVoices():[];
+    var want=code.toLowerCase(), base=want.split('-')[0];
+    for(var i=0;i<voices.length;i++){ if((voices[i].lang||'').toLowerCase()===want){ return voices[i]; } }
+    for(var j=0;j<voices.length;j++){ if((voices[j].lang||'').toLowerCase().indexOf(base)===0){ return voices[j]; } }
+    return null;
+  }
+  function speak(text, code){
+    if(!('speechSynthesis' in window)){ say('This browser cannot speak text aloud.'); return; }
+    var voice=voiceFor(code);
+    if(!voice){ say('This phone has no ' + lang.options[lang.selectedIndex].text + ' voice, so the text cannot be read aloud here.'); return; }
+    window.speechSynthesis.cancel();
+    var u=new SpeechSynthesisUtterance(text);
+    u.voice=voice; u.lang=voice.lang||code; u.rate=0.95;
+    u.onend=function(){ say('Finished reading the photo.'); };
+    u.onerror=function(){ say('The reading stopped. Press the button to hear it again.'); };
+    window.speechSynthesis.speak(u);
+    say('Reading the photo aloud.');
+  }
+  go.addEventListener('click', function(){
+    if(busy){ return; }
+    var chosen=file.files&&file.files[0];
+    if(!chosen){ say('Choose a photo of the page first.'); return; }
+    if(!/^image\//.test(chosen.type||'')){ say('That file is not a photo.'); return; }
+    busy=true; go.disabled=true; out.hidden=true;
+    say('Reading the photo on your phone. Nothing is uploaded.');
+    loadEngine().then(function(T){
+      var code=lang.value;
+      if(worker && workerLang!==code){
+        try{ worker.then(function(w){ return w.terminate(); }).catch(function(){}); }catch(e){}
+        worker=null;
+      }
+      if(!worker){
+        workerLang=code;
+        worker=T.createWorker(code, 1, {logger:function(m){
+          if(m && m.status==='recognizing text' && typeof m.progress==='number'){
+            say('Reading the photo: ' + Math.round(m.progress*100) + '%');
+          }
+        }});
+      }
+      return worker.then(function(w){ return w.recognize(chosen); });
+    }).then(function(result){
+      var text=((result && result.data && result.data.text) || '').replace(/\s+/g,' ').trim();
+      var confidence=(result && result.data && result.data.confidence) || 0;
+      if(text.replace(/[^\p{L}\p{N}]/gu,'').length < 12 || confidence < 40){
+        say('The photo is too blurry or has no readable text. Try again with more light, and hold the phone steady.');
+        return;
+      }
+      out.hidden=false;
+      textNode.textContent=text;
+      speak(text, lang.options[lang.selectedIndex].getAttribute('data-voice'));
+    }).catch(function(error){
+      say('The text could not be read from this photo. ' + ((error && error.message)?error.message : ''));
+    }).then(function(){
+      busy=false; go.disabled=false;
+    });
+  });
+  if(stopBtn){
+    stopBtn.addEventListener('click', function(){
+      if(window.speechSynthesis){ window.speechSynthesis.cancel(); }
+      say('Stopped reading.');
+    });
+  }
+})();
+"""
+
 AI_GENERATOR_NOTE = 'Turn your own words into speech with a voice you choose.'
 
 
@@ -7437,8 +7553,30 @@ def ai_page(settings):
             '<form method="get" action="/tts">',
             '<button class="aj-btn aj-play" type="submit">Create a Text to Speech</button>',
             '</form>',
-            '</section>']
-    return start_page(settings, 'ai', 'AI Generator') + ''.join(body) + finish_page()
+            '</section>',
+            '<section class="aj-card">',
+            '<h3>Photo to Speech</h3>',
+            '<p class="aj-note">Photograph a printed page, a book, a signboard or a form, and this page reads '
+            'it aloud in your phone\'s own voice. The photo is read on your phone and is never uploaded. The '
+            'first time you use it, a reading engine of a few megabytes is downloaded.</p>',
+            '<div class="aj-field"><label for="photo-file">Photo of the page</label>'
+            '<input id="photo-file" type="file" accept="image/*" capture="environment"></div>',
+            '<div class="aj-field"><label for="photo-lang">Language on the page</label>'
+            '<select id="photo-lang">'
+            '<option value="mal" data-voice="ml-IN" selected>Malayalam</option>'
+            '<option value="eng" data-voice="en-IN">English</option>'
+            '<option value="hin" data-voice="hi-IN">Hindi</option>'
+            '<option value="tam" data-voice="ta-IN">Tamil</option>'
+            '<option value="kan" data-voice="kn-IN">Kannada</option>'
+            '<option value="tel" data-voice="te-IN">Telugu</option>'
+            '</select></div>',
+            '<p><button class="aj-btn aj-play" type="button" id="photo-go">Read the photo aloud</button></p>',
+            '<div id="photo-out" hidden><h4>What the photo says</h4>'
+            '<p class="aj-note" id="photo-text"></p>'
+            '<p><button class="aj-btn" type="button" id="photo-stop">Stop reading</button></p></div>',
+            '</section>',
+            _status('photo-status')]
+    return start_page(settings, 'ai', 'AI Generator') + ''.join(body) + finish_page(PHOTO_JS)
 
 
 @app.route("/ai")

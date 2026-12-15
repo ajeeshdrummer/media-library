@@ -1211,10 +1211,10 @@ body{--accent:#4FE0D8;--action:#FFD400}
 .aj-top{height:8px;background:linear-gradient(90deg,#FFD400 0%,#FF5DA2 33%,#4DA3FF 66%,#45E08A 100%)}
 .aj-wrap{max-width:760px;margin:0 auto;padding:22px 18px 60px}
 .aj-head{margin:0 0 10px;padding-bottom:4px;border-bottom:3px solid var(--accent)}
-h1{font-size:clamp(1.9rem,7vw,2.7rem);line-height:1.15;margin:0 0 10px;color:#FFD400;letter-spacing:.2px}
+h1{font-size:clamp(1.6rem,5.5vw,2.1rem);line-height:1.2;margin:0 0 8px;color:#FFD400;letter-spacing:.2px}
 .aj-lead{font-size:1.12rem;color:#DDE7F3;margin:0}
-.aj-card{background:#0C0C0C;border:2px solid #262626;border-radius:18px;padding:18px;margin:0 0 20px}
-.aj-card h2{font-size:1.25rem;margin:0 0 14px;color:var(--accent)}
+.aj-card{background:#0C0C0C;border:1px solid #242424;border-radius:14px;padding:14px;margin:0 0 14px}
+.aj-card h2{font-size:1.15rem;margin:0 0 10px;color:var(--accent)}
 main h2,main h1{color:var(--accent)}
 h1.aj-page-title{font-size:clamp(1.7rem,7vw,2.1rem);margin:0 0 14px;line-height:1.15}
 label{display:block;font-weight:700;font-size:1.08rem;color:#F2F7FF;margin:0 0 8px}
@@ -1228,11 +1228,11 @@ input[type=file]{min-height:56px;width:100%;background:#000;color:#fff;border:3p
 input[type=file]::file-selector-button{min-height:44px;margin-right:10px;padding:8px 12px;border-radius:10px;border:2px solid #3C4A5A;background:#101820;color:#fff;font-size:1rem;font-family:inherit}
 textarea:focus,input:focus,select:focus{outline:none;border-color:#4DA3FF}
 textarea:focus-visible,input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible{outline:none;box-shadow:0 0 0 3px #000,0 0 0 7px #FFFFFF}
-.aj-field{margin:0 0 20px}
+.aj-field{margin:0 0 14px}
 /* Public action buttons are always the one action colour, so yellow always means "press me". */
 #aj-play,#aj-download,.aj-play,.aj-request,.aj-footer a.aj-btn{background:var(--action)!important;color:#101010!important}
-.aj-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;min-height:56px;padding:14px 18px;font-size:1.18rem;font-weight:800;font-family:inherit;border-radius:14px;border:3px solid transparent;cursor:pointer;text-align:center;text-decoration:none;line-height:1.3}
-.aj-btn+.aj-btn{margin-top:14px}
+.aj-btn{display:inline-flex;flex-direction:row;align-items:center;justify-content:center;gap:6px;width:100%;min-height:46px;padding:10px 16px;font-size:1rem;font-weight:600;font-family:inherit;border-radius:10px;border:2px solid #3C4A5A;background:#141821;color:#f2f5f9;cursor:pointer;text-align:center;text-decoration:none;line-height:1.25}
+.aj-btn+.aj-btn{margin-top:10px}
 .aj-play{background:#FFD400;color:#000}
 .aj-download{background:#FF3B30;color:#fff}
 .aj-contact{background:#101820;color:#fff;border-color:var(--accent)}
@@ -1263,14 +1263,14 @@ pre{white-space:pre-wrap;word-break:break-all;background:#000;border:2px solid #
 
 .aj-banner{background:#1B1400;border:2px solid #FFD400;border-radius:16px;padding:14px 16px;margin:0 0 20px}
 .aj-banner p{margin:6px 0 0;color:#FFE9A8;font-size:1.05rem}
-.aj-banner-label{font-weight:800;color:#FFD400;text-transform:uppercase;letter-spacing:.08em;font-size:.85rem}
+.aj-banner-label{font-weight:700;color:#FFD400;letter-spacing:.02em;font-size:.85rem}
 textarea.aj-short{min-height:84px}
 input[type=number]{width:100%;background:#000;color:#fff;border:3px solid #3C4A5A;border-radius:14px;padding:14px;font-size:1.12rem;min-height:56px}
 input[type=number]:focus-visible{outline:none;box-shadow:0 0 0 3px #000,0 0 0 7px #FFFFFF}
-.aj-card p + .aj-field{margin-top:18px}
+.aj-card p + .aj-field{margin-top:12px}
 .aj-log{margin:10px 0 0;padding:0 0 0 4px;list-style:none}
 .aj-log li{padding:10px 0;border-bottom:1px solid #222;font-size:1rem;line-height:1.45;word-break:break-word}
-h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
+h3{font-size:1rem;margin:14px 0 0;color:#C7D3DF}
 .aj-skip{position:absolute;left:-9999px;top:0;background:#FFD400;color:#000;padding:14px 18px;border-radius:0 0 12px 0;font-weight:800;z-index:9}
 .aj-skip:focus{left:0;outline:none;box-shadow:0 0 0 3px #000,0 0 0 7px #FFFFFF}
 .aj-alert{margin:16px 0 0;padding:14px 16px;border-left:8px solid #FF3B30;background:#1F0A0A;border-radius:10px;font-size:1.05rem;white-space:pre-line}
@@ -1314,19 +1314,26 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 @media(min-width:560px){.aj-home-grid{grid-template-columns:1fr 1fr}}
 /* The strip stays on one row and scrolls sideways, so the header stays short. The scroll
    box is focusable and named, so a keyboard or screen reader user can move along it. */
-.aj-nav-scroll{padding:2px 2px 0;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.aj-nav-scroll{padding:2px 2px 0;overflow:visible}
 .aj-nav-scroll:focus-visible{outline:none;box-shadow:0 0 0 3px #000,0 0 0 7px #FFFFFF}
-.aj-nav ul{display:flex;flex-wrap:nowrap;justify-content:flex-start;gap:6px;margin:0;padding:0;width:max-content}
+.aj-nav ul{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:8px;margin:0;padding:0;width:auto}
 .aj-tone-row{align-items:flex-start}
 .aj-tone-actions{display:flex;flex-wrap:wrap;gap:8px}
 .aj-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
 .tm-address{font-size:1.05rem;font-weight:700;color:#FFD400;background:#101820;border:2px solid #4FE0D8;border-radius:10px;padding:14px 12px;margin:0 0 12px;overflow-wrap:anywhere;word-break:break-word;user-select:all}
-.aj-tone-actions .aj-btn{min-width:96px}
-.aj-subtabs-here{display:inline-flex;align-items:center;min-height:52px;padding:10px 16px;border:2px solid var(--accent);border-radius:12px;font-weight:700;color:#fff;background:#171b24}
-.aj-nav-soon{display:inline-flex;align-items:center;justify-content:center;min-width:50px;min-height:50px;padding:6px 8px;border:2px dashed #3a3f4a;border-radius:12px;color:#8b93a1;font-size:clamp(.70rem,2.6vw,.84rem)}
-.aj-nav a{justify-content:center;border-color:transparent;text-align:center;padding:6px 8px;min-width:50px;min-height:50px;color:#e0e4eb;font-size:clamp(.70rem,2.6vw,.84rem);line-height:1.2}
+.aj-tone-actions{display:flex;flex-wrap:wrap;gap:8px}
+.aj-subtabs-here{display:inline-flex;align-items:center;min-height:44px;padding:6px 14px;border:1px solid var(--accent);border-radius:9px;font-weight:600;color:#fff;background:#171b24}
+.aj-nav-soon{display:inline-flex;align-items:center;justify-content:center;min-width:0;min-height:44px;padding:8px 12px;border:1px dashed #3a3f4a;border-radius:9px;color:#8b93a1;font-size:.95rem}
+.aj-nav a{justify-content:center;border-color:transparent;text-align:center;padding:8px 12px;min-width:0;min-height:44px;color:#e0e4eb;font-size:.95rem;font-weight:600;line-height:1.2;border-radius:9px}
 .aj-nav a[aria-current=page]{background:#171b24;border-color:var(--accent);color:#fff;text-decoration:underline;text-underline-offset:4px}
 @media(max-width:360px){.aj-nav ul{column-gap:3px}.aj-nav a{padding-inline:5px;font-size:.70rem}}
+@media(min-width:820px){
+  .aj-nav-scroll{overflow:visible}
+  .aj-nav ul{flex-wrap:wrap;width:auto;gap:8px}
+  .aj-nav a,.aj-nav-soon{min-height:44px;min-width:0;padding:6px 14px;font-size:.95rem;font-weight:600;border-radius:9px}
+  .aj-nav a{border-color:transparent;color:#e0e4eb}
+  .aj-nav a:hover{background:#141821;border-color:#3C4A5A}
+}
 .aj-tool-readout{font-size:2.4rem;font-weight:800;margin:4px 0 2px;color:var(--accent);font-variant-numeric:tabular-nums;line-height:1.1}
 .aj-tool-sub{color:#A9BCD0;margin:0 0 18px;font-size:.98rem}
 .aj-meter{height:14px;background:#101820;border:2px solid #3C4A5A;border-radius:8px;overflow:hidden;margin:0 0 18px}
@@ -1347,8 +1354,8 @@ input[type=checkbox]{width:22px;height:22px;margin:0 10px 0 0;vertical-align:mid
 .aj-profile{display:flex;justify-content:center;margin:4px 0 14px}
 .aj-avatar{width:128px;height:128px;max-width:100%;border-radius:50%;object-fit:cover;object-position:50% 45%;border:3px solid #4DA3FF;background:#0C0C0C;display:block}
 @media(max-width:340px){.aj-avatar{width:120px;height:120px}}
-.aj-subtabs{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 16px}
-.aj-subtabs a{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:8px 22px;border:2px solid #3C4A5A;border-radius:12px;color:#e0e4eb;font-weight:700;font-size:1.05rem;text-decoration:none}
+.aj-subtabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.aj-subtabs a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:6px 14px;border:1px solid #3C4A5A;border-radius:9px;color:#e0e4eb;font-weight:600;font-size:.95rem;text-decoration:none}
 .aj-subtabs a[aria-current=page]{background:#171b24;border-color:var(--accent);color:#fff;text-decoration:underline;text-underline-offset:4px}
 .aj-brand h1,.aj-brand-name{color:#f6f8fc;letter-spacing:-.04em}
 .aj-byline{color:#aab6c7;margin:5px 0 0;font-size:.97rem}
@@ -1385,7 +1392,8 @@ input[type=checkbox]{width:22px;height:22px;margin:0 10px 0 0;vertical-align:mid
 .aj-switch label{flex:1;min-height:52px;display:flex;align-items:center}
 .aj-project-edit{min-width:0}
 .aj-music-list{list-style:none;margin:18px 0 0;padding:0}
-.aj-music-row{display:grid;grid-template-columns:44px minmax(0,1fr) 148px;gap:8px;align-items:start;padding:14px 0;border-top:1px solid #30333b}
+.aj-music-row{display:grid;grid-template-columns:40px minmax(0,1fr) 150px;gap:10px;align-items:center;padding:10px 0;border-top:1px solid #2a2d34}
+.aj-music-actions{display:flex;flex-direction:column;gap:6px;min-width:0}
 .aj-music-art{width:44px;height:44px;position:relative;display:grid;place-items:center;background:#172134;color:#b8d6ff;border-radius:6px;overflow:hidden}
 .aj-music-art img{position:absolute;inset:0;object-fit:cover}
 .aj-music-meta{min-width:0;overflow-wrap:anywhere}
@@ -1394,7 +1402,7 @@ input[type=checkbox]{width:22px;height:22px;margin:0 10px 0 0;vertical-align:mid
 .aj-music-credit{display:flex;gap:2px 5px;flex-wrap:wrap;font-size:.68rem;line-height:1.2}
 .aj-music-credit a{display:inline-flex;align-items:center;min-height:50px}
 .aj-music-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
-.aj-music-actions .aj-btn{min-height:52px;min-width:0;padding:2px;margin:0;font-size:.75rem;border-width:1px}
+.aj-music-actions .aj-btn{min-height:44px;min-width:0;padding:6px 8px;margin:0;font-size:.85rem;border-width:1px;border-radius:8px}
 .aj-music-actions .aj-download{color:#000}
 .aj-music-empty:empty{margin:0}
 #music-next{min-height:2px}
@@ -2060,7 +2068,7 @@ def _nav(settings, here):
     # One line, never wrapped. It scrolls sideways when it has to, and the scroll box is
     # focusable and named so a keyboard or screen reader user can reach and move it.
     return ('<nav class="aj-nav" aria-label="Main"><div class="aj-nav-scroll" role="region" '
-            'aria-label="Main sections" tabindex="0"><ul>' + items + '</ul></div></nav>')
+            'aria-label="Main sections"><ul>' + items + '</ul></div></nav>')
 
 
 # A download is an action, so its control is a button. The file is handed over with a
@@ -2186,7 +2194,7 @@ def start_page(settings, here, title):
             + _nav(settings, here) + '</header><main id="aj-main" tabindex="-1">'
             + ((HOME_TAGLINE_HTML + AVATAR_HTML) if here == 'home' else '')
             + '<script>' + (NAV_PREFETCH_JS % json.dumps(_prefetch_paths(settings, here))) + '</script>'
-            '<script>' + NAV_SCROLL_JS + '</script>'
+
             '<script>' + FILE_DOWNLOAD_JS + '</script>'
             '<script>' + USERS_JS + '</script>')
 
@@ -2317,7 +2325,7 @@ def home_cards_html():
     return ('<div class="aj-home-grid">' + ''.join(
         '<section class="aj-card"><h3>' + esc(title) + '</h3>'
         '<p class="aj-note">' + esc(line) + '</p>'
-        '<p><a class="aj-btn aj-play" href="' + href + '">Open ' + esc(title) + '</a></p></section>'
+        '<p><a class="aj-btn" href="' + href + '">Open ' + esc(title) + '</a></p></section>'
         for title, line, href in HOME_CARDS) + '</div>')
 
 
@@ -2352,9 +2360,7 @@ def projects_page(settings):
 # stay in this file so it can be switched back on later by adding one line here.
 TRACK_TABS = [('music', '/music', 'Tracks'), ('songs', '/songs', 'Songs'),
               ('tones', '/instrument-tones', 'Instrument tones'),
-              ('rhythm', '/rhythm-tracks', 'Rhythm tracks'),
-              ('ringtones', '/ringtones', 'Ringtones'),
-              ('notify', '/notification-tones', 'Notification tones')]
+              ('rhythm', '/rhythm-tracks', 'Rhythm tracks')]
 
 
 def track_tabs(here):
@@ -2437,10 +2443,7 @@ def social_row(settings):
 
 DEVELOPER_INTRO = (
     'I am Ajeesh and I developed this website.',
-    'Thank you for taking the time to look around it.',
-    'I would like to know what you thought: did you like the site, and was it useful to you? '
-    'If something did not work, or you could not find what you needed, tell me that too.',
-    'Every message reaches me, and it helps me make the site better.',
+    'Tell me what you thought, or what did not work. Every message reaches me.',
 )
 
 
@@ -2483,14 +2486,9 @@ def developer_page(settings):
 
 ABOUT_SECTIONS = (
     ('The site',
-     'AJ Library is a small set of tools that run in a web browser: text to speech, songs and music '
-     'from the Internet Archive, radio, books, a metronome and a tone generator. It is free to use '
-     'and needs no account. Some tools are finished, others are still being tested, and the site '
-     'runs on a temporary web address until it has its own domain.'),
+     'Free tools that run in a browser, made to work with a screen reader. No account needed.'),
     ('The person behind it',
-     'AJ Library is made by Ajeesh, a drummer and musician from Kerala, India. He built it for his '
-     'own use, so that the things he listens to and the tools he uses every day sit in one place '
-     'and work with a screen reader. He is sharing it in case it is useful to someone else.'),
+     'Made by Ajeesh, a drummer from Kerala, for his own use and shared in case it helps someone else.'),
     ('Getting in touch',
      'The link at the bottom of every page opens a short form. Problems, ideas and requests all go '
      'to the same place, and every message is read.'),
@@ -3482,7 +3480,7 @@ def radio_page(settings):
     wanted = (request.args.get('language') or '').strip().lower()
     selected = wanted if wanted in RADIO_LANGUAGES else 'malayalam'
     output = [start_page(settings, 'radio', 'Radio'), '<h2>Radio</h2>',
-              '<p class="aj-lead">Live radio stations in six languages, played in your browser. Pick a language, then press Play on a station.</p>']
+              '<p class="aj-lead">Live radio in six languages. Pick one, then press Play.</p>']
     output.append(select_box('radio-language', 'Language', RADIO_LANGUAGES.items(), selected))
     output.append('<p class="aj-note aj-music-status" id="radio-status" role="status" aria-live="polite" aria-atomic="true"></p>')
     output.append('<p class="aj-note" id="radio-empty" hidden></p>')
@@ -3745,9 +3743,7 @@ def news_page(settings):
     default_engine = settings['default_engine'] if settings['default_engine'] in engines else (
         'device' if 'device' in engines else (engines[0] if engines else ''))
     parts = [start_page(settings, 'news', 'News'), '<h2>News</h2>',
-             '<p class="aj-lead">Today\'s headlines from newspapers that publish a free news feed. '
-             'Pick a language, then listen to one headline or to all of them. Each headline names the '
-             'newspaper that published it.</p>']
+             '<p class="aj-lead">Headlines from free news feeds. Pick a language, then press Play.</p>']
     parts.append(select_box('news-language', 'Language',
                             [(code, name) for code, name, _voice in NEWS_LANGUAGES], selected))
     groups = []
@@ -3767,12 +3763,10 @@ def news_page(settings):
                  + (''.join(groups) or '<option value="">No voices are switched on</option>')
                  + '</select></div>')
     parts.append('<p class="aj-hint" id="news-device-hint"' + ('' if default_engine == 'device' else ' hidden') + '>'
-                 'The phone\'s own voice is free and unlimited. It reads each headline with the voice this '
-                 'phone has for the chosen language, and nothing is sent over the internet.</p>')
+                 'The phone\'s own voice is free and unlimited, and nothing is sent over the internet.</p>')
     parts.append('<p class="aj-hint" id="news-cloud-hint"' + (' hidden' if default_engine == 'device' else '') + '>'
-                 'Cloud voices sound better and are limited by a daily count. The headline is sent to the '
-                 'voice service to be spoken. On Google free tier the text may be used to improve their '
-                 'products; the paid tier does not do that.</p>')
+                 'Cloud voices sound better and have a daily limit. The headline is sent to the voice service; '
+                 'on the free tier that text may be used to improve their products.</p>')
     parts.append('<div class="aj-news-tools">'
                  '<button class="aj-btn" type="button" id="news-play-all"' + ('' if engines else ' disabled') + '>'
                  'Play all the headlines</button>'
@@ -4008,7 +4002,7 @@ BOOKS_CACHE_MISS_TTL = 1800
 BOOKS_CACHE_MAX = 6000
 BOOKS_SEARCH_TTL = 1800
 BOOKS_SEARCH_MAX = 200
-BOOKS_LEAD = 'Listen to free public-domain audiobooks read by LibriVox volunteers. The list updates itself as new recordings are published.'
+BOOKS_LEAD = 'Free public-domain audiobooks read by LibriVox volunteers.'
 _BOOK_SLOTS = threading.BoundedSemaphore(24)
 _BOOK_CACHE = {}
 _BOOK_CACHE_LOCK = threading.Lock()
@@ -4735,10 +4729,8 @@ def pdf_books_page(settings):
              'aria-atomic="true"></p>',
              '<ul id="pdf-list" class="aj-music-list" role="list" aria-label="PDF books"></ul>',
              '<p><button class="aj-btn" type="button" id="pdf-more" hidden>Load more</button></p>',
-             '<p class="aj-note">Books come from the Internet Archive. Open shows the PDF in a new tab, '
-             'and Download saves it.</p>',
-             '<p class="aj-note">Play reads the text that archive.org stores with each scan, in the book own '
-             'language. It is machine-read, so Malayalam, Hindi and Tamil will mispronounce in places.</p>',
+             '<p class="aj-note">Books come from the Internet Archive. Play reads the stored text, which is '
+             'machine-read and mispronounces in places.</p>',
              '<noscript><p class="aj-note">The PDF book list needs JavaScript. Turn JavaScript on to browse '
              'the books.</p></noscript>',
              '</section>']
@@ -6925,7 +6917,7 @@ def tools_page(settings):
         blurb = TOOL_BLURBS.get(key, '')
         cards.append('<section class="aj-card"><h3>' + esc(name) + '</h3>'
                      + ('<p class="aj-note">' + esc(blurb) + '</p>' if blurb else '')
-                     + '<p><a class="aj-btn aj-play" href="' + href + '">Open ' + esc(name) + '</a></p>'
+                     + '<p><a class="aj-btn" href="' + href + '">Open ' + esc(name) + '</a></p>'
                      '</section>')
     return (start_page(settings, 'tools', 'Tools') + '<h2>Tools</h2>' + ''.join(cards)
             + finish_page())
@@ -7814,8 +7806,8 @@ SPEECH_JS = """
 def speech_to_text_page(settings):
     body = ['<h2>Speech to text</h2>', tool_tabs(settings, 'dictate'),
             '<section class="aj-card">',
-            '<p class="aj-note">Uses the speech engine built into your browser. In Chrome that means the audio '
-            'goes to the browser\'s own speech service, not to this site; this site keeps none of it.</p>',
+            '<p class="aj-note">Uses the phone\'s own speech engine. The audio goes to the browser\'s speech '
+            'service, not to this site.</p>',
             _status('stt-status'),
             '<div class="aj-field"><label for="stt-lang">Language you will speak</label>'
             '<select id="stt-lang"><option value="en-IN">English (India)</option><option value="ml-IN">Malayalam</option>'
@@ -8539,9 +8531,8 @@ def ai_generator():
 def photo_reader_page(settings):
     body = ['<h2>Photo Reader</h2>', _ai_back(),
             '<section class="aj-card">',
-            '<p class="aj-note">Photograph a printed page, a book, a signboard or a form, and this page reads '
-            'it aloud in the phone own voice. The photo is read on your phone and is never uploaded. The '
-            'first time you use it, a reading engine of a few megabytes is downloaded.</p>',
+            '<p class="aj-note">Photograph a page and hear it read aloud. The photo never leaves your phone; '
+            'the first use downloads a reading engine.</p>',
             '<div class="aj-field"><label for="photo-file">Photo of the page</label>'
             '<input id="photo-file" type="file" accept="image/*" capture="environment"></div>',
             '<div class="aj-field"><label for="photo-lang">Language on the page</label>'
@@ -8570,16 +8561,15 @@ def photo_reader():
 def video_page(settings):
     body = ['<h2>Video Generator</h2>', _ai_back(),
             '<section class="aj-card">',
-            '<p class="aj-note">Type the words, choose a voice, and this makes a vertical 9:16 video with the '
-            'words on screen and the voice reading them. The words go to the voice service on this site and to '
-            'nobody else; the video itself is made on your phone.</p>',
+            '<p class="aj-note">Type the words and this makes a 9:16 video with a voice reading them. The words '
+            'go only to this site\'s voice service.</p>',
             '<div class="aj-field"><label for="video-text">Words for the video</label>'
             '<textarea id="video-text" rows="4" maxlength="900"></textarea>'
             '<p><button class="aj-btn" type="button" id="video-paste" data-paste-target="video-text" '
             'data-paste-status="video-status" data-paste-label="the words box" '
             'aria-describedby="video-paste-help">Paste</button></p>'
-            '<p class="aj-hint" id="video-paste-help">Puts whatever is on your clipboard into the box. If the '
-            'box already has words, they are kept and the clipboard goes after them.</p></div>',
+            '<p class="aj-hint" id="video-paste-help">Puts your clipboard into the box, after any words already '
+            'there.</p></div>',
             '<div class="aj-field"><label for="video-lang">Voice</label>'
             '<select id="video-lang">'
             '<option value="ml-IN" selected>Malayalam</option>'
@@ -8589,8 +8579,7 @@ def video_page(settings):
             '<option value="kn-IN">Kannada</option>'
             '<option value="te-IN">Telugu</option>'
             '</select></div>',
-            '<p class="aj-note">It records in real time, so a 30 second video takes about 30 seconds, and the '
-            'frame rate and picture quality are whatever the phone can do.</p>',
+            '<p class="aj-note">It records in real time: a 30 second video takes about 30 seconds.</p>',
             '<p><button class="aj-btn aj-play" type="button" id="video-go">Make the video</button></p>',
             '<p><button class="aj-btn" type="button" id="video-silent">Make it without sound</button></p>',
             '<div id="video-out" hidden><h4>Your video</h4>'
@@ -9183,9 +9172,7 @@ def pdf_page(settings):
     body = ['<h2>PDF merge and split</h2>', tool_tabs(settings, 'pdf'),
             '<section class="aj-card">',
             '<h3>Merge PDFs</h3>',
-            '<p class="aj-note">Choose two or more PDFs. They are joined in the order shown below, so use '
-            'Move up and Move down until the order is right. The files are joined inside your browser and '
-            'nothing is uploaded anywhere.</p>',
+            '<p class="aj-note">Choose two or more PDFs, put them in order, then merge. Nothing is uploaded.</p>',
             '<div class="aj-field"><label for="pdf-merge-files">Choose the PDFs</label>'
             '<input id="pdf-merge-files" type="file" accept="application/pdf,.pdf" multiple></div>',
             '<h4>Files to merge, in order</h4>',
@@ -9194,10 +9181,7 @@ def pdf_page(settings):
             '</section>',
             '<section class="aj-card">',
             '<h3>Split or extract pages</h3>',
-            '<p class="aj-note">Choose one PDF and type the pages you want, for example 1-3, 5, 8-10. '
-            '"Save as one PDF" keeps them in a single file. "Save each range" gives every comma-separated '
-            'part its own file, so 1-3, 7 gives two files. The page numbers are the numbers shown by your '
-            'PDF reader.</p>',
+            '<p class="aj-note">Choose one PDF and type the pages, such as 1-3, 5, 8-10.</p>',
             '<div class="aj-field"><label for="pdf-split-file">Choose a PDF</label>'
             '<input id="pdf-split-file" type="file" accept="application/pdf,.pdf"></div>',
             '<div class="aj-field"><label for="pdf-split-range">Pages</label>'
@@ -9208,9 +9192,7 @@ def pdf_page(settings):
             '</section>',
             '<section class="aj-card">',
             '<h3>What this tool will not do</h3>',
-            '<p class="aj-note">A PDF that asks for a password is refused with a plain message, because this '
-            'tool cannot unlock one. Pages are copied as they are: nothing is re-compressed and nothing is '
-            'rewritten, so a merged file is about the size of its parts added together.</p>',
+            '<p class="aj-note">A password-protected PDF is refused, and pages are copied as they are.</p>',
             '</section>',
             '<div id="pdf-results" aria-live="polite"></div>',
             _status('pdf-status'),
@@ -9830,8 +9812,7 @@ def audio_cut_page(settings):
     body = ['<h2>Audio cutter</h2>', tool_tabs(settings, 'audiocut'),
         '<section class="aj-card">',
         '<h3>Cut a piece out of a sound file</h3>',
-        '<p class="aj-note">Choose a sound file, type where to start and where to stop in seconds, and this '
-        'saves that piece as its own file. The cutting happens on your phone; the file is never uploaded.</p>',
+        '<p class="aj-note">Cuts the seconds you choose out of a sound file. Nothing is uploaded.</p>',
         '<div class="aj-field"><label for="cut-file">Sound file</label>'
         '<input id="cut-file" type="file" accept="audio/*"></div>',
         '<div class="aj-field"><label for="cut-start">Start, in seconds</label>'
@@ -9844,9 +9825,8 @@ def audio_cut_page(settings):
         '</section>',
         '<section class="aj-card">',
         '<h3>What this tool will not do</h3>',
-        '<p class="aj-note">The piece is saved as a WAV file, which is uncompressed and therefore bigger than '
-        'the file you started with. A phone browser cannot make an MP3 without a paid add-on, so this page '
-        'does not pretend to. Nothing is re-recorded, so the sound you cut out is exactly the sound you '
+        '<p class="aj-note">Saved as a WAV, so it is bigger than the file you started with, and a phone '
+        'browser cannot make an MP3. The sound you cut out is exactly the sound you had. '
         'started with.</p>',
         '</section>',
         _status('cut-status'),
@@ -10144,8 +10124,7 @@ def cv_page(settings):
     basic = ['<div id="cv-panel-basic" role="tabpanel" aria-labelledby="cv-tab-basic">']
     basic.append('<div class="aj-field"><label for="cv-photo">Photo</label>'
                  '<input id="cv-photo" type="file" accept="image/*" aria-describedby="cv-photo-hint">'
-                 '<p class="aj-note" id="cv-photo-hint">Choose a photo and it is cropped to a square for you, '
-                 'so it never looks stretched on the CV.</p>'
+                 '<p class="aj-note" id="cv-photo-hint">Cropped to a square for you.</p>'
                  '<div id="cv-photo-wrap" hidden><img id="cv-photo-preview" alt="The photo you chose, '
                  'cropped to a square" width="120" height="120"></div></div>')
     basic += [_cv_field(name, label, kind) for name, label, kind in CV_BASIC_FIELDS]
@@ -10163,11 +10142,8 @@ def cv_page(settings):
 
     body = ['<h2>Create a CV</h2>',
             '<section class="aj-card">',
-            '<p class="aj-note">Fill this in and download your CV as a PDF. Everything you type is saved on '
-            'this phone only, so a call or a reload will not lose it, and you can wipe it with the '
-            '"Delete the saved CV draft" button under the download. Basic has enough for a real CV; '
-            'Advanced has the rest. The PDF is a black page with white text, which is easier to read for many '
-            'people with low vision.</p>',
+            '<p class="aj-note">Fill this in and download a PDF: white on black, easier for low vision. Saved '
+            'on this phone only; Delete wipes it.</p>',
             '<div class="cv-tabs" role="tablist" aria-label="CV sections">'
             '<button type="button" class="aj-btn cv-tab" id="cv-tab-basic" role="tab" aria-selected="true" '
             'aria-controls="cv-panel-basic">Basic CV</button>'
@@ -10497,12 +10473,9 @@ TEMP_MAIL_JS = r"""
 def temp_mail_page(settings):
     body = ['<h2>Temp mail</h2>', tool_tabs(settings, 'tempmail'),
             '<section class="aj-card">',
-            '<p class="aj-note">A throwaway address for a sign-up you do not want your own mail going to. '
-            'Press the button and one is made for you; copy it and paste it where the site asks for an email. '
-            'Mail sent here is deleted after about an hour, so use it straight away. The address comes from '
-            '<a href="https://www.guerrillamail.com/" rel="noopener">Guerrilla Mail</a>, whose service this is, '
-            'and the request goes to them with your IP address because that is what their API asks for. '
-            'Inbox reading is not here yet.</p>',
+            '<p class="aj-note">A throwaway address. Mail sent here is deleted after about an hour, so use it '
+            'now. It comes from <a href="https://www.guerrillamail.com/" rel="noopener">Guerrilla Mail</a>, and '
+            'the request goes to them with your IP. No inbox yet.</p>',
             '<p><button type="button" class="aj-btn aj-play" id="tm-generate">Generate temp mail</button></p>',
             '<div id="tm-result" hidden>',
             '<h3 id="tm-address-label">Your temp mail address</h3>',
@@ -10985,299 +10958,11 @@ RHYTHM_JS = r"""(function(){
 """
 
 
-RINGTONE_JS = r"""(function(){
-  var brand=document.getElementById('ring-brand');
-  var list=document.getElementById('ring-list');
-  var status=document.getElementById('ring-status');
-  var page=document.getElementById('ring-page');
-  if(!brand||!list||!page){ return; }
-  var MODE=page.getAttribute('data-mode')||'ringtone';
-  function say(t){ if(status){ status.textContent=t; } }
-
-  // Every tone here is made by this site's own synth. The brands group the STYLE, not the
-  // phone maker's catalogue: their real tones are their recordings and are not handed out.
-  var FAMILIES={
-    chime:{name:'Classic chime', partials:[[1,1],[2.76,0.42],[5.4,0.2]], decay:1.9, step:1.9},
-    bell:{name:'Soft bell', partials:[[1,1],[2,0.5],[3.01,0.24]], decay:2.6, step:2.4},
-    marimba:{name:'Marimba', partials:[[1,1],[4,0.3],[7,0.08]], decay:0.55, step:1.1},
-    piano:{name:'Piano note', partials:[[1,1],[2,0.5],[3,0.25],[4,0.12]], decay:1.4, step:1.6},
-    blip:{name:'Electronic blip', wave:'square', decay:0.13, step:0.9},
-    arp:{name:'Digital arpeggio', seq:[0,4,7,12,7,4], noteLen:0.13, step:2.2},
-    retro:{name:'Retro telephone', wave:'square', pattern:[[0,0.35],[0.42,0.35]], decay:0.3, step:1.4},
-    click:{name:'Subtle click', noise:true, decay:0.035, step:0.7},
-    doubleblip:{name:'Double blip', seq:[0,7], noteLen:0.09, step:1.0},
-    pop:{name:'Pop', sweep:[900,320], decay:0.09, step:0.8},
-    glass:{name:'Glass', partials:[[1,1],[3.01,0.4],[5.2,0.18]], decay:1.7, step:1.8},
-    wood:{name:'Wood tap', noiseBand:1100, decay:0.06, step:0.7},
-    water:{name:'Water drop', sweep:[1300,420], decay:0.2, step:1.0}
-  };
-
-  var RING=[
-    {key:'iphone', label:'iPhone-style', base:880, tones:[['chime','Classic chime'],['marimba','Soft marimba'],['bell','Glass bell'],['piano','Piano note']]},
-    {key:'samsung', label:'Samsung-style', base:784, tones:[['blip','Bright blip'],['arp','Bright arpeggio'],['glass','Clear glass'],['chime','Airy chime']]},
-    {key:'vivo', label:'Vivo-style', base:988, tones:[['pop','Soft pop'],['water','Water drop'],['chime','Airy chime'],['glass','Light glass']]},
-    {key:'xiaomi', label:'Xiaomi-style', base:660, tones:[['marimba','Wooden marimba'],['wood','Wood tap'],['bell','Soft bell'],['arp','Rising arpeggio']]},
-    {key:'oneplus', label:'OnePlus-style', base:830, tones:[['glass','Bright glass'],['blip','Clean blip'],['arp','Quick arpeggio'],['chime','Bell chime']]},
-    {key:'pixel', label:'Pixel-style', base:740, tones:[['piano','Piano note'],['chime','Soft chime'],['glass','Glass shimmer'],['marimba','Marimba']]},
-    {key:'nokia', label:'Nokia-style', base:620, tones:[['retro','Retro telephone'],['blip','Old blip'],['doubleblip','Double blip'],['chime','Simple chime']]},
-    {key:'any', label:'Any phone', base:880, tones:[['chime','Classic chime'],['bell','Soft bell'],['marimba','Marimba'],['piano','Piano note'],['blip','Electronic blip'],['arp','Digital arpeggio'],['retro','Retro telephone'],['glass','Glass'],['wood','Wood tap'],['water','Water drop']]}
-  ];
-
-  var NOTIFY=[
-    {key:'iphone', label:'iPhone-style', base:1046, tones:[['click','Subtle click'],['pop','Soft pop'],['doubleblip','Double blip'],['chime','Short chime']]},
-    {key:'samsung', label:'Samsung-style', base:988, tones:[['blip','Bright blip'],['doubleblip','Double blip'],['glass','Clear glass'],['pop','Pop']]},
-    {key:'vivo', label:'Vivo-style', base:1174, tones:[['water','Water drop'],['pop','Soft pop'],['click','Light click'],['glass','Light glass']]},
-    {key:'xiaomi', label:'Xiaomi-style', base:784, tones:[['wood','Wood tap'],['marimba','Short marimba'],['blip','Blip'],['click','Click']]},
-    {key:'oneplus', label:'OnePlus-style', base:932, tones:[['glass','Bright glass'],['blip','Clean blip'],['doubleblip','Double blip'],['click','Soft click']]},
-    {key:'pixel', label:'Pixel-style', base:880, tones:[['piano','Piano note'],['chime','Soft chime'],['click','Subtle click'],['pop','Pop']]},
-    {key:'nokia', label:'Nokia-style', base:698, tones:[['retro','Retro blip'],['blip','Old blip'],['doubleblip','Double blip'],['wood','Wood tap']]},
-    {key:'any', label:'Any phone', base:988, tones:[['click','Subtle click'],['pop','Pop'],['doubleblip','Double blip'],['blip','Electronic blip'],['glass','Glass'],['wood','Wood tap'],['water','Water drop'],['chime','Short chime'],['bell','Short bell']]}
-  ];
-
-  var BRANDS=(MODE==='notification')?NOTIFY:RING;
-  var LENGTH=(MODE==='notification')?1.6:5.0;    // a notification is one or two seconds, a ringtone a few
-
-  // ---- synth
-  var noiseBuf=null;
-  function noise(ctx){
-    if(noiseBuf&&noiseBuf.sampleRate===ctx.sampleRate){ return noiseBuf; }
-    var n=ctx.createBuffer(1, Math.floor(ctx.sampleRate*0.4), ctx.sampleRate), d=n.getChannelData(0);
-    for(var i=0;i<d.length;i++){ d[i]=Math.random()*2-1; }
-    noiseBuf=n; return n;
-  }
-  function partials(ctx, out, t, freq, fam, amp){
-    fam.partials.forEach(function(pair){
-      var o=ctx.createOscillator(); o.type='sine'; o.frequency.value=freq*pair[0];
-      var g=ctx.createGain();
-      g.gain.setValueAtTime(0.0001,t);
-      g.gain.linearRampToValueAtTime(amp*pair[1], t+0.005);
-      g.gain.exponentialRampToValueAtTime(0.0001, t+fam.decay*(1/Math.max(1,pair[0]*0.5)));
-      o.connect(g); g.connect(out); o.start(t); o.stop(t+fam.decay+0.1);
-    });
-  }
-  function hit(ctx, out, family, freq, t, amp){
-    var fam=FAMILIES[family];
-    if(!fam){ return; }
-    amp=amp||0.5;
-    if(fam.partials){ partials(ctx,out,t,freq,fam,amp); return; }
-    if(fam.noise){
-      var s=ctx.createBufferSource(); s.buffer=noise(ctx);
-      var f=ctx.createBiquadFilter(); f.type='highpass'; f.frequency.value=3000;
-      var g=ctx.createGain(); g.gain.setValueAtTime(amp,t); g.gain.exponentialRampToValueAtTime(0.0001,t+fam.decay);
-      s.connect(f); f.connect(g); g.connect(out); s.start(t); s.stop(t+fam.decay+0.05); return;
-    }
-    if(fam.noiseBand){
-      var s2=ctx.createBufferSource(); s2.buffer=noise(ctx);
-      var f2=ctx.createBiquadFilter(); f2.type='bandpass'; f2.frequency.value=fam.noiseBand; f2.Q.value=3;
-      var g2=ctx.createGain(); g2.gain.setValueAtTime(amp,t); g2.gain.exponentialRampToValueAtTime(0.0001,t+fam.decay);
-      s2.connect(f2); f2.connect(g2); g2.connect(out); s2.start(t); s2.stop(t+fam.decay+0.05); return;
-    }
-    if(fam.seq){
-      fam.seq.forEach(function(semi, index){
-        var o=ctx.createOscillator(); o.type='triangle'; o.frequency.value=freq*Math.pow(2,semi/12);
-        var g=ctx.createGain();
-        var at=t+index*(fam.noteLen||0.1);
-        g.gain.setValueAtTime(0.0001,at);
-        g.gain.linearRampToValueAtTime(amp, at+0.005);
-        g.gain.exponentialRampToValueAtTime(0.0001, at+(fam.noteLen||0.1)*1.6);
-        o.connect(g); g.connect(out); o.start(at); o.stop(at+(fam.noteLen||0.1)*2);
-      });
-      return;
-    }
-    if(fam.pattern){
-      fam.pattern.forEach(function(pair){
-        var o=ctx.createOscillator(); o.type=fam.wave||'square'; o.frequency.value=freq;
-        var g=ctx.createGain(); var at=t+pair[0];
-        g.gain.setValueAtTime(amp,at); g.gain.setValueAtTime(amp*0.8, at+pair[1]*0.8);
-        g.gain.exponentialRampToValueAtTime(0.0001, at+pair[1]);
-        o.connect(g); g.connect(out); o.start(at); o.stop(at+pair[1]+0.05);
-      });
-      return;
-    }
-    var osc=ctx.createOscillator(); osc.type=fam.wave||'sine';
-    osc.frequency.setValueAtTime(freq, t);
-    if(fam.sweep){ osc.frequency.exponentialRampToValueAtTime(freq*(fam.sweep[1]/fam.sweep[0]), t+fam.decay); }
-    var gain=ctx.createGain();
-    gain.gain.setValueAtTime(amp,t);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t+fam.decay);
-    osc.connect(gain); gain.connect(out); osc.start(t); osc.stop(t+fam.decay+0.05);
-  }
-
-  function secondsOf(tone){
-    var fam=FAMILIES[tone.family];
-    if(MODE==='notification'){ return 1.6; }
-    return Math.max(3.0, Math.min(LENGTH, (fam.step||1.5)*3));
-  }
-
-  function render(tone, brandDef){
-    var length=secondsOf(tone), ctx=new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(1, Math.ceil(44100*length), 44100);
-    var master=ctx.createGain(); master.gain.value=1; master.connect(ctx.destination);
-    var fam=FAMILIES[tone.family], freq=brandDef.base;
-    if(MODE==='notification'){
-      hit(ctx, master, tone.family, freq, 0.02, 0.55);
-    } else {
-      var step=fam.step||1.5, at=0.02;
-      while(at < length-0.2){
-        hit(ctx, master, tone.family, freq, at, 0.55);
-        at+=step;
-      }
-    }
-    return ctx.startRendering();
-  }
-
-  function toWav(buffer){
-    var data=buffer.getChannelData(0), peak=0, i;
-    for(i=0;i<data.length;i++){ var a=Math.abs(data[i]); if(a>peak){ peak=a; } }
-    var drive=1.6, scale=peak>0 ? 0.95/(peak*Math.tanh(drive)) : 1;
-    var out=new ArrayBuffer(44+data.length*2), view=new DataView(out);
-    function str(off,s){ for(var k=0;k<s.length;k++){ view.setUint8(off+k, s.charCodeAt(k)); } }
-    str(0,'RIFF'); view.setUint32(4,36+data.length*2,true); str(8,'WAVE'); str(12,'fmt ');
-    view.setUint32(16,16,true); view.setUint16(20,1,true); view.setUint16(22,1,true);
-    view.setUint32(24,buffer.sampleRate,true); view.setUint32(28,buffer.sampleRate*2,true);
-    view.setUint16(32,2,true); view.setUint16(34,16,true); str(36,'data');
-    view.setUint32(40,data.length*2,true);
-    var off=44;
-    for(i=0;i<data.length;i++){
-      var v=Math.tanh(data[i]*scale*drive);
-      view.setInt16(off, v<0? v*0x8000 : v*0x7FFF, true); off+=2;
-    }
-    return {blob:new Blob([view],{type:'audio/wav'}), samples:data.length};
-  }
-
-  var cache={};
-  function rendered(tone, brandDef){
-    var key=MODE+'-'+brandDef.key+'-'+tone.family+'-'+tone.name;
-    if(!cache[key]){ cache[key]=render(tone, brandDef); }
-    return cache[key];
-  }
-  function picture(){
-    return '<svg class="aj-tone-art" viewBox="0 0 44 44" width="44" height="44" aria-hidden="true" focusable="false">'
-      + '<rect x="1" y="1" width="42" height="42" rx="10" fill="#101820" stroke="#4FE0D8" stroke-width="2"/>'
-      + '<path d="M13 28 L13 20 Q13 12 22 12 Q31 12 31 20 L31 28" fill="none" stroke="#FFD400" stroke-width="3"/>'
-      + '<rect x="10" y="26" width="6" height="8" rx="2" fill="#FFD400"/>'
-      + '<rect x="28" y="26" width="6" height="8" rx="2" fill="#FFD400"/></svg>';
-  }
-  var playCtx=null, player=null;
-  function play(tone, brandDef){
-    say('Getting ' + tone.name + ' ready.');
-    rendered(tone,brandDef).then(function(buffer){
-      if(!playCtx){ playCtx=new (window.AudioContext||window.webkitAudioContext)(); }
-      if(player){ try{ player.stop(); }catch(e){} }
-      var src=playCtx.createBufferSource(); src.buffer=buffer; src.connect(playCtx.destination);
-      player=src; src.start(0);
-      say('Playing ' + tone.name + ', ' + brandDef.label + ', ' + secondsOf(tone).toFixed(1) + ' seconds.');
-    }).catch(function(){ say('This phone would not play it.'); });
-  }
-  function download(tone, brandDef){
-    say('Making the WAV for ' + tone.name + '.');
-    rendered(tone,brandDef).then(function(buffer){
-      var wav=toWav(buffer), url=URL.createObjectURL(wav.blob);
-      var a=document.createElement('a');
-      a.href=url; a.download=(MODE==='notification'?'notification-':'ringtone-')+tone.family+'-'+brandDef.key+'.wav';
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      setTimeout(function(){ URL.revokeObjectURL(url); }, 20000);
-      say('Saved ' + a.download + ': ' + (wav.samples/44100).toFixed(1) + ' seconds of audio.');
-    }).catch(function(){ say('This phone would not make the WAV.'); });
-  }
-  function row(tone, brandDef){
-    var li=document.createElement('li');
-    li.className='aj-music-row aj-tone-row';
-    var art=document.createElement('div'); art.className='aj-music-art'; art.setAttribute('aria-hidden','true'); art.innerHTML=picture();
-    var meta=document.createElement('div'); meta.className='aj-music-meta';
-    var h=document.createElement('h3');
-    h.textContent=tone.name + ', ' + secondsOf(tone).toFixed(1) + ' seconds';
-    var p=document.createElement('p');
-    p.textContent=FAMILIES[tone.family].name + ' style, made by this site.';
-    meta.appendChild(h); meta.appendChild(p);
-    var actions=document.createElement('div'); actions.className='aj-tone-actions';
-    var b1=document.createElement('button');
-    b1.type='button'; b1.className='aj-btn aj-play'; b1.textContent='Play';
-    var r1Extra=document.createElement('span'); r1Extra.className='aj-sr';
-    r1Extra.textContent=' ' + tone.name + ', ' + brandDef.label + ', ' + secondsOf(tone).toFixed(1) + ' seconds';
-    b1.appendChild(r1Extra);
-    b1.addEventListener('click', function(){ play(tone,brandDef); });
-    var b2=document.createElement('button');
-    b2.type='button'; b2.className='aj-btn'; b2.textContent='Download';
-    var r2Extra=document.createElement('span'); r2Extra.className='aj-sr';
-    r2Extra.textContent=' ' + tone.name + ', ' + brandDef.label + ', as a WAV file';
-    b2.appendChild(r2Extra);
-    b2.addEventListener('click', function(){ download(tone,brandDef); });
-    actions.appendChild(b1); actions.appendChild(b2);
-    li.appendChild(art); li.appendChild(meta); li.appendChild(actions);
-    return li;
-  }
-  function draw(){
-    list.textContent='';
-    var brandDef=BRANDS.filter(function(b){ return b.key===brand.value; })[0];
-    if(!brandDef){ say('No brand chosen.'); return; }
-    brandDef.tones.forEach(function(pair){
-      list.appendChild(row({family:pair[0], name:pair[1]}, brandDef));
-    });
-    say(brandDef.label + ': ' + brandDef.tones.length + ' tones. Each one made by this site.');
-  }
-  brand.addEventListener('change', draw);
-  draw();
-})();
-"""
-
-
-def _tone_tab_page(settings, here, title, mode, blurb):
-    body = ['<h2>' + esc(title) + '</h2>', track_tabs(here),
-            '<section class="aj-card">',
-            '<p class="aj-note">' + blurb + '</p>',
-            '<div class="aj-field"><label for="ring-brand">Select a brand</label>'
-            '<select id="ring-brand">'
-            '<option value="iphone" selected>iPhone-style</option>'
-            '<option value="samsung">Samsung-style</option>'
-            '<option value="vivo">Vivo-style</option>'
-            '<option value="xiaomi">Xiaomi-style</option>'
-            '<option value="oneplus">OnePlus-style</option>'
-            '<option value="pixel">Pixel-style</option>'
-            '<option value="nokia">Nokia-style</option>'
-            '<option value="any">Any phone</option>'
-            '</select></div>',
-            '</section>',
-            '<ul class="aj-music-list" id="ring-list" role="list" aria-label="' + esc(title) + '"></ul>',
-            _status('ring-status'),
-            '<noscript><p class="aj-note">This page needs JavaScript. Turn JavaScript on to use it.</p></noscript>']
-    return (start_page(settings, here, title)
-            + '<div id="ring-page" data-mode="' + mode + '">' + ''.join(body) + '</div>'
-            + finish_page(RINGTONE_JS))
-
-
-RINGTONE_BLURB = (
-    'Every tone here is made by this site itself, and they are free to use however you like. '
-    'They are <strong>not</strong> the phone makers\' originals: an iPhone, Samsung or Vivo ringtone '
-    'is that company\'s recording and cannot be copied or handed out, so the brands below group the '
-    'style of tone, not the maker\'s catalogue. Choose a brand, then press Play to hear a tone or '
-    'Download to save it to your phone as a WAV file.')
-
-NOTIFY_BLURB = (
-    'Short tones for messages and alerts, each about a second and a half, made by this site itself '
-    'and free to use. They are <strong>not</strong> the phone makers\' originals: those are their '
-    'recordings, so the brands below group the style, not the maker\'s catalogue. Choose a brand, '
-    'then press Play or Download to save one as a WAV file.')
-
-
-@app.route('/ringtones')
-def ringtones_page():
-    return view_page(lambda settings: _tone_tab_page(settings, 'ringtones', 'Ringtones', 'ringtone', RINGTONE_BLURB))
-
-
-@app.route('/notification-tones')
-def notification_tones_page():
-    return view_page(lambda settings: _tone_tab_page(settings, 'notify', 'Notification tones', 'notification', NOTIFY_BLURB))
-
-
 def rhythm_page(settings):
     body = ['<h2>Rhythm tracks</h2>', track_tabs('rhythm'),
             '<section class="aj-card">',
-            '<p class="aj-note">These tracks are made by this site itself, on your phone, from its own drum and '
-            'instrument sounds. There is no sample pack behind them and nothing is downloaded from anywhere: '
-            'press Download and the phone renders the whole loop and saves it as a WAV file. They are free to use, '
-            'in your own recordings or anything you publish. Every track starts with one bar of count-in clicks so '
-            'you can drop it under a song, and every loop is a whole number of bars at a steady tempo, so it '
-            'repeats cleanly. Each row says its tempo in BPM and how many bars it is.</p>',
+            '<p class="aj-note">Loops made by this site on your phone, free to use. Each starts with a bar of '
+            'count-in.</p>',
             '<div class="aj-field"><label for="rhythm-instrument">Select instrument</label>'
             '<select id="rhythm-instrument">'
             '<option value="drums" selected>Drums</option>'
@@ -11307,13 +10992,8 @@ def rhythm_tracks():
 def tones_page(settings):
     body = ['<h2>Instrument tones</h2>', track_tabs('tones'),
             '<section class="aj-card">',
-            '<p class="aj-note">Two kinds of sound are here. Rows marked <strong>(recorded)</strong> are real '
-            'recordings: the drum kit and percussion are Virtuosity Drums by Versilian Studios and Karoryfer '
-            'Samples, the clap is VCSL by Versilian Studios, and the bass and piano are by Karoryfer Samples. All '
-            'of them are CC0 1.0, which means public domain: free to host, free to download, no credit needed, '
-            'and the credit is given here anyway. Rows marked <strong>(generated)</strong> are made by this site '
-            'itself with the Web Audio API, so they are not recordings of a real instrument. Press Play to hear '
-            'one, or Download to save it to your phone as a WAV file.</p>',
+            '<p class="aj-note"><strong>(Recorded)</strong> sounds are real CC0 1.0 recordings from Versilian '
+            'Studios and Karoryfer Samples. <strong>(Generated)</strong> sounds are made by this site.</p>',
             '<div class="aj-field"><label for="tone-instrument">Instrument</label>'
             '<select id="tone-instrument">'
             '<option value="drums" selected>Drums</option>'
@@ -11344,9 +11024,8 @@ def noise_page(settings):
     body = ['<h2>Noise removal</h2>', tool_tabs(settings, 'denoise'),
             '<section class="aj-card">',
             '<h3>Take the hiss and hum out of a recording</h3>',
-            '<p class="aj-note">Choose a voice recording and this pulls down the steady noise behind it: '
-            'the hiss of a cheap microphone, mains hum, a fan or an air conditioner. It runs on your phone and '
-            'nothing is uploaded.</p>',
+            '<p class="aj-note">Takes the steady hiss, hum or fan noise out of a voice recording. Nothing is '
+            'uploaded.</p>',
             '<div class="aj-field"><label for="dn-file">Sound file</label>'
             '<input id="dn-file" type="file" accept="audio/*"></div>',
             '<div class="aj-field"><label for="dn-strength">How hard to clean</label>'
@@ -11358,10 +11037,8 @@ def noise_page(settings):
             '</section>',
             '<section class="aj-card">',
             '<h3>What this can and cannot do</h3>',
-            '<p class="aj-note">It removes steady noise: hiss, hum, a fan, traffic rumble. It will not remove a '
-            'baby crying, music behind a voice, a dog barking or someone else talking, because those are sounds '
-            'in the same range as the voice itself. Strongly can make a voice sound thin, so try Medium first. '
-            'The cleaned file is saved as WAV, which is uncompressed and bigger than the original.</p>',
+            '<p class="aj-note">Steady noise only: hiss, hum, a fan, rumble. It will not remove a baby crying '
+            'or music behind a voice. Try Medium first. Saved as a WAV.</p>',
             '</section>',
             _status('dn-status'),
             '<noscript><p class="aj-note">This tool needs JavaScript. Turn JavaScript on to use it.</p></noscript>']
@@ -11487,7 +11164,7 @@ SITEMAP_PAGES = [
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
     '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
-    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/ringtones', '/notification-tones', '/tools/temp-mail', '/create-cv', '/about', '/developer', '/projects', '/feedback',
+    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/about', '/developer', '/projects', '/feedback',
 ]
 if PDF_TOOLS_ON:
     SITEMAP_PAGES.insert(SITEMAP_PAGES.index('/tools/images') + 1, '/tools/pdf')

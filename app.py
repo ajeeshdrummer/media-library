@@ -1316,6 +1316,10 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-nav-scroll{padding:2px 2px 0;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
 .aj-nav-scroll:focus-visible{outline:none;box-shadow:0 0 0 3px #000,0 0 0 7px #FFFFFF}
 .aj-nav ul{display:flex;flex-wrap:nowrap;justify-content:flex-start;gap:6px;margin:0;padding:0;width:max-content}
+.aj-tone-row{align-items:flex-start}
+.aj-tone-actions{display:flex;flex-wrap:wrap;gap:8px}
+.aj-tone-actions .aj-btn{min-width:96px}
+.aj-subtabs-here{display:inline-flex;align-items:center;min-height:52px;padding:10px 16px;border:2px solid var(--accent);border-radius:12px;font-weight:700;color:#fff;background:#171b24}
 .aj-nav-soon{display:inline-flex;align-items:center;justify-content:center;min-width:50px;min-height:50px;padding:6px 8px;border:2px dashed #3a3f4a;border-radius:12px;color:#8b93a1;font-size:clamp(.70rem,2.6vw,.84rem)}
 .aj-nav a{justify-content:center;border-color:transparent;text-align:center;padding:6px 8px;min-width:50px;min-height:50px;color:#e0e4eb;font-size:clamp(.70rem,2.6vw,.84rem);line-height:1.2}
 .aj-nav a[aria-current=page]{background:#171b24;border-color:var(--accent);color:#fff;text-decoration:underline;text-underline-offset:4px}
@@ -2056,6 +2060,23 @@ def _nav(settings, here):
             'aria-label="Main sections" tabindex="0"><ul>' + items + '</ul></div></nav>')
 
 
+# A download is an action, so its control is a button. The file is handed over with a
+# throwaway anchor, which the visitor never meets.
+FILE_DOWNLOAD_JS = """
+(function(){
+  document.addEventListener('click', function(event){
+    var button=event.target.closest ? event.target.closest('[data-file-download]') : null;
+    if(!button){ return; }
+    var url=button.getAttribute('data-file-download');
+    if(!url){ return; }
+    var a=document.createElement('a');
+    a.href=url; a.download=''; a.rel='noopener';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  });
+})();
+"""
+
+
 NAV_PREFETCH_JS = """
 (function(){
   var paths=%s, done={};
@@ -2163,6 +2184,7 @@ def start_page(settings, here, title):
             + ((HOME_TAGLINE_HTML + AVATAR_HTML) if here == 'home' else '')
             + '<script>' + (NAV_PREFETCH_JS % json.dumps(_prefetch_paths(settings, here))) + '</script>'
             '<script>' + NAV_SCROLL_JS + '</script>'
+            '<script>' + FILE_DOWNLOAD_JS + '</script>'
             '<script>' + USERS_JS + '</script>')
 
 
@@ -2325,7 +2347,8 @@ def projects_page(settings):
 
 # The Artist tab is off the site for now at Ajeesh's request. Its page, data and player code
 # stay in this file so it can be switched back on later by adding one line here.
-TRACK_TABS = [('music', '/music', 'Tracks'), ('songs', '/songs', 'Songs')]
+TRACK_TABS = [('music', '/music', 'Tracks'), ('songs', '/songs', 'Songs'),
+              ('tones', '/instrument-tones', 'Instrument tones')]
 
 
 def track_tabs(here):
@@ -2909,8 +2932,9 @@ def music_rows(tracks):
         license_name, license_url = track['license']
         art = ('<div class="aj-music-art" aria-hidden="true"><span>&#9835;</span>'
                + ('<img src="' + esc(track['art']) + '" alt="Cover of ' + esc(track['title']) + '" width="44" height="44" loading="lazy" referrerpolicy="no-referrer">' if track['art'] else '') + '</div>')
-        credit = ('<div class="aj-music-credit"><a href="' + esc(license_url) + '" aria-label="' + esc(license_name) + ' license for ' + title + '">' + esc(license_name) + '</a>'
-                  + (' <a href="' + esc(track['original']) + '" aria-label="Source for ' + title + '">Source</a>' if track['original'] else '') + '</div>')
+        credit = ('<div class="aj-music-credit"><span>' + esc(license_name) + '</span>'
+                  + (' <a href="' + esc(track['original']) + '" aria-label="Open the source page for ' + title
+                     + '">Source</a>' if track['original'] else '') + '</div>')
         if track['attribution']:
             credit += '<span class="aj-visually-hidden">' + esc(track['attribution']) + '</span>'
         key = hashlib.sha256(json.dumps([track['title'].casefold(), track['artist'].casefold()]).encode()).hexdigest()[:24]
@@ -2922,7 +2946,8 @@ def music_rows(tracks):
                 output.append('<button class="aj-btn aj-download" type="button" aria-label="Download ' + title + ' as MP3" data-title="' + title
                               + '" data-music-file="' + esc(track['download']) + '">Download</button>')
             else:
-                output.append('<a class="aj-btn aj-download" download aria-label="Download ' + title + '" href="' + esc(track['download']) + '">Download</a>')
+                output.append('<button class="aj-btn aj-download" type="button" aria-label="Download ' + title
+                              + '" data-file-download="' + esc(track['download']) + '">Download</button>')
         output.append('</div></li>')
     return ''.join(output)
 
@@ -6770,8 +6795,10 @@ def tool_tabs(settings, here):
     current = next(((key, href, name) for key, href, name in items if key == here), None)
     out = ['<nav class="aj-subtabs" aria-label="Tools">']
     if current:
-        out.append('<a href="' + current[1] + '" aria-current="page">' + esc(current[2]) + '</a>')
-    out.append('<a href="/tools">All tools</a>')
+        # The tool you are already on is not a link: a link to the page you are reading is
+        # one more "link" to swipe past for nothing.
+        out.append('<span class="aj-subtabs-here" aria-current="page">' + esc(current[2]) + '</span>')
+    out.append('<a href="/tools">Open all tools</a>')
     out.append('</nav>')
     return ''.join(out)
 
@@ -7131,7 +7158,7 @@ def recorder_page(settings):
             '<button class="aj-btn aj-play" id="rec-start" type="button">Start recording</button>',
             '<button class="aj-btn aj-contact" id="rec-stop" type="button">Stop recording</button>',
             '<audio id="rec-audio" controls hidden></audio>',
-            '<a class="aj-btn aj-project-open" id="rec-download" href="#" download hidden>Download the recording</a>',
+            '<a class="aj-btn aj-project-open" id="rec-download" download hidden>Download the recording</a>',
             '</section>']
     return start_page(settings, 'recorder', 'Recorder') + ''.join(body) + finish_page(RECORDER_JS)
 
@@ -7549,7 +7576,7 @@ def qr_page(settings):
             '<button class="aj-btn aj-play" id="qr-make" type="button">Make the QR code</button>',
             '<div id="qr-wrap" hidden><canvas id="qr-canvas" class="aj-qr" role="img" '
             'aria-label="QR code for the text you typed"></canvas>'
-            '<a class="aj-btn aj-project-open" id="qr-download" href="#" download>Download the QR code</a></div>',
+            '<a class="aj-btn aj-project-open" id="qr-download" download hidden>Download the QR code</a></div>',
             '</section>']
     return start_page(settings, 'qr', 'QR code generator') + ''.join(body) + finish_page(QR_JS)
 # Wave 2 tools. Two of them are pure arithmetic in the browser. Speech to text uses the
@@ -8545,7 +8572,7 @@ def video_page(settings):
             '<p><button class="aj-btn" type="button" id="video-silent">Make it without sound</button></p>',
             '<div id="video-out" hidden><h4>Your video</h4>'
             '<canvas id="video-canvas" width="720" height="1280" style="display:block;width:100%;max-width:340px;height:auto" aria-label="The frames of the video"></canvas>'
-            '<p><a class="aj-btn aj-play" id="video-save" href="#" download hidden>Save the video</a></p>'
+            '<p><a class="aj-btn aj-play" id="video-save" download hidden>Save the video</a></p>'
             '<video id="video-preview" controls playsinline hidden style="display:block;width:100%;max-width:340px;height:auto"></video></div>',
             '</section>',
             _status('video-status')]
@@ -9333,6 +9360,261 @@ DENOISE_JS = r"""
 })();
 """
 
+TONES_JS = r"""
+(function(){
+  // Every sound on this page is made by the browser with the Web Audio API. Nothing is a
+  // recording, so there is no sample licence to get wrong, and the download is rendered here
+  // on the phone. The page says this in words as well.
+  var instruments={
+    drums:{label:'Drums', cats:{
+      kicks:['Deep kick','Short punchy kick','Soft round kick'],
+      snares:['Tight snare','Fat snare','Rimshot snare'],
+      'hi-hats':['Closed hi-hat','Open hi-hat','Pedal hi-hat'],
+      toms:['Low tom','Mid tom','High tom'],
+      cymbals:['Crash','Ride','China'],
+      claps:['Single clap','Double clap','Hand clap with tail'],
+      rim:['Rim click','Rim knock'],
+      cowbell:['Cowbell','High cowbell']}},
+    percussion:{label:'Percussion', cats:{
+      shakers:['Egg shaker','Soft shaker','Tambourine shake'],
+      tambourine:['Tambourine hit','Tambourine roll'],
+      congas:['Low conga','High conga','Conga slap'],
+      bongos:['Low bongo','High bongo'],
+      claves:['Clave','Woodblock'],
+      bells:['Triangle','Bell tree','Sleigh bell']}},
+    bass:{label:'Bass', cats:{
+      sub:['Sub bass','Deep sub drop'],
+      pluck:['Plucked bass','Muted pluck'],
+      synth:['Saw bass','Square bass']}},
+    keys:{label:'Keys', cats:{
+      piano:['Piano note','Soft piano','Piano chord'],
+      organ:['Organ note','Organ chord'],
+      mallets:['Marimba','Glockenspiel','Music box']}},
+    synth:{label:'Synth', cats:{
+      leads:['Saw lead','Square lead','Sine lead'],
+      pads:['Warm pad','Airy pad'],
+      fx:['Riser','Downlifter','Blip']}}
+  };
+  var file=document.getElementById('tone-instrument');
+  var cat=document.getElementById('tone-category');
+  var list=document.getElementById('tone-list');
+  var status=document.getElementById('tone-status');
+  if(!file||!cat||!list){ return; }
+  var catLines={
+    kicks:'The low drum that carries the beat.', snares:'The sharp backbeat.', 'hi-hats':'The ticking timekeeper.',
+    toms:'Round drums for fills.', cymbals:'Bright metal wash.', claps:'Hand claps.',
+    rim:'A stick on the rim.', cowbell:'The metal bell.',
+    shakers:'A steady shake.', tambourine:'Small jingles.', congas:'Hand drums.', bongos:'Small hand drums.',
+    claves:'Two sticks, one click.', bells:'Small bells.',
+    sub:'Low sine bass.', pluck:'Short plucked bass.', synth:'Electronic bass.',
+    piano:'A piano-like note.', organ:'Drawbar organ.', mallets:'Struck wood or metal.',
+    leads:'A solo synth line.', pads:'A held background chord.', fx:'A sweep or a blip.'
+  };
+  var ctx=null, current=null;
+  function say(t){ if(status){ status.textContent=t; } }
+  function ac(){ if(!ctx){ ctx=new (window.AudioContext||window.webkitAudioContext)(); } if(ctx.state==='suspended'){ ctx.resume(); } return ctx; }
+
+  // ---- the sounds ----
+  function noiseBuffer(context, seconds){
+    var rate=context.sampleRate, len=Math.max(1, Math.floor(rate*seconds));
+    var buffer=context.createBuffer(1, len, rate), data=buffer.getChannelData(0);
+    for(var i=0;i<len;i++){ data[i]=Math.random()*2-1; }
+    return buffer;
+  }
+  function env(context, node, when, attack, decay, peak){
+    var g=context.createGain();
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.linearRampToValueAtTime(peak, when+attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, when+attack+decay);
+    node.connect(g);
+    return g;
+  }
+  function tone(context, out, when, type, from, to, dur, peak, filter){
+    var osc=context.createOscillator();
+    osc.type=type;
+    osc.frequency.setValueAtTime(from, when);
+    if(to && to!==from){ osc.frequency.exponentialRampToValueAtTime(Math.max(20,to), when+dur); }
+    var g=env(context, osc, when, 0.002, dur, peak);
+    if(filter){ var f=context.createBiquadFilter(); f.type='lowpass'; f.frequency.value=filter; g.connect(f); f.connect(out); }
+    else { g.connect(out); }
+    osc.start(when); osc.stop(when+dur+0.05);
+  }
+  function noise(context, out, when, dur, peak, type, freq, q){
+    var src=context.createBufferSource();
+    src.buffer=noiseBuffer(context, dur+0.05);
+    var f=context.createBiquadFilter();
+    f.type=type||'bandpass'; f.frequency.value=freq||2000; f.Q.value=q||1;
+    var g=env(context, src, when, 0.001, dur, peak);
+    g.connect(f); f.connect(out);
+    src.start(when); src.stop(when+dur+0.05);
+  }
+  var recipes={
+    'Deep kick':function(c,out,w){ tone(c,out,w,'sine',120,42,0.42,0.95); },
+    'Short punchy kick':function(c,out,w){ tone(c,out,w,'sine',150,55,0.18,0.9); noise(c,out,w,0.02,0.25,'lowpass',900); },
+    'Soft round kick':function(c,out,w){ tone(c,out,w,'sine',90,45,0.55,0.7); },
+    'Tight snare':function(c,out,w){ noise(c,out,w,0.16,0.75,'highpass',1200); tone(c,out,w,'triangle',190,150,0.1,0.35); },
+    'Fat snare':function(c,out,w){ noise(c,out,w,0.26,0.8,'bandpass',1800,0.7); tone(c,out,w,'triangle',170,130,0.16,0.45); },
+    'Rimshot snare':function(c,out,w){ noise(c,out,w,0.06,0.6,'bandpass',2600,2); tone(c,out,w,'square',420,300,0.04,0.25); },
+    'Closed hi-hat':function(c,out,w){ noise(c,out,w,0.06,0.5,'highpass',7000); },
+    'Open hi-hat':function(c,out,w){ noise(c,out,w,0.42,0.42,'highpass',6500); },
+    'Pedal hi-hat':function(c,out,w){ noise(c,out,w,0.12,0.32,'highpass',5000); },
+    'Low tom':function(c,out,w){ tone(c,out,w,'sine',110,70,0.34,0.8); },
+    'Mid tom':function(c,out,w){ tone(c,out,w,'sine',160,105,0.3,0.75); },
+    'High tom':function(c,out,w){ tone(c,out,w,'sine',220,150,0.26,0.7); },
+    'Crash':function(c,out,w){ noise(c,out,w,1.4,0.55,'highpass',4200); },
+    'Ride':function(c,out,w){ noise(c,out,w,0.9,0.3,'bandpass',5200,0.8); tone(c,out,w,'triangle',3200,3100,0.5,0.12); },
+    'China':function(c,out,w){ noise(c,out,w,1.1,0.45,'bandpass',3000,0.6); },
+    'Single clap':function(c,out,w){ noise(c,out,w,0.12,0.7,'bandpass',1500,1.2); },
+    'Double clap':function(c,out,w){ noise(c,out,w,0.1,0.6,'bandpass',1500,1.2); noise(c,out,w+0.12,0.1,0.55,'bandpass',1500,1.2); },
+    'Hand clap with tail':function(c,out,w){ noise(c,out,w,0.08,0.7,'bandpass',1600,1.4); noise(c,out,w+0.09,0.3,0.28,'bandpass',1400,1.1); },
+    'Rim click':function(c,out,w){ noise(c,out,w,0.04,0.5,'bandpass',3000,3); },
+    'Rim knock':function(c,out,w){ tone(c,out,w,'square',800,600,0.05,0.3); noise(c,out,w,0.03,0.3,'bandpass',2400,2); },
+    'Cowbell':function(c,out,w){ tone(c,out,w,'square',540,520,0.28,0.35,3000); tone(c,out,w,'square',800,780,0.28,0.2,3000); },
+    'High cowbell':function(c,out,w){ tone(c,out,w,'square',720,700,0.22,0.3,3600); },
+    'Egg shaker':function(c,out,w){ noise(c,out,w,0.09,0.35,'highpass',5200); },
+    'Soft shaker':function(c,out,w){ noise(c,out,w,0.14,0.22,'highpass',4200); },
+    'Tambourine shake':function(c,out,w){ noise(c,out,w,0.3,0.3,'highpass',6000); },
+    'Tambourine hit':function(c,out,w){ noise(c,out,w,0.22,0.5,'highpass',5200); },
+    'Tambourine roll':function(c,out,w){ for(var i=0;i<5;i++){ noise(c,out,w+i*0.06,0.06,0.32,'highpass',5600); } },
+    'Low conga':function(c,out,w){ tone(c,out,w,'sine',190,150,0.24,0.75); },
+    'High conga':function(c,out,w){ tone(c,out,w,'sine',300,250,0.2,0.7); },
+    'Conga slap':function(c,out,w){ noise(c,out,w,0.05,0.4,'bandpass',1800,2); tone(c,out,w,'sine',320,260,0.12,0.5); },
+    'Low bongo':function(c,out,w){ tone(c,out,w,'sine',330,280,0.16,0.65); },
+    'High bongo':function(c,out,w){ tone(c,out,w,'sine',450,400,0.14,0.6); },
+    'Clave':function(c,out,w){ tone(c,out,w,'triangle',1200,1150,0.06,0.5); },
+    'Woodblock':function(c,out,w){ tone(c,out,w,'square',900,880,0.05,0.4,4000); },
+    'Triangle':function(c,out,w){ tone(c,out,w,'sine',2400,2380,0.9,0.3); },
+    'Bell tree':function(c,out,w){ for(var i=0;i<4;i++){ tone(c,out,w+i*0.05,'sine',2200+i*260,2100+i*260,0.5,0.18); } },
+    'Sleigh bell':function(c,out,w){ noise(c,out,w,0.18,0.3,'highpass',6800); },
+    'Sub bass':function(c,out,w){ tone(c,out,w,'sine',55,55,0.8,0.8); },
+    'Deep sub drop':function(c,out,w){ tone(c,out,w,'sine',80,35,0.9,0.85); },
+    'Plucked bass':function(c,out,w){ tone(c,out,w,'sawtooth',110,100,0.28,0.5,900); },
+    'Muted pluck':function(c,out,w){ tone(c,out,w,'triangle',98,95,0.18,0.55,600); },
+    'Saw bass':function(c,out,w){ tone(c,out,w,'sawtooth',82,82,0.4,0.45,700); },
+    'Square bass':function(c,out,w){ tone(c,out,w,'square',82,82,0.35,0.4,800); },
+    'Piano note':function(c,out,w){ tone(c,out,w,'triangle',523,520,0.6,0.5,5000); tone(c,out,w,'sine',1046,1040,0.4,0.15); },
+    'Soft piano':function(c,out,w){ tone(c,out,w,'sine',523,520,0.8,0.4,3000); },
+    'Piano chord':function(c,out,w){ [523,659,784].forEach(function(f){ tone(c,out,w,'triangle',f,f,0.7,0.28,4500); }); },
+    'Organ note':function(c,out,w){ tone(c,out,w,'sine',440,440,0.7,0.4); tone(c,out,w,'sine',880,880,0.7,0.2); },
+    'Organ chord':function(c,out,w){ [392,494,587].forEach(function(f){ tone(c,out,w,'sine',f,f,0.8,0.25); }); },
+    'Marimba':function(c,out,w){ tone(c,out,w,'sine',392,390,0.45,0.6); tone(c,out,w,'sine',1568,1560,0.18,0.12); },
+    'Glockenspiel':function(c,out,w){ tone(c,out,w,'sine',1568,1560,0.5,0.35); },
+    'Music box':function(c,out,w){ tone(c,out,w,'triangle',1046,1040,0.6,0.3); },
+    'Saw lead':function(c,out,w){ tone(c,out,w,'sawtooth',440,440,0.4,0.4,3500); },
+    'Square lead':function(c,out,w){ tone(c,out,w,'square',440,440,0.4,0.35,3000); },
+    'Sine lead':function(c,out,w){ tone(c,out,w,'sine',440,440,0.5,0.5); },
+    'Warm pad':function(c,out,w){ [220,277,330].forEach(function(f){ tone(c,out,w,'sawtooth',f,f,1.6,0.18,1200); }); },
+    'Airy pad':function(c,out,w){ [330,415].forEach(function(f){ tone(c,out,w,'triangle',f,f,1.8,0.16,2200); }); noise(c,out,w,1.2,0.06,'bandpass',3000,0.6); },
+    'Riser':function(c,out,w){ noise(c,out,w,1.4,0.35,'bandpass',600,1.4); },
+    'Downlifter':function(c,out,w){ noise(c,out,w,1.2,0.3,'bandpass',2400,1.2); },
+    'Blip':function(c,out,w){ tone(c,out,w,'square',1200,900,0.08,0.3); }
+  };
+  var durations={'Crash':1.6,'Open hi-hat':0.6,'Warm pad':2,'Airy pad':2.1,'Riser':1.6,'Downlifter':1.4,'Triangle':1.1,'Deep sub drop':1.1};
+  function lengthOf(name){ return durations[name] || 0.9; }
+  function build(context, name, out, when){
+    var make=recipes[name];
+    if(make){ make(context, out, when); return; }
+    tone(context, out, when, 'sine', 440, 440, 0.4, 0.4);
+  }
+
+  function picture(){
+    return '<svg class="aj-tone-art" viewBox="0 0 44 44" width="44" height="44" aria-hidden="true" focusable="false">'
+      + '<rect x="1" y="1" width="42" height="42" rx="10" fill="#101820" stroke="#4FE0D8" stroke-width="2"/>'
+      + '<circle cx="22" cy="22" r="9" fill="none" stroke="#FFD400" stroke-width="3"/>'
+      + '<circle cx="22" cy="22" r="3" fill="#FFD400"/></svg>';
+  }
+  function rows(){
+    var instrument=instruments[file.value];
+    if(!instrument){ return []; }
+    var names=instrument.cats[cat.value]||[];
+    return names.map(function(name){ return name; });
+  }
+  function draw(){
+    list.textContent='';
+    var names=rows();
+    names.forEach(function(name){
+      var li=document.createElement('li');
+      li.className='aj-music-row aj-tone-row';
+      var art=document.createElement('div');
+      art.className='aj-music-art';
+      art.innerHTML=picture();
+      var meta=document.createElement('div');
+      meta.className='aj-music-meta';
+      var h=document.createElement('h3');
+      h.textContent=name;
+      var p=document.createElement('p');
+      p.textContent=catLines[cat.value]||'Made by this site with the Web Audio API.';
+      meta.appendChild(h); meta.appendChild(p);
+      var actions=document.createElement('div');
+      actions.className='aj-tone-actions';
+      var play=document.createElement('button');
+      play.type='button'; play.className='aj-btn aj-play';
+      play.textContent='Play'; play.setAttribute('aria-label','Play '+name);
+      play.addEventListener('click', function(){
+        var c=ac();
+        build(c, name, c.destination, c.currentTime+0.02);
+        say('Playing '+name+'.');
+      });
+      var save=document.createElement('button');
+      save.type='button'; save.className='aj-btn';
+      save.textContent='Download'; save.setAttribute('aria-label','Download '+name+' as a WAV file');
+      save.addEventListener('click', function(){
+        save.disabled=true;
+        say('Making the '+name+' file on your phone.');
+        var rate=44100, seconds=lengthOf(name)+0.15;
+        var off=new OfflineAudioContext(1, Math.ceil(rate*seconds), rate);
+        build(off, name, off.destination, 0);
+        off.startRendering().then(function(rendered){
+          var data=rendered.getChannelData(0);
+          var bytes=44+data.length*2, buf=new ArrayBuffer(bytes), view=new DataView(buf);
+          function str(o,t){ for(var i=0;i<t.length;i++){ view.setUint8(o+i,t.charCodeAt(i)); } }
+          str(0,'RIFF'); view.setUint32(4,bytes-8,true); str(8,'WAVE'); str(12,'fmt ');
+          view.setUint32(16,16,true); view.setUint16(20,1,true); view.setUint16(22,1,true);
+          view.setUint32(24,rate,true); view.setUint32(28,rate*2,true);
+          view.setUint16(32,2,true); view.setUint16(34,16,true);
+          str(36,'data'); view.setUint32(40,data.length*2,true);
+          var off2=44;
+          for(var i=0;i<data.length;i++){
+            var v=Math.max(-1,Math.min(1,data[i]));
+            view.setInt16(off2, v<0? v*0x8000 : v*0x7FFF, true); off2+=2;
+          }
+          var blob=new Blob([buf],{type:'audio/wav'});
+          var url=URL.createObjectURL(blob);
+          var a=document.createElement('a');
+          a.href=url; a.download=name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.wav';
+          document.body.appendChild(a); a.click(); document.body.removeChild(a);
+          setTimeout(function(){ URL.revokeObjectURL(url); }, 20000);
+          say('Saved '+a.download+'.');
+          save.disabled=false;
+        }).catch(function(){
+          say('The '+name+' file could not be made on this phone.');
+          save.disabled=false;
+        });
+      });
+      actions.appendChild(play); actions.appendChild(save);
+      li.appendChild(art); li.appendChild(meta); li.appendChild(actions);
+      list.appendChild(li);
+    });
+    say(names.length+(names.length===1?' sound':' sounds')+' in '+cat.options[cat.selectedIndex].text+'.');
+  }
+  function fillCategories(){
+    var instrument=instruments[file.value];
+    cat.textContent='';
+    if(!instrument){ return; }
+    Object.keys(instrument.cats).forEach(function(key){
+      var opt=document.createElement('option');
+      opt.value=key;
+      opt.textContent=key.replace(/-/g,' ');
+      cat.appendChild(opt);
+    });
+    draw();
+  }
+  file.addEventListener('change', fillCategories);
+  cat.addEventListener('change', draw);
+  fillCategories();
+})();
+"""
+
 def audio_cut_page(settings):
     body = ['<h2>Audio cutter</h2>', tool_tabs(settings, 'audiocut'),
         '<section class="aj-card">',
@@ -9359,6 +9641,35 @@ def audio_cut_page(settings):
         _status('cut-status'),
         '<noscript><p class="aj-note">This tool needs JavaScript. Turn JavaScript on to use it.</p></noscript>']
     return start_page(settings, 'audiocut', 'Audio cutter') + ''.join(body) + finish_page(AUDIOCUT_JS)
+
+
+def tones_page(settings):
+    body = ['<h2>Instrument tones</h2>', track_tabs('tones'),
+            '<section class="aj-card">',
+            '<p class="aj-note">Every sound here is made by this site itself with the Web Audio API, inside your '
+            'browser. They are not recordings of a real kit, so there is no sample pack behind them and nothing to '
+            'credit: they are generated, and you may use them freely. Press Play to hear one, or Download to save '
+            'it to your phone as a WAV file.</p>',
+            '<div class="aj-field"><label for="tone-instrument">Instrument</label>'
+            '<select id="tone-instrument">'
+            '<option value="drums" selected>Drums</option>'
+            '<option value="percussion">Percussion</option>'
+            '<option value="bass">Bass</option>'
+            '<option value="keys">Keys</option>'
+            '<option value="synth">Synth</option>'
+            '</select></div>',
+            '<div class="aj-field"><label for="tone-category">Category</label>'
+            '<select id="tone-category"></select></div>',
+            '</section>',
+            '<ul class="aj-music-list" id="tone-list" role="list" aria-label="Sounds"></ul>',
+            _status('tone-status'),
+            '<noscript><p class="aj-note">This page needs JavaScript. Turn JavaScript on to use it.</p></noscript>']
+    return start_page(settings, 'tones', 'Instrument tones') + ''.join(body) + finish_page(TONES_JS)
+
+
+@app.route("/instrument-tones")
+def instrument_tones():
+    return view_page(tones_page)
 
 
 def noise_page(settings):
@@ -9508,7 +9819,7 @@ SITEMAP_PAGES = [
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
     '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
-    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/about', '/developer', '/projects', '/feedback',
+    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/about', '/developer', '/projects', '/feedback',
 ]
 if PDF_TOOLS_ON:
     SITEMAP_PAGES.insert(SITEMAP_PAGES.index('/tools/images') + 1, '/tools/pdf')

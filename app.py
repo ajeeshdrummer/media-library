@@ -4242,6 +4242,110 @@ SONGS_BAD_WORDS = ('shiva', 'siva', 'vishnu', 'krishna', 'ganesh', 'ayyappa', 'g
                    'mantra', 'stotram', 'ashtakam', 'chalisa', 'aarti', 'arati', 'puja',
                    'pooja', 'shloka', 'purana', 'vedic', 'narsimha', 'bhakti', 'dadabhagwan',
                    'dada bhagwan', 'iskcon', 'govinda', 'radha')
+# Three shelves, each with its own search and its own accept and reject words. A song
+# is only shown when its own item metadata carries a marker for that religion and none
+# of the markers for the other ones.
+SONGS_RELIGIONS = (('christian', 'Christian Songs'), ('hindu', 'Hindu Songs'), ('muslim', 'Muslim Songs'))
+SONGS_RELIGION_NAMES = dict(SONGS_RELIGIONS)
+SONGS_RELIGION_QUERIES = {
+    'christian': SONGS_QUERY,
+    'hindu': ('mediatype:audio AND (title:({language}) OR subject:({language})) AND '
+              '(bhajan OR bhajans OR kirtan OR keerthana OR keerthanai OR devotional OR stotram OR '
+              'sahasranama OR ashtakam OR suprabhatam OR aarti OR arati OR chalisa OR bhakti OR '
+              'bhajanam OR namavali OR abhang)'),
+    'muslim': ('mediatype:audio AND (title:({language}) OR subject:({language})) AND '
+               '(naat OR naats OR naatia OR nasheed OR nashid OR qawwali OR qawwal OR mappila OR '
+               'mappilapattu OR hamd OR mawlid OR milad OR sufi OR manqabat OR salaam OR '
+               'islamic OR muslim OR devotional)'),
+}
+# Some shelves need their own words for a language. Mappila songs never say "Malayalam"
+# anywhere in their metadata, for example, so the Malayalam Muslim shelf searches for
+# Mappila instead. Anything not listed here uses the general query above.
+# A song is only shown in the language that was asked for. The item's own metadata has to
+# carry that language's name or script, or a word that only that language uses (Mappila
+# songs are Malayalam songs and never say so).
+SONGS_LANGUAGE_MARKERS = {
+    'malayalam': ('malayalam', 'മലയാള', 'mappila', 'മാപ്പിള', 'kerala'),
+    'tamil': ('tamil', 'தமிழ்'),
+    'hindi': ('hindi', 'हिन्दी', 'हिंदी'),
+    'english': ('english',),
+    'telugu': ('telugu', 'తెలుగు'),
+    'kannada': ('kannada', 'ಕನ್ನಡ'),
+    'urdu': ('urdu', 'اردو'),
+    'arabic': ('arabic', 'العربية', 'عربي'),
+    'russian': ('russian',),
+    'chinese': ('chinese', 'mandarin'),
+    'french': ('french', 'français'),
+    'german': ('german', 'deutsch'),
+    'spanish': ('spanish', 'español'),
+    'tagalog': ('tagalog', 'filipino'),
+    'japanese': ('japanese',),
+    'korean': ('korean',),
+    'portuguese': ('portuguese', 'português'),
+    'swahili': ('swahili', 'kiswahili'),
+    'odia': ('odia', 'oriya', 'ଓଡ଼ିଆ'),
+    'sinhala': ('sinhala', 'sinhalese', 'සිංහල'),
+    'konkani': ('konkani',),
+    'nepali': ('nepali', 'नेपाली'),
+    'indonesian': ('indonesian', 'bahasa'),
+}
+SONGS_RELIGION_LANGUAGE_QUERIES = {
+    ('muslim', 'malayalam'): ('mediatype:audio AND (mappila OR mappilapattu OR "mappila pattu" OR '
+                              'മാപ്പിള OR മാപ്പിളപ്പാട്ട്)'),
+    ('muslim', 'tamil'): ('mediatype:audio AND (naat OR naatia OR nasheed OR nashid OR "islamic song" '
+                          'OR "muslim song" OR "islamic devotional") AND (title:(tamil) OR subject:(tamil) '
+                          'OR description:(tamil))'),
+    ('muslim', 'hindi'): ('mediatype:audio AND (qawwali OR qawwal OR naat OR naats OR hamd OR manqabat) '
+                          'AND (title:(hindi) OR subject:(hindi) OR description:(hindi))'),
+    ('muslim', 'urdu'): ('mediatype:audio AND (naat OR naats OR qawwali OR hamd OR manqabat OR nasheed) '
+                         'AND (title:(urdu) OR subject:(urdu) OR description:(urdu))'),
+    ('muslim', 'english'): ('mediatype:audio AND (nasheed OR nashid OR naat OR "islamic songs") '
+                            'AND (title:(english) OR subject:(english) OR description:(english))'),
+    ('hindu', 'malayalam'): ('mediatype:audio AND (bhajan OR bhajans OR devotional OR bhakti OR keerthana '
+                             'OR kirtan) AND (title:(malayalam) OR subject:(malayalam) OR description:(malayalam))'),
+    ('hindu', 'tamil'): ('mediatype:audio AND (devotional OR bhajan OR keerthanai OR kirtan OR bhakti) '
+                         'AND (title:(tamil) OR subject:(tamil) OR description:(tamil))'),
+    ('hindu', 'hindi'): ('mediatype:audio AND (bhajan OR bhajans OR kirtan OR devotional OR aarti OR chalisa) '
+                         'AND (title:(hindi) OR subject:(hindi) OR description:(hindi))'),
+    ('hindu', 'telugu'): ('mediatype:audio AND (devotional OR bhajan OR kirtan OR bhakti OR stotram) '
+                          'AND (title:(telugu) OR subject:(telugu) OR description:(telugu))'),
+    ('hindu', 'kannada'): ('mediatype:audio AND (devotional OR bhajan OR kirtan OR bhakti) '
+                           'AND (title:(kannada) OR subject:(kannada) OR description:(kannada))'),
+}
+# The Malayalam Muslim shelf is Mappila songs by definition, so that query proves the
+# language on its own; every other shelf has to show the language in its own metadata.
+SONGS_QUERY_PROVES_LANGUAGE = {('muslim', 'malayalam')}
+SONGS_RELIGION_ACCEPT = {
+    'christian': SONGS_CHRISTIAN_WORDS,
+    'hindu': ('bhajan', 'bhajans', 'kirtan', 'keerthana', 'keerthanai', 'devotional', 'stotram',
+              'sahasranama', 'ashtakam', 'suprabhatam', 'aarti', 'arati', 'chalisa', 'bhakti',
+              'namavali', 'namam', 'abhang', 'mantra', 'temple song', 'shiva', 'siva', 'vishnu',
+              'krishna', 'rama', 'ganesh', 'muruga', 'ayyappa', 'lakshmi', 'saraswati', 'durga',
+              'hanuman', 'devi', 'govinda', 'radha', 'kali', 'sai', 'puja', 'pooja', 'bhajanam'),
+    'muslim': ('naat', 'naats', 'naatia', 'nasheed', 'nashid', 'anasheed', 'qawwali', 'qawwal',
+               'mappila', 'mappilapattu', 'mappila pattu', 'hamd', 'mawlid', 'milad', 'manqabat',
+               'salaam', 'islamic song', 'islamic devotional', 'muslim devotional',
+               'muslim song', 'madahi'),
+}
+SONGS_RELIGION_REJECT = {
+    'christian': SONGS_BAD_WORDS,
+    'hindu': ('christian', 'christ', 'gospel', 'jesus', 'yesu', 'bible', 'psalm', 'church', 'sermon',
+              'quran', 'islam', 'islamic', 'muslim', 'naat', 'nasheed', 'nashid', 'qawwali', 'mappila',
+              'hamd', 'mawlid', 'lecture', 'lectures', 'discourse', 'pravachan', 'pravachans',
+              'audiobook', 'audio book', 'osho', 'rajneesh', 'commentary', 'speech', 'talk', 'class',
+              'lesson', 'lessons', 'seminary', 'buddha', 'jain', 'sikh', 'iptv', 'interview',
+              'gita', 'geeta', 'bhagavad', 'upanishad', 'veda', 'vedic', 'purana', 'audio book'),
+    'muslim': ('quran', 'qur an', 'tilawat', 'tajweed', 'tafsir', 'tarjuma', 'translation',
+               'bhajan', 'bhajans', 'kirtan', 'devotional song', 'devotional songs', 'aarti',
+               'chalisa', 'shiva', 'vishnu', 'krishna', 'rama', 'ganesh', 'ayyappa', 'lakshmi',
+               'saraswati', 'durga', 'hanuman', 'temple', 'stotram', 'sahasranama',
+               'lecture', 'lectures', 'bayan', 'bayaan', 'khutbah', 'khutba', 'ruqya', 'ruqyah',
+               'adhkar', 'azkar', 'thikr', 'sahih', 'bukhari', 'hadith', 'commentary', 'class',
+               'lesson', 'lessons', 'osho', 'rajneesh', 'christian', 'gospel', 'jesus', 'bible',
+               'hindu', 'bhajan', 'kirtan', 'puja', 'pooja', 'aarti', 'sermon', 'church', 'speech',
+               'talk', 'book', 'kitab', 'stories'),
+}
+
 SONGS_PER_BATCH = 12
 SONGS_MAX_BATCHES = 200
 SONGS_WAIT = 8.0
@@ -4336,14 +4440,17 @@ def _song_thumb(url, deadline):
     return url
 
 
-def songs_items(language, deadline):
+def songs_items(religion, language, deadline):
     now = time.time()
+    cache_key = religion + ':' + language
     with _SONG_ITEMS_LOCK:
-        entry = _SONG_ITEMS.get(language)
+        entry = _SONG_ITEMS.get(cache_key)
         if entry and entry[0] > now:
             return entry[1]
+    query = SONGS_RELIGION_LANGUAGE_QUERIES.get((religion, language),
+                                                SONGS_RELIGION_QUERIES.get(religion, SONGS_QUERY))
     params = urllib.parse.urlencode([
-        ('q', SONGS_QUERY.format(language=language)), ('fl[]', 'identifier'), ('fl[]', 'title'), ('fl[]', 'creator'),
+        ('q', query.format(language=language)), ('fl[]', 'identifier'), ('fl[]', 'title'), ('fl[]', 'creator'),
         ('rows', '60'), ('page', '1'), ('output', 'json'), ('sort[]', 'downloads desc')])
     _, raw = _song_get('https://archive.org/advancedsearch.php?' + params, 'application/json', 600001, deadline)
     if len(raw) > 600000:
@@ -4358,17 +4465,20 @@ def songs_items(language, deadline):
         haystack = (title + ' ' + ident).casefold()
         if any(word in haystack for word in SONGS_SKIP_WORDS):
             continue
+        if religion != 'christian' and any(word in haystack for word in SONGS_RELIGION_REJECT[religion]):
+            continue
         items.append({'id': ident, 'album': title[:200] or ident})
     with _SONG_ITEMS_LOCK:
-        _SONG_ITEMS[language] = (now + SONGS_SEARCH_TTL, items)
+        _SONG_ITEMS[cache_key] = (now + SONGS_SEARCH_TTL, items)
     return items
 
 
-def song_tracks(item, deadline):
+def song_tracks(religion, item, deadline, language=None):
     """Flatten one archive.org item to its playable MP3 tracks, in track order."""
     now = time.time()
+    cache_key = religion + ':' + item['id'] + (':' + language if language else '')
     with _SONG_TRACKS_LOCK:
-        entry = _SONG_TRACKS.get(item['id'])
+        entry = _SONG_TRACKS.get(cache_key)
         if entry and entry[0] > now:
             return entry[1]
     _, raw = _song_get('https://archive.org/metadata/' + item['id'], 'application/json', 2000001, deadline)
@@ -4380,9 +4490,17 @@ def song_tracks(item, deadline):
     haystack = ' '.join([_song_text(meta.get('title')), _song_text(meta.get('subject')),
                          _song_text(meta.get('description'))[:400], _song_text(meta.get('creator')),
                          item['id']]).casefold()
-    if any(word in haystack for word in SONGS_BAD_WORDS) or not any(word in haystack for word in SONGS_CHRISTIAN_WORDS):
+    proves_language = (religion, language) in SONGS_QUERY_PROVES_LANGUAGE
+    if language and not proves_language and not any(
+            word in haystack for word in SONGS_LANGUAGE_MARKERS.get(language, ())):
         with _SONG_TRACKS_LOCK:
-            _SONG_TRACKS[item['id']] = (now + SONGS_MISS_TTL, [])
+            _SONG_TRACKS[cache_key] = (now + SONGS_MISS_TTL, [])
+        return []
+    accept = SONGS_RELIGION_ACCEPT.get(religion, SONGS_CHRISTIAN_WORDS)
+    reject = SONGS_RELIGION_REJECT.get(religion, SONGS_BAD_WORDS)
+    if any(word in haystack for word in reject) or not any(word in haystack for word in accept):
+        with _SONG_TRACKS_LOCK:
+            _SONG_TRACKS[cache_key] = (now + SONGS_MISS_TTL, [])
         return []
     album = _song_text(meta.get('title')) or item['album']
     art = ''
@@ -4405,11 +4523,24 @@ def song_tracks(item, deadline):
                        'url': 'https://archive.org/download/' + item['id'] + '/' + urllib.parse.quote(name)}))
     found.sort(key=lambda pair: pair[0])
     tracks = [track for _, track in found]
+    # Some uploads put the album name in every file's title, so every track would read the
+    # same. Where a title repeats, the file name is the real track name.
+    seen_titles = {}
+    for track in tracks:
+        key = track['title'].casefold()
+        seen_titles[key] = seen_titles.get(key, 0) + 1
+    for track in tracks:
+        if seen_titles.get(track['title'].casefold(), 0) > 1:
+            stem = track['id'].split('/', 1)[-1]
+            stem = re.sub(r'\.mp3$', '', stem, flags=re.I)
+            stem = re.sub(r'^[\s\d._-]+', '', stem).replace('_', ' ').strip()
+            if len(stem) > 2:
+                track['title'] = stem[:120]
     with _SONG_TRACKS_LOCK:
         if len(_SONG_TRACKS) >= SONGS_ITEM_MAX:
             for key in list(_SONG_TRACKS)[:SONGS_ITEM_MAX // 4]:
                 _SONG_TRACKS.pop(key, None)
-        _SONG_TRACKS[item['id']] = (now + (SONGS_ITEM_TTL if tracks else SONGS_MISS_TTL), tracks)
+        _SONG_TRACKS[cache_key] = (now + (SONGS_ITEM_TTL if tracks else SONGS_MISS_TTL), tracks)
     return tracks
 
 
@@ -4446,22 +4577,26 @@ def _song_cursor(value):
     return int(match.group(1)), int(match.group(2))
 
 
-def song_batch(language, cursor, want=SONGS_PER_BATCH):
+def song_batch(religion, language, cursor, want=SONGS_PER_BATCH):
     """Return (tracks, next_cursor, note) starting at a position in the flattened list."""
     position = _song_cursor(cursor)
-    if position is None or language not in SONGS_LANGUAGE_NAMES:
+    if position is None or language not in SONGS_LANGUAGE_NAMES or religion not in SONGS_RELIGION_NAMES:
         return [], '', ''
     started = time.monotonic()
     deadline = started + SONGS_BUDGET['total']
     try:
-        items = songs_items(language, min(deadline, started + SONGS_BUDGET['search']))
+        items = songs_items(religion, language, min(deadline, started + SONGS_BUDGET['search']))
     except Exception:
         return [], '', 'The song catalogue is loading slowly right now.'
+    if not items:
+        return [], '', ('No ' + SONGS_RELIGION_NAMES[religion] + ' were found in '
+                        + SONGS_LANGUAGE_NAMES[language] + ' on the Internet Archive.')
     index, offset = position
     chosen = []
     while len(chosen) < want and index < len(items):
         try:
-            tracks = song_tracks(items[index], min(deadline, time.monotonic() + SONGS_BUDGET['item']))
+            tracks = song_tracks(religion, items[index], min(deadline, time.monotonic() + SONGS_BUDGET['item']),
+                                 language)
         except Exception:
             tracks = []
         take = tracks[offset:offset + (want - len(chosen))]
@@ -4508,7 +4643,9 @@ def song_batch(language, cursor, want=SONGS_PER_BATCH):
             playable[key] = by_id[key]
     rows = [track for track in chosen if track['id'] in playable]
     if not rows and not following:
-        return [], '', 'No songs could be loaded right now. Scroll again to retry.'
+        # Say plainly that this shelf is empty rather than hinting at a network problem.
+        return [], '', ('No ' + SONGS_RELIGION_NAMES[religion] + ' in ' + SONGS_LANGUAGE_NAMES[language]
+                        + ' could be played from the Internet Archive.')
     return rows, following, ''
 
 
@@ -4595,13 +4732,17 @@ SONGS_JS = """
   const seen=new Set(Array.from(list.children,function(li){return li.dataset.songId;}));
   let cursor=sentinel?sentinel.dataset.cursor:'', busy=false, generation=0;
   const language=document.getElementById('songs-language');
+  const religion=document.getElementById('songs-religion');
   let lang=language?language.value:'malayalam';
+  let faith=religion?religion.value:'christian';
+  function faithName(){ return religion&&religion.options[religion.selectedIndex]?religion.options[religion.selectedIndex].text:'Christian Songs'; }
+  function langName(){ return language&&language.options[language.selectedIndex]?language.options[language.selectedIndex].text:'Malayalam'; }
   function showEnd(text){if(end){end.hidden=false;end.textContent=text;}progress.textContent=text;}
   const observer=new IntersectionObserver(function(entries){if(entries.some(function(e){return e.isIntersecting;})) next();});
   async function load(value){
     const cancel=new AbortController(), limit=setTimeout(function(){cancel.abort();},25000);
     try{
-      const response=await fetch('/api/songs/batch?lang='+encodeURIComponent(lang)+'&cursor='+encodeURIComponent(value),{signal:cancel.signal});
+      const response=await fetch('/api/songs/batch?religion='+encodeURIComponent(faith)+'&lang='+encodeURIComponent(lang)+'&cursor='+encodeURIComponent(value),{signal:cancel.signal});
       if(!response.ok) throw Error('bad status');
       return await response.json();
     }finally{clearTimeout(limit);}
@@ -4636,22 +4777,24 @@ SONGS_JS = """
     else if(added) observer.observe(sentinel);
     else setTimeout(function(){if(cursor) observer.observe(sentinel);},5000);
   }
-  if(language){
-    language.addEventListener('change',function(){
-      generation++;
-      busy=false;
-      stop();
-      lang=language.value;
-      seen.clear();list.replaceChildren();
-      cursor='0:0';
-      if(end){end.hidden=true;end.textContent='';}
-      if(notes) notes.textContent='';
-      const name=language.options[language.selectedIndex].text;
-      progress.textContent='Loading '+name+' songs.';
-      status.textContent='Loading '+name+' songs.';
-      next();
-    });
+  function reload(){
+    generation++;
+    busy=false;
+    stop();
+    lang=language?language.value:'malayalam';
+    faith=religion?religion.value:'christian';
+    seen.clear();list.replaceChildren();
+    cursor='0:0';
+    if(end){end.hidden=true;end.textContent='';}
+    if(notes) notes.textContent='';
+    list.setAttribute('aria-label',faithName()+' in '+langName());
+    const line='Loading '+faithName()+' in '+langName()+'.';
+    progress.textContent=line;
+    status.textContent=line;
+    next();
   }
+  if(language){ language.addEventListener('change', reload); }
+  if(religion){ religion.addEventListener('change', reload); }
   if(cursor){progress.textContent='Loading songs.';observer.observe(sentinel);}
   list.addEventListener('focusin',function(event){
     const row=event.target.closest('.aj-music-row');
@@ -4668,13 +4811,16 @@ def songs_page(settings):
     page = [start_page(settings, 'songs', 'Songs'), '<h2>Songs</h2>', track_tabs('songs')]
     page.append('<div class="aj-songs-choices">'
                 '<div><label for="songs-religion">Select Religion</label>'
-                '<select id="songs-religion"><option value="christian">Christian Songs</option></select></div>'
+                '<select id="songs-religion">'
+                + ''.join('<option value="%s"%s>%s</option>' % (value, ' selected' if value == 'christian' else '', esc(name))
+                          for value, name in SONGS_RELIGIONS)
+                + '</select></div>'
                 '<div><label for="songs-language">Language</label>'
                 '<select id="songs-language">' + languages + '</select></div>'
                 '</div>')
     page.append('<p id="song-source-notes" class="aj-note aj-music-empty"></p>')
     page.append('<p class="aj-note aj-music-status" id="song-status" role="status" aria-live="polite" aria-atomic="true"></p>')
-    page.append('<ul id="song-list" class="aj-music-list" role="list" aria-label="Malayalam Christian songs"></ul>')
+    page.append('<ul id="song-list" class="aj-music-list" role="list" aria-label="Christian songs"></ul>')
     page.append('<p id="song-progress" class="aj-visually-hidden" role="status" aria-live="polite" aria-atomic="true"></p>')
     page.append('<div id="song-next" aria-hidden="true" data-cursor="0:0"></div>')
     page.append('<p id="song-end" class="aj-note" hidden>End of the song list.</p>')
@@ -7164,7 +7310,9 @@ def artist():
 def songs_batch():
     if not load_settings()['site_open']:
         return _json({'ok': False}, 503)
-    rows, following, note = song_batch(request.args.get('lang', 'malayalam'), request.args.get('cursor', '0:0'))
+    rows, following, note = song_batch(request.args.get('religion', 'christian'),
+                                       request.args.get('lang', 'malayalam'),
+                                       request.args.get('cursor', '0:0'))
     return _json({'rows': song_rows(rows), 'next': following, 'note': note})
 
 

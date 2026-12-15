@@ -1323,6 +1323,11 @@ h3{font-size:1rem;margin:14px 0 0;color:#C7D3DF}
 .aj-oss-mark{display:inline-block;font-size:.72rem;font-weight:700;letter-spacing:.02em;color:#101010;background:#FFD400;border-radius:6px;padding:1px 6px;margin-right:6px;vertical-align:middle}
 .aj-oss-lic{color:#9FB3C8;font-size:.86rem;margin:4px 0 0}
 .aj-oss-source{color:#9BD3FF;margin-left:8px}
+.aj-quiz-options{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:10px}
+.aj-quiz-options .aj-btn{justify-content:flex-start;text-align:left;min-height:52px;padding:12px 16px;font-size:1.02rem}
+.aj-quiz-result{margin:14px 0 0;font-weight:700;color:#FFD400;min-height:1.4em}
+#quiz-question{color:#fff;font-size:1.15rem;line-height:1.4;margin:0}
+#quiz-question:focus-visible{outline:none;box-shadow:0 0 0 3px #000,0 0 0 7px #FFD400;border-radius:6px}
 .aj-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
 .tm-address{font-size:1.05rem;font-weight:700;color:#FFD400;background:#101820;border:2px solid #4FE0D8;border-radius:10px;padding:14px 12px;margin:0 0 12px;overflow-wrap:anywhere;word-break:break-word;user-select:all}
 .aj-tone-actions{display:flex;flex-wrap:wrap;gap:8px}
@@ -1407,7 +1412,7 @@ input[type=checkbox]{width:22px;height:22px;margin:0 10px 0 0;vertical-align:mid
 .aj-music-credit a{display:inline-flex;align-items:center;min-height:50px}
 .aj-music-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
 .aj-music-actions .aj-btn{min-height:44px;min-width:0;padding:6px 8px;margin:0;font-size:.85rem;border-width:1px;border-radius:8px}
-.aj-music-actions .aj-download{color:#000}
+.aj-music-actions .aj-download{color:#f2f5f9}
 .aj-music-empty:empty{margin:0}
 #music-next{min-height:2px}
 .aj-music-status:not(:empty){background:#111a28;padding:8px;color:#f0f6ff}
@@ -2058,7 +2063,7 @@ TOOL_KEYS = {'metronome', 'tone', 'tuner', 'tap', 'decibel', 'recorder', 'timer'
 
 def _nav(settings, here):
     tabs = [('home', '/', 'Home'), ('ai', '/ai', 'AI Generator'),
-            ('tracks', '/tracks', 'Music World'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Book Library'), ('kids', '/kids', 'Kids'), ('news', '/news', 'News'), ('cv', '/create-cv', 'Create a CV'), ('oss', '/open-source', 'Open source'), ('download', '/download', 'Download (soon)'), ('tools', '/tools', 'Tools')]
+            ('tracks', '/tracks', 'Music World'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Book Library'), ('kids', '/kids', 'Kids'), ('news', '/news', 'News'), ('cv', '/create-cv', 'Create a CV'), ('oss', '/open-source', 'Open source'), ('quiz', '/quiz', 'Quiz'), ('download', '/download', 'Download (soon)'), ('tools', '/tools', 'Tools')]
     current = ('tracks' if here in ('music', 'songs') else 'tools' if here in TOOL_KEYS
                else 'ai' if here == 'speech' else here)
     def entry(key, href, name):
@@ -11032,6 +11037,190 @@ def open_source():
     return view_page(open_source_page)
 
 
+# ---------------------------------------------------------------- quiz
+# Questions come from the Open Trivia Database, CC BY-SA 4.0, fetched once in a batch of 50 and
+# kept in the browser. The small set below is only what the page falls back to when the network
+# or their rate limit stops the batch arriving; it is labelled as a sample on the page.
+QUIZ_FALLBACK = [{'id': 1, 'question': 'The lesser-known continuation of the saying "Curiosity killed the cat..." is:', 'options': {'A': '"...but satisfaction brought it back."', 'B': '"...and the silent mouse remained thereat."', 'C': '"...which taught it not to do that."'}, 'correct': 'A', 'category': 'General Knowledge', 'difficulty': 'medium', 'source': 'Open Trivia Database', 'license': 'CC BY-SA 4.0', 'note': 'Fourth option from OpenTDB removed to fit a three-option layout.'}, {'id': 2, 'question': 'On average, Americans consume 100 pounds of what per second?', 'options': {'A': 'Potatoes', 'B': 'Chocolate', 'C': 'Donuts'}, 'correct': 'B', 'category': 'General Knowledge', 'difficulty': 'medium', 'source': 'Open Trivia Database', 'license': 'CC BY-SA 4.0', 'note': 'Fourth option from OpenTDB removed to fit a three-option layout.'}, {'id': 3, 'question': 'Whose greyscale face is on the kappa emoticon on Twitch?', 'options': {'A': 'Justin DeSeno', 'B': 'John DeSeno', 'C': 'Josh DeSeno'}, 'correct': 'C', 'category': 'General Knowledge', 'difficulty': 'medium', 'source': 'Open Trivia Database', 'license': 'CC BY-SA 4.0', 'note': 'Fourth option from OpenTDB removed to fit a three-option layout.'}, {'id': 4, 'question': 'Rolex is a company that specializes in what type of product?', 'options': {'A': 'Watches', 'B': 'Cars', 'C': 'Computers'}, 'correct': 'A', 'category': 'General Knowledge', 'difficulty': 'medium', 'source': 'Open Trivia Database', 'license': 'CC BY-SA 4.0', 'note': 'Fourth option from OpenTDB removed to fit a three-option layout.'}, {'id': 5, 'question': 'What year was the first Apple iPod introduced?', 'options': {'A': '2000', 'B': '2001', 'C': '1999'}, 'correct': 'B', 'category': 'General Knowledge', 'difficulty': 'medium', 'source': 'Open Trivia Database', 'license': 'CC BY-SA 4.0', 'note': 'Fourth option from OpenTDB removed to fit a three-option layout.'}, {'id': 6, 'question': 'The Fields Medal, one of the most sought after awards in mathematics, is awarded every how many years?', 'options': {'A': '3', 'B': '5', 'C': '4'}, 'correct': 'C', 'category': 'General Knowledge', 'difficulty': 'medium', 'source': 'Open Trivia Database', 'license': 'CC BY-SA 4.0', 'note': 'Fourth option from OpenTDB removed to fit a three-option layout.'}, {'id': 7, 'question': 'Which famed architect, who died in 2019 aged 102, designed the glass pyramid at the Louvre museum in Paris?', 'options': {'A': 'I. M. Pei', 'B': 'Pascale Guédot', 'C': 'Frank Gehry'}, 'correct': 'A', 'category': 'General Knowledge', 'difficulty': 'medium', 'source': 'Open Trivia Database', 'license': 'CC BY-SA 4.0', 'note': 'Fourth option from OpenTDB removed to fit a three-option layout.'}, {'id': 8, 'question': 'Who is the founder of "The Lego Group"?', 'options': {'A': 'Jens Niels Christiansen', 'B': 'Ole Kirk Christiansen', 'C': 'Kirstine Christiansen'}, 'correct': 'B', 'category': 'General Knowledge', 'difficulty': 'medium', 'source': 'Open Trivia Database', 'license': 'CC BY-SA 4.0', 'note': 'Fourth option from OpenTDB removed to fit a three-option layout.'}, {'id': 9, 'question': 'What character was once considered to be the 27th letter of the alphabet?', 'options': {'A': 'Interrobang', 'B': 'Tilde', 'C': 'Ampersand'}, 'correct': 'C', 'category': 'General Knowledge', 'difficulty': 'medium', 'source': 'Open Trivia Database', 'license': 'CC BY-SA 4.0', 'note': 'Fourth option from OpenTDB removed to fit a three-option layout.'}, {'id': 10, 'question': 'When was WhatsApp founded?', 'options': {'A': '2009', 'B': '2007', 'C': '2012'}, 'correct': 'A', 'category': 'General Knowledge', 'difficulty': 'medium', 'source': 'Open Trivia Database', 'license': 'CC BY-SA 4.0', 'note': 'Fourth option from OpenTDB removed to fit a three-option layout.'}]
+
+QUIZ_JS_TEMPLATE = r"""
+(function(){
+  var fallback=__FALLBACK__;
+  var questionEl=document.getElementById('quiz-question');
+  var countEl=document.getElementById('quiz-count');
+  var optionsEl=document.getElementById('quiz-options');
+  var resultEl=document.getElementById('quiz-result');
+  var noteEl=document.getElementById('quiz-note');
+  var retry=document.getElementById('quiz-retry');
+  if(!questionEl||!optionsEl){ return; }
+  var SEEN_KEY='ajQuizSeen', DEVICE_KEY='ajQuizDevice', LAST_KEY='ajQuizLast',
+      BANK_KEY='ajQuizBank', BANK_AT='ajQuizBankAt';
+  var BANK_MAX_AGE=6*60*60*1000;      // one batch lasts a session and a bit; the pool is 50
+  var order=[], index=0, bank=[];
+
+  function read(key, fallbackValue){
+    try{ var v=window.localStorage.getItem(key); return v?JSON.parse(v):fallbackValue; }catch(e){ return fallbackValue; }
+  }
+  function write(key, value){
+    try{ window.localStorage.setItem(key, JSON.stringify(value)); }catch(e){}
+  }
+  function device(){
+    var id=read(DEVICE_KEY, null);
+    if(!id){ id=Math.random().toString(36).slice(2)+Date.now().toString(36); write(DEVICE_KEY, id); }
+    return String(id);
+  }
+  function seed(text){
+    var h=2166136261;
+    for(var i=0;i<text.length;i++){ h^=text.charCodeAt(i); h=Math.imul(h,16777619); }
+    return h>>>0;
+  }
+  function random(seedValue){
+    var a=seedValue;
+    return function(){
+      a|=0; a=a+0x6D2B79F5|0;
+      var t=Math.imul(a^a>>>15, 1|a);
+      t=t+Math.imul(t^t>>>7, 61|t)^t;
+      return ((t^t>>>14)>>>0)/4294967296;
+    };
+  }
+  function shuffled(list, rand){
+    var copy=list.slice();
+    for(var i=copy.length-1;i>0;i--){ var j=Math.floor(rand()*(i+1)); var t=copy[i]; copy[i]=copy[j]; copy[j]=t; }
+    return copy;
+  }
+  function decode(text){
+    try{ return decodeURIComponent(String(text)); }catch(e){ return String(text); }
+  }
+
+  // Their multiple-choice questions carry four options; his layout has three, so one wrong
+  // option is dropped at random and the credit line says so.
+  function fromOpenTdb(item, rand){
+    var wrong=shuffled((item.incorrect_answers||[]).map(decode), rand);
+    var options=[decode(item.correct_answer)].concat(wrong.slice(0,2));
+    options=shuffled(options, rand);
+    return {q: decode(item.question), options: options, answer: options.indexOf(decode(item.correct_answer))};
+  }
+
+  function normaliseFallback(){
+    return fallback.map(function(item){
+      var keys=Object.keys(item.options);
+      return {q:item.question, options:keys.map(function(k){ return item.options[k]; }),
+              answer: keys.indexOf(item.correct)};
+    });
+  }
+
+  function useBank(list, message){
+    bank=list;
+    if(noteEl){ noteEl.textContent=message||''; }
+    buildOrder(); show();
+  }
+
+  function fetchBank(){
+    if(retry){ retry.hidden=true; }
+    if(countEl){ countEl.textContent='Loading questions.'; }
+    var cached=read(BANK_KEY, null), at=read(BANK_AT, 0);
+    if(cached && cached.length && (Date.now()-at)<BANK_MAX_AGE){ useBank(cached, ''); return; }
+    fetch('https://opentdb.com/api.php?amount=50&type=multiple&encode=url3986')
+      .then(function(r){ if(!r.ok){ throw new Error('status '+r.status); } return r.json(); })
+      .then(function(data){
+        if(!data || !data.results || !data.results.length){ throw new Error('empty'); }
+        var rand=random(seed(String(device())+'|'+String(data.results.length)));
+        var list=data.results.map(function(item){ return fromOpenTdb(item, rand); });
+        write(BANK_KEY, list); write(BANK_AT, Date.now());
+        useBank(list, '');
+      })
+      .catch(function(){
+        if(cached && cached.length){ useBank(cached, 'Questions could not be fetched just now, so this is the last batch saved on this phone.'); return; }
+        useBank(normaliseFallback(), 'The questions could not be fetched, so here is a small sample set until the connection comes back.');
+        if(retry){ retry.hidden=false; }
+      });
+  }
+
+  function buildOrder(){
+    var today=new Date().toISOString().slice(0,10);
+    var rand=random(seed(today+'|'+device()+'|'+String(bank.length)));
+    var seen=read(SEEN_KEY, []), last=read(LAST_KEY, '');
+    var unseen=bank.filter(function(item){ return seen.indexOf(item.q)===-1; });
+    var pool=unseen.length?unseen:bank;
+    if(!unseen.length){ write(SEEN_KEY, []); }
+    var fresh=shuffled(pool, rand);
+    if(fresh.length>1 && last && fresh[0].q===last){
+      for(var i=1;i<fresh.length;i++){
+        if(fresh[i].q!==last){ var swap=fresh[0]; fresh[0]=fresh[i]; fresh[i]=swap; break; }
+      }
+    }
+    order=fresh; index=0;
+  }
+
+  function show(){
+    if(!order.length){ return; }
+    var item=order[index];
+    resultEl.textContent='';
+    questionEl.textContent=item.q;
+    countEl.textContent='Question '+(index+1)+' of '+order.length;
+    optionsEl.textContent='';
+    item.options.forEach(function(text, position){
+      var li=document.createElement('li');
+      var button=document.createElement('button');
+      button.type='button'; button.className='aj-btn';
+      button.textContent=String.fromCharCode(65+position)+'. '+text;
+      button.addEventListener('click', function(){ answer(position); });
+      li.appendChild(button); optionsEl.appendChild(li);
+    });
+    questionEl.focus();
+  }
+
+  function remember(){
+    var item=order[index], seen=read(SEEN_KEY, []);
+    if(seen.indexOf(item.q)===-1){ seen.push(item.q); }
+    write(SEEN_KEY, seen); write(LAST_KEY, item.q);
+  }
+
+  function answer(chosen){
+    var item=order[index];
+    var right=chosen===item.answer;
+    resultEl.textContent=right ? 'Correct.'
+      : 'Wrong. The answer is '+String.fromCharCode(65+item.answer)+': '+item.options[item.answer]+'.';
+    remember();
+    Array.prototype.forEach.call(optionsEl.querySelectorAll('button'), function(b){ b.disabled=true; });
+    window.setTimeout(function(){
+      if(index+1<order.length){ index++; show(); }
+      else { buildOrder(); show(); }
+    }, right ? 900 : 1800);
+  }
+
+  if(retry){ retry.addEventListener('click', function(){ fetchBank(); }); }
+  fetchBank();
+})();
+"""
+
+
+def quiz_page(settings):
+    body = ['<h2>Quiz</h2>',
+            '<p class="aj-lead">One question at a time, three answers. Pick one and it tells you if you are right.</p>',
+            '<section class="aj-card">',
+            '<p class="aj-note" id="quiz-count">Loading questions.</p>',
+            '<h3 id="quiz-question" tabindex="-1">Getting the questions ready.</h3>',
+            '<ul class="aj-quiz-options" id="quiz-options" role="list" aria-label="Answers"></ul>',
+            '<p class="aj-quiz-result" id="quiz-result" role="status" aria-live="polite" aria-atomic="true"></p>',
+            '<p class="aj-note" id="quiz-note"></p>',
+            '<p><button type="button" class="aj-btn" id="quiz-retry" hidden>Try again</button></p>',
+            '</section>',
+            '<p class="aj-note">Questions from the '
+            '<a href="https://opentdb.com/">Open Trivia Database</a> (opentdb.com), licensed under '
+            '<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. One wrong option was '
+            'removed so each question has three choices. Your place is kept on this phone only.</p>',
+            '<noscript><p class="aj-note">This page needs JavaScript. Turn JavaScript on to play.</p></noscript>']
+    script = (QUIZ_JS_TEMPLATE
+              .replace('__FALLBACK__', json.dumps(QUIZ_FALLBACK, ensure_ascii=False)))
+    return start_page(settings, 'quiz', 'Quiz') + ''.join(body) + finish_page(script)
+
+
+@app.route('/quiz')
+def quiz():
+    return view_page(quiz_page)
+
+
 def tones_page(settings):
     body = ['<h2>Instrument tones</h2>', track_tabs('tones'),
             '<section class="aj-card">',
@@ -11207,7 +11396,7 @@ SITEMAP_PAGES = [
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
     '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
-    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/open-source', '/about', '/developer', '/projects', '/feedback',
+    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/open-source', '/quiz', '/about', '/developer', '/projects', '/feedback',
 ]
 if PDF_TOOLS_ON:
     SITEMAP_PAGES.insert(SITEMAP_PAGES.index('/tools/images') + 1, '/tools/pdf')

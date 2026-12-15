@@ -1809,7 +1809,7 @@ PAGE_PATHS = {
     'tuner': '/tools/tuner', 'tap': '/tools/tap', 'decibel': '/tools/decibel',
     'recorder': '/tools/recorder', 'timer': '/tools/timer', 'words': '/tools/words',
     'password': '/tools/password', 'qr': '/tools/qr', 'convert': '/tools/converter', 'images': '/tools/images',
-    'audiocut': '/tools/audio-cut',
+    'audiocut': '/tools/audio-cut', 'denoise': '/tools/noise',
     'contrast': '/tools/contrast', 'dictate': '/tools/speech',
 }
 PAGE_META = {
@@ -2015,7 +2015,7 @@ AVATAR_HTML = ('<div class="aj-profile"><img class="aj-avatar" alt="Ajeesh" widt
 
 
 TOOL_KEYS = {'metronome', 'tone', 'tuner', 'tap', 'decibel', 'recorder', 'timer', 'words',
-             'password', 'qr', 'convert', 'contrast', 'dictate', 'images', 'audiocut'}
+             'password', 'qr', 'convert', 'contrast', 'dictate', 'images', 'audiocut', 'denoise'}
 
 
 def _nav(settings, here):
@@ -6090,7 +6090,7 @@ def tone_page(settings):
 # PDF merge and split is built and working, but Ajeesh has not asked for it yet, so it is off:
 # no entry on the Tools page, no /tools/pdf route, and the engine below sits dormant in the
 # file. Nothing is deleted. Change this one line to True to turn it on.
-PDF_TOOLS_ON = False
+PDF_TOOLS_ON = True
 
 # Tools that run entirely in the visitor's browser. No key, no account, no server call,
 # nothing that can run out. Microphone tools ask for the microphone only when the visitor
@@ -6108,6 +6108,7 @@ TOOLS_INDEX = [
     ('qr', '/tools/qr', 'QR code generator'),
     ('images', '/tools/images', 'Image tools'),
     ('audiocut', '/tools/audio-cut', 'Audio cutter'),
+    ('denoise', '/tools/noise', 'Noise removal'),
     ('convert', '/tools/converter', 'Unit converter'),
     ('contrast', '/tools/contrast', 'Colour contrast checker'),
     ('dictate', '/tools/speech', 'Speech to text'),
@@ -6138,6 +6139,7 @@ TOOL_BLURBS = {
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
     'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
     'audiocut': 'Cuts a piece out of a sound file and saves it on its own.',
+    'denoise': 'Takes the hiss, hum and fan noise out of a voice recording.',
     'convert': 'Converts between units of length, weight, temperature and more.',
     'contrast': 'Checks whether text and its background are easy enough to read.',
     'dictate': 'Types what you say, using the phone speech recognition.',
@@ -7659,8 +7661,12 @@ VIDEO_JS = r"""
   var busy=false, ctxAudio=null;
   function say(t){ if(status){ status.textContent=t; } }
   function pickMime(){
-    var wants=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
-    for(var i=0;i<wants.length;i++){ if(window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(wants[i])){ return wants[i]; } }
+    // Only types that name an audio codec are acceptable, otherwise the recorder drops the
+    // voice track and writes a silent file.
+    var wants=['video/webm;codecs=vp8,opus','video/webm;codecs=vp9,opus','video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4'];
+    for(var i=0;i<wants.length;i++){
+      if(window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(wants[i])){ return wants[i]; }
+    }
     return '';
   }
   function wrapLines(ctx, words, maxWidth){
@@ -7703,11 +7709,19 @@ VIDEO_JS = r"""
       if(!mime){ reject(new Error('this browser cannot record a video')); return; }
       var stream=canvas.captureStream(30);
       var ac=ctxAudio||(ctxAudio=new (window.AudioContext||window.webkitAudioContext)());
-      var duration=0, source=null;
+      var duration=0, source=null, meter=null, peak=0, audioTracks=0;
       if(audioBuffer){
         source=ac.createBufferSource(); source.buffer=audioBuffer;
         var dest=ac.createMediaStreamDestination();
+        // Some Android builds only run an audio graph that reaches the speakers, so the
+        // buffer goes to the recording and to the output through a silent gain as well.
+        var mute=ac.createGain(); mute.gain.value=0;
+        meter=ac.createAnalyser(); meter.fftSize=2048;
         source.connect(dest);
+        source.connect(mute);
+        mute.connect(ac.destination);
+        source.connect(meter);
+        audioTracks=dest.stream.getAudioTracks().length;
         dest.stream.getAudioTracks().forEach(function(t){ stream.addTrack(t); });
         duration=audioBuffer.duration;
       } else {
@@ -7720,8 +7734,19 @@ VIDEO_JS = r"""
       rec.start();
       var t0=performance.now();
       if(source){ source.start(); }
+      var meterData=null;
+      if(meter){ meterData=new Float32Array(meter.fftSize); }
+      function readLevel(){
+        if(!meter||!meterData){ return; }
+        meter.getFloatTimeDomainData(meterData);
+        for(var i=0;i<meterData.length;i++){
+          var v=Math.abs(meterData[i]);
+          if(v>peak){ peak=v; }
+        }
+      }
       function frame(){
         var t=(performance.now()-t0)/1000;
+        readLevel();
         drawFrame(canvas, words, Math.min(1, t/duration));
         var left=Math.max(0, Math.ceil(duration-t));
         say('Recording on your phone. ' + left + (left===1?' second left.':' seconds left.'));
@@ -7738,9 +7763,13 @@ VIDEO_JS = r"""
         video.src=url; video.hidden=false;
         var link=document.getElementById('video-save');
         link.href=url; link.download='aj-library-video.'+ext;
-        link.textContent='Save the video ('+ext.toUpperCase()+', '+(blob.size/1048576).toFixed(1)+' MB)';
+        // The sound is only real if an audio track went in and the meter saw signal in it.
+        var hasSound = audioTracks>0 && peak>0.002;
+        link.textContent='Save the video ('+ext.toUpperCase()+', '+(blob.size/1048576).toFixed(1)+' MB)'
+                         + (hasSound?'':' - no sound');
         link.hidden=false;
         out.hidden=false;
+        resolve({hasSound:hasSound, peak:peak, audioTracks:audioTracks});
         resolve();
       });
       rec.onerror=function(){ reject(new Error('the recording stopped unexpectedly')); };
@@ -7751,6 +7780,12 @@ VIDEO_JS = r"""
     var words=(text.value||'').trim();
     if(words.length<2){ say('Type the words you want in the video first.'); return; }
     if(words.length>900){ say('That is too long. Keep it under 900 characters so the video stays short.'); return; }
+    // A suspended AudioContext records silence, and it can only be resumed from the tap
+    // itself, so wake it here before any waiting starts.
+    try{
+      ctxAudio=ctxAudio||new (window.AudioContext||window.webkitAudioContext)();
+      if(ctxAudio.state==='suspended'){ ctxAudio.resume(); }
+    }catch(e){}
     busy=true; go.disabled=true; if(silentBtn){ silentBtn.disabled=true; }
     out.hidden=true;
     document.getElementById('video-preview').hidden=true;
@@ -7781,8 +7816,13 @@ VIDEO_JS = r"""
         var saidIn=(data.voice||'')?(' It was read with the voice '+data.voice+'.'):'';
         return ac.decodeAudioData(bytes.buffer).then(function(buffer){
           say('The voice is ready. Recording the video now.');
-          return record(buffer).then(function(){
-            say('Video ready with the voice on it.' + saidIn + ' Press the link under it to save it.');
+          return record(buffer).then(function(info){
+            if(info && info.hasSound){
+              say('Video ready with the voice on it.' + saidIn + ' Press the link under it to save it.');
+            } else {
+              say('The picture was made, but this phone did not record the sound, so this file has no voice. '
+                  + 'Press Make it without sound to try again, or save the picture as it is.');
+            }
             done();
           });
         });
@@ -8530,6 +8570,134 @@ def images_page(settings):
     return start_page(settings, 'images', 'Image tools') + ''.join(body) + finish_page(IMAGES_JS)
 
 
+DENOISE_JS = r"""
+(function(){
+  var file=document.getElementById('dn-file');
+  var strength=document.getElementById('dn-strength');
+  var go=document.getElementById('dn-go');
+  var status=document.getElementById('dn-status');
+  var results=document.getElementById('dn-results');
+  if(!go){ return; }
+  var ctxAudio=null, buffer=null, name='sound';
+  function say(t){ if(status){ status.textContent=t; } }
+  function human(b){
+    if(b<1048576){ return (b/1024).toFixed(0)+' KB'; }
+    return (b/1048576).toFixed(1)+' MB';
+  }
+  function wavBlob(channels, rate){
+    var n=channels[0].length, count=channels.length, bytes=44+n*count*2;
+    var buf=new ArrayBuffer(bytes), view=new DataView(buf);
+    function str(o,t){ for(var i=0;i<t.length;i++){ view.setUint8(o+i,t.charCodeAt(i)); } }
+    str(0,'RIFF'); view.setUint32(4,bytes-8,true); str(8,'WAVE'); str(12,'fmt ');
+    view.setUint32(16,16,true); view.setUint16(20,1,true); view.setUint16(22,count,true);
+    view.setUint32(24,rate,true); view.setUint32(28,rate*count*2,true);
+    view.setUint16(32,count*2,true); view.setUint16(34,16,true);
+    str(36,'data'); view.setUint32(40,n*count*2,true);
+    var off=44;
+    for(var i=0;i<n;i++){
+      for(var c=0;c<count;c++){
+        var v=Math.max(-1,Math.min(1,channels[c][i]));
+        view.setInt16(off, v<0? v*0x8000 : v*0x7FFF, true); off+=2;
+      }
+    }
+    return new Blob([buf],{type:'audio/wav'});
+  }
+  // 1. hum and rumble go first, in the audio graph, where the filters are exact.
+  function filterHum(decoded){
+    var ac=ctxAudio||(ctxAudio=new (window.AudioContext||window.webkitAudioContext)());
+    var off=new OfflineAudioContext(decoded.numberOfChannels, decoded.length, decoded.sampleRate);
+    var src=off.createBufferSource(); src.buffer=decoded;
+    var high=off.createBiquadFilter(); high.type='highpass'; high.frequency.value=85; high.Q.value=0.7;
+    var hum50=off.createBiquadFilter(); hum50.type='notch'; hum50.frequency.value=50; hum50.Q.value=18;
+    var hum60=off.createBiquadFilter(); hum60.type='notch'; hum60.frequency.value=60; hum60.Q.value=18;
+    var air=off.createBiquadFilter(); air.type='lowpass'; air.frequency.value=9000; air.Q.value=0.6;
+    src.connect(high); high.connect(hum50); hum50.connect(hum60); hum60.connect(air); air.connect(off.destination);
+    src.start();
+    return off.startRendering();
+  }
+  // 2. a soft gate: quiet stretches are pulled down, loud speech is left alone.
+  function gate(channels, rate, level){
+    var frames=Math.max(1, Math.round(rate*0.02));
+    var peak=0;
+    for(var c=0;c<channels.length;c++){ var d=channels[c]; for(var i=0;i<d.length;i++){ var v=Math.abs(d[i]); if(v>peak){ peak=v; } } }
+    if(peak<=0){ return channels; }
+    // The noise floor is the average level of the quietest fifth of the frames.
+    var levels=[];
+    for(var f=0;f+frames<=channels[0].length;f+=frames){
+      var sum=0;
+      for(var c2=0;c2<channels.length;c2++){
+        var dd=channels[c2];
+        for(var j=f;j<f+frames;j++){ sum+=dd[j]*dd[j]; }
+      }
+      levels.push(Math.sqrt(sum/(frames*channels.length)));
+    }
+    levels.sort(function(a,b){ return a-b; });
+    var floor=levels[Math.floor(levels.length*0.2)] || 0;
+    // The threshold follows the noise, but it is never allowed to climb close to the
+    // loudest part of the recording, or the voice itself gets pulled down with the noise.
+    var open=Math.min(floor*level, peak*0.3);
+    var close=open*0.6;
+    var rest=0.12;                       // what is left of the noise, so it does not pump
+    var gain=1, attack=1/(rate*0.004), release=1/(rate*0.10);
+    for(var c3=0;c3<channels.length;c3++){
+      var data=channels[c3];
+      gain=1;
+      for(var i2=0;i2<data.length;i2++){
+        var a=Math.abs(data[i2]);
+        var target = a>open ? 1 : (a<close ? rest : gain);
+        if(target>gain){ gain=Math.min(1, gain+attack); } else { gain=Math.max(rest, gain-release); }
+        data[i2]=data[i2]*gain;
+      }
+    }
+    return channels;
+  }
+  if(file){
+    file.addEventListener('change', function(){
+      var chosen=file.files&&file.files[0];
+      buffer=null; results.textContent='';
+      if(!chosen){ return; }
+      name=chosen.name.replace(/\.[^.]+$/,'')||'sound';
+      say('Opening '+chosen.name+'.');
+      chosen.arrayBuffer().then(function(raw){
+        var ac=ctxAudio||(ctxAudio=new (window.AudioContext||window.webkitAudioContext)());
+        return ac.decodeAudioData(raw);
+      }).then(function(decoded){
+        buffer=decoded;
+        say('This sound is '+decoded.duration.toFixed(1)+' seconds long. Press Clean the sound when you are ready.');
+      }).catch(function(){
+        say('This sound file could not be opened here. Some voice recordings use a format a browser cannot read.');
+      });
+    });
+  }
+  go.addEventListener('click', function(){
+    if(!buffer){ say('Choose a sound file first.'); return; }
+    go.disabled=true;
+    say('Cleaning the sound on your phone. Nothing is uploaded.');
+    var level=parseFloat(strength.value||'2');
+    filterHum(buffer).then(function(rendered){
+      var channels=[];
+      for(var c=0;c<rendered.numberOfChannels;c++){ channels.push(rendered.getChannelData(c).slice(0)); }
+      gate(channels, rendered.sampleRate, level);
+      var blob=wavBlob(channels, rendered.sampleRate);
+      var url=URL.createObjectURL(blob);
+      var p=document.createElement('p');
+      var a=document.createElement('a');
+      a.className='aj-btn aj-play'; a.href=url; a.download=name+'-clean.wav';
+      a.textContent='Save '+name+'-clean.wav ('+human(blob.size)+')';
+      p.appendChild(a); results.appendChild(p);
+      var player=document.getElementById('dn-player');
+      player.hidden=false; player.src=url;
+      say('Cleaned. Hum and rumble are filtered out and the quiet stretches are pulled down. '
+          + 'Press the link to save it. The file is WAV, so it is bigger than the original.');
+      go.disabled=false;
+    }).catch(function(){
+      say('The sound could not be cleaned on this phone.');
+      go.disabled=false;
+    });
+  });
+})();
+"""
+
 def audio_cut_page(settings):
     body = ['<h2>Audio cutter</h2>', tool_tabs(settings, 'audiocut'),
         '<section class="aj-card">',
@@ -8556,6 +8724,39 @@ def audio_cut_page(settings):
         _status('cut-status'),
         '<noscript><p class="aj-note">This tool needs JavaScript. Turn JavaScript on to use it.</p></noscript>']
     return start_page(settings, 'audiocut', 'Audio cutter') + ''.join(body) + finish_page(AUDIOCUT_JS)
+
+
+def noise_page(settings):
+    body = ['<h2>Noise removal</h2>', tool_tabs(settings, 'denoise'),
+            '<section class="aj-card">',
+            '<h3>Take the hiss and hum out of a recording</h3>',
+            '<p class="aj-note">Choose a voice recording and this pulls down the steady noise behind it: '
+            'the hiss of a cheap microphone, mains hum, a fan or an air conditioner. It runs on your phone and '
+            'nothing is uploaded.</p>',
+            '<div class="aj-field"><label for="dn-file">Sound file</label>'
+            '<input id="dn-file" type="file" accept="audio/*"></div>',
+            '<div class="aj-field"><label for="dn-strength">How hard to clean</label>'
+            '<select id="dn-strength"><option value="1.2">Gently</option>'
+            '<option value="2" selected>Medium</option><option value="4">Strongly</option></select></div>',
+            '<p><button class="aj-btn aj-play" type="button" id="dn-go">Clean the sound</button></p>',
+            '<div id="dn-results" aria-live="polite"></div>',
+            '<audio id="dn-player" controls hidden></audio>',
+            '</section>',
+            '<section class="aj-card">',
+            '<h3>What this can and cannot do</h3>',
+            '<p class="aj-note">It removes steady noise: hiss, hum, a fan, traffic rumble. It will not remove a '
+            'baby crying, music behind a voice, a dog barking or someone else talking, because those are sounds '
+            'in the same range as the voice itself. Strongly can make a voice sound thin, so try Medium first. '
+            'The cleaned file is saved as WAV, which is uncompressed and bigger than the original.</p>',
+            '</section>',
+            _status('dn-status'),
+            '<noscript><p class="aj-note">This tool needs JavaScript. Turn JavaScript on to use it.</p></noscript>']
+    return start_page(settings, 'denoise', 'Noise removal') + ''.join(body) + finish_page(DENOISE_JS)
+
+
+@app.route("/tools/noise")
+def noise_tool():
+    return view_page(noise_page)
 
 
 @app.route("/tools/audio-cut")
@@ -8672,7 +8873,7 @@ SITEMAP_PAGES = [
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
     '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
-    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/about', '/developer', '/projects', '/feedback',
+    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/about', '/developer', '/projects', '/feedback',
 ]
 if PDF_TOOLS_ON:
     SITEMAP_PAGES.insert(SITEMAP_PAGES.index('/tools/images') + 1, '/tools/pdf')

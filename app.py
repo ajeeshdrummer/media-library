@@ -1319,6 +1319,7 @@ h3{font-size:1.05rem;margin:18px 0 0;color:#9FB3C8}
 .aj-nav ul{display:flex;flex-wrap:nowrap;justify-content:flex-start;gap:6px;margin:0;padding:0;width:max-content}
 .aj-tone-row{align-items:flex-start}
 .aj-tone-actions{display:flex;flex-wrap:wrap;gap:8px}
+.aj-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
 .tm-address{font-size:1.05rem;font-weight:700;color:#FFD400;background:#101820;border:2px solid #4FE0D8;border-radius:10px;padding:14px 12px;margin:0 0 12px;overflow-wrap:anywhere;word-break:break-word;user-select:all}
 .aj-tone-actions .aj-btn{min-width:96px}
 .aj-subtabs-here{display:inline-flex;align-items:center;min-height:52px;padding:10px 16px;border:2px solid var(--accent);border-radius:12px;font-weight:700;color:#fff;background:#171b24}
@@ -2853,7 +2854,8 @@ MUSIC_JS = """
   let current=null, sequence=0;
   function label(btn,playing){
     btn.textContent=playing?'Pause':'Play';
-    btn.setAttribute('aria-label',btn.textContent+' '+btn.dataset.title);
+    var extra=document.createElement('span'); extra.className='aj-sr';
+    extra.textContent=' '+btn.dataset.title; btn.appendChild(extra);
   }
   const list=document.getElementById('music-list');
   list.addEventListener('click',async event=>{
@@ -2938,21 +2940,23 @@ def music_rows(tracks):
         art = ('<div class="aj-music-art" aria-hidden="true"><span>&#9835;</span>'
                + ('<img src="' + esc(track['art']) + '" alt="Cover of ' + esc(track['title']) + '" width="44" height="44" loading="lazy" referrerpolicy="no-referrer">' if track['art'] else '') + '</div>')
         credit = ('<div class="aj-music-credit"><span>' + esc(license_name) + '</span>'
-                  + (' <a href="' + esc(track['original']) + '" aria-label="Open the source page for ' + title
-                     + '">Source</a>' if track['original'] else '') + '</div>')
+                  + (' <a href="' + esc(track['original']) + '">Source<span class="aj-sr"> page for ' + title
+                     + '</span></a>' if track['original'] else '') + '</div>')
         if track['attribution']:
             credit += '<span class="aj-visually-hidden">' + esc(track['attribution']) + '</span>'
         key = hashlib.sha256(json.dumps([track['title'].casefold(), track['artist'].casefold()]).encode()).hexdigest()[:24]
         output.append('<li class="aj-music-row" data-track="' + key + '">' + art + '<div class="aj-music-meta"><h3>' + title + '</h3><p>' + esc(track['artist']) + '</p>' + credit + '</div>')
-        output.append('<div class="aj-music-actions"><button class="aj-btn aj-play" type="button" aria-label="Play ' + title + '" data-title="' + title
-                      + '" data-music-play="' + esc(track['audio']) + '">Play</button>')
+        output.append('<div class="aj-music-actions"><button class="aj-btn aj-play" type="button" data-title="' + title
+                      + '" data-music-play="' + esc(track['audio']) + '">Play<span class="aj-sr"> '
+                      + title + '</span></button>')
         if track['download']:
             if track['source'] == 'Openverse':
-                output.append('<button class="aj-btn aj-download" type="button" aria-label="Download ' + title + ' as MP3" data-title="' + title
-                              + '" data-music-file="' + esc(track['download']) + '">Download</button>')
+                output.append('<button class="aj-btn aj-download" type="button" data-title="' + title
+                              + '" data-music-file="' + esc(track['download']) + '">Download<span class="aj-sr"> '
+                              + title + ', MP3</span></button>')
             else:
-                output.append('<button class="aj-btn aj-download" type="button" aria-label="Download ' + title
-                              + '" data-file-download="' + esc(track['download']) + '">Download</button>')
+                output.append('<button class="aj-btn aj-download" type="button" data-file-download="' + esc(track['download'])
+                              + '">Download<span class="aj-sr"> ' + title + '</span></button>')
         output.append('</div></li>')
     return ''.join(output)
 
@@ -3402,7 +3406,8 @@ RADIO_JS = """
 
   function update(button,playing){
     button.textContent=playing?'Stop':'Play';
-    button.setAttribute('aria-label',button.textContent+' '+button.dataset.station);
+    var extra=document.createElement('span'); extra.className='aj-sr';
+    extra.textContent=' '+button.dataset.station; button.appendChild(extra);
   }
   function stop(){
     clearTimeout(wait);turn++;
@@ -3465,8 +3470,9 @@ def radio_rows(stations):
                       '<div class="aj-music-art" aria-hidden="true"><span>&#9835;</span></div>'
                       '<div class="aj-music-meta"><h3>' + name + '</h3>'
                       '<p class="aj-radio-line">' + radio_detail(station) + '</p></div>'
-                      '<button class="aj-btn aj-play" type="button" aria-label="Play ' + name + '"'
-                      ' data-station="' + name + '" data-radio-stream="' + esc(station['url']) + '">Play</button></li>')
+                      '<button class="aj-btn aj-play" type="button"'
+                      ' data-station="' + name + '" data-radio-stream="' + esc(station['url'])
+                      + '">Play<span class="aj-sr"> ' + name + '</span></button></li>')
     return ''.join(output)
 
 
@@ -4217,8 +4223,9 @@ def book_rows(books):
         output.append('<li class="aj-music-row aj-radio-row aj-book-row" data-book-id="' + esc(book['id']) + '">'
                       + '<div class="aj-music-art" aria-hidden="true"><span>&#9835;</span>' + image + '</div>'
                       + '<div class="aj-music-meta"><h3>' + title + '</h3><p>' + esc(book['author']) + '</p></div>'
-                      + '<button class="aj-btn aj-play" type="button" aria-label="Play ' + title + '" data-book="' + title
-                      + '" data-sections="' + esc(json.dumps(book['sections'])) + '">Play</button></li>')
+                      + '<button class="aj-btn aj-play" type="button" data-book="' + title
+                      + '" data-sections="' + esc(json.dumps(book['sections'])) + '">Play<span class="aj-sr"> '
+                      + title + '</span></button></li>')
     return ''.join(output)
 
 
@@ -4232,7 +4239,7 @@ BOOKS_JS = """
   let active=null, sections=[], section=0, generation=0, timer;
   function stop(){
     generation++;clearTimeout(timer);
-    if(active){active.textContent='Play';active.setAttribute('aria-label','Play '+active.dataset.book);active.closest('li').classList.remove('aj-book-active');}
+    if(active){active.textContent='Play';var x=document.createElement('span');x.className='aj-sr';x.textContent=' '+active.dataset.book;active.appendChild(x);active.closest('li').classList.remove('aj-book-active');}
     active=null;audio.pause();audio.removeAttribute('src');audio.load();
   }
   function fail(button){stop();status.textContent='This section of '+button.dataset.book+' could not play. Try another book.';}
@@ -4251,7 +4258,7 @@ BOOKS_JS = """
     try{parts=JSON.parse(button.dataset.sections||'[]');}catch(e){parts=null;}
     if(!Array.isArray(parts)||!parts.length){status.textContent='This book has no playable sections right now. Try another book.';return;}
     stop();active=button;sections=parts;section=0;
-    button.textContent='Stop';button.setAttribute('aria-label','Stop '+button.dataset.book);button.closest('li').classList.add('aj-book-active');
+    button.textContent='Stop';var y=document.createElement('span');y.className='aj-sr';y.textContent=' '+button.dataset.book;button.appendChild(y);button.closest('li').classList.add('aj-book-active');
     playSection();
   });
   audio.addEventListener('ended',()=>{if(!active)return;if(++section<sections.length)playSection();else{const title=active.dataset.book;stop();status.textContent='Finished '+title+'.';}});
@@ -4490,19 +4497,24 @@ PDF_JS = """
     var actions=make('div','aj-pdf-actions');
     var play=make('button','aj-btn aj-play','Play');
     play.type='button';
-    play.setAttribute('aria-label','Read '+book.title+' aloud in '+langEl.options[langEl.selectedIndex].text);
+    var spoken=document.createElement('span'); spoken.className='aj-sr';
+    spoken.textContent=' '+book.title+' aloud in '+langEl.options[langEl.selectedIndex].text;
+    play.appendChild(spoken);
     play.addEventListener('click',function(){ toggleRead(li,book,play,stop); });
     var stop=make('button','aj-btn aj-stop','Stop');
     stop.type='button'; stop.hidden=true;
-    stop.setAttribute('aria-label','Stop reading '+book.title);
+    var stopSpoken=document.createElement('span'); stopSpoken.className='aj-sr';
+    stopSpoken.textContent=' reading '+book.title; stop.appendChild(stopSpoken);
     stop.addEventListener('click',function(){ stopRead(true); });
     actions.appendChild(play); actions.appendChild(stop);
     var open=make('a','aj-btn aj-play','Open');
     open.href=book.pdf; open.target='_blank'; open.rel='noopener';
-    open.setAttribute('aria-label','Open '+book.title+' as a PDF in a new tab');
+    var openSpoken=document.createElement('span'); openSpoken.className='aj-sr';
+    openSpoken.textContent=' '+book.title+' as a PDF in a new tab'; open.appendChild(openSpoken);
     var dl=make('a','aj-btn aj-dl','Download');
     dl.href=book.pdf; dl.setAttribute('download','');
-    dl.setAttribute('aria-label','Download '+book.title+' as a PDF');
+    var dlSpoken=document.createElement('span'); dlSpoken.className='aj-sr';
+    dlSpoken.textContent=' '+book.title+' as a PDF'; dl.appendChild(dlSpoken);
     actions.appendChild(open); actions.appendChild(dl);
     li.appendChild(cover); li.appendChild(meta); li.appendChild(actions);
     return li;
@@ -4945,8 +4957,9 @@ def kid_rows(items):
         output.append('<li class="aj-music-row aj-radio-row aj-book-row" data-kid-id="' + esc(item['id']) + '">'
                       + '<div class="aj-music-art" aria-hidden="true"><span>&#9835;</span>' + image + '</div>'
                       + '<div class="aj-music-meta"><h3>' + title + '</h3><p>' + esc(item['subtitle']) + '</p></div>'
-                      + '<button class="aj-btn aj-play" type="button" aria-label="Play ' + title + '" data-kid="' + title
-                      + '" data-sections="' + esc(json.dumps(item['sections'])) + '">Play</button></li>')
+                      + '<button class="aj-btn aj-play" type="button" data-kid="' + title
+                      + '" data-sections="' + esc(json.dumps(item['sections'])) + '">Play<span class="aj-sr"> '
+                      + title + '</span></button></li>')
     return ''.join(output)
 
 
@@ -4959,7 +4972,7 @@ KIDS_JS = """
   let active=null, sections=[], section=0, generation=0, timer;
   function stop(){
     generation++;clearTimeout(timer);
-    if(active){active.textContent='Play';active.setAttribute('aria-label','Play '+active.dataset.kid);active.closest('li').classList.remove('aj-book-active');}
+    if(active){active.textContent='Play';var x=document.createElement('span');x.className='aj-sr';x.textContent=' '+active.dataset.kid;active.appendChild(x);active.closest('li').classList.remove('aj-book-active');}
     active=null;audio.pause();audio.removeAttribute('src');audio.load();
   }
   function fail(button){stop();status.textContent='This part of '+button.dataset.kid+' could not play. Try another one.';}
@@ -4978,7 +4991,7 @@ KIDS_JS = """
     try{parts=JSON.parse(button.dataset.sections||'[]');}catch(e){parts=null;}
     if(!Array.isArray(parts)||!parts.length){status.textContent='This one has nothing playable right now. Try another.';return;}
     stop();active=button;sections=parts;section=0;
-    button.textContent='Stop';button.setAttribute('aria-label','Stop '+button.dataset.kid);button.closest('li').classList.add('aj-book-active');
+    button.textContent='Stop';var y=document.createElement('span');y.className='aj-sr';y.textContent=' '+button.dataset.kid;button.appendChild(y);button.closest('li').classList.add('aj-book-active');
     playSection();
   });
   audio.addEventListener('ended',()=>{if(!active)return;if(++section<sections.length)playSection();else{const title=active.dataset.kid;stop();status.textContent='Finished '+title+'.';}});
@@ -5551,8 +5564,9 @@ def song_rows(tracks):
                   if track['art'] else '') + '</div>')
         output.append('<li class="aj-music-row aj-radio-row aj-song-row" data-song-id="' + esc(track['id']) + '">' + art
                       + '<div class="aj-music-meta"><h3>' + title + '</h3><p>' + esc(track['album']) + '</p></div>'
-                      + '<button class="aj-btn aj-play" type="button" aria-label="Play ' + title + '" data-song="' + title
-                      + '" data-song-url="' + esc(track['url']) + '">Play</button></li>')
+                      + '<button class="aj-btn aj-play" type="button" data-song="' + title
+                      + '" data-song-url="' + esc(track['url']) + '">Play<span class="aj-sr"> '
+                      + title + '</span></button></li>')
     return ''.join(output)
 
 
@@ -5566,7 +5580,8 @@ SONGS_JS = """
   let active=null, turn=0, timer=null;
   function label(button,playing){
     button.textContent=playing?'Stop':'Play';
-    button.setAttribute('aria-label',(playing?'Stop ':'Play ')+button.dataset.song);
+    var extra=document.createElement('span'); extra.className='aj-sr';
+    extra.textContent=' '+button.dataset.song; button.appendChild(extra);
   }
   function clearActive(){
     if(active){label(active,false);active.closest('li').classList.remove('aj-book-active');}
@@ -5809,9 +5824,9 @@ def artist_song_row(artist, song):
             'referrerpolicy="no-referrer"></div><div class="aj-row-video" hidden></div></div>'
             '<div class="aj-music-meta"><h3>' + title + '</h3><p>' + esc(artist) + ' - '
             + esc(song['credit']) + '</p></div>'
-            '<button class="aj-btn aj-play" type="button" aria-label="Play ' + title + ' by ' + esc(artist)
-            + '" data-video="' + esc(song['video']) + '" data-title="' + title + '" data-artist="'
-            + esc(artist) + '">Play</button></li>')
+            '<button class="aj-btn aj-play" type="button" data-video="' + esc(song['video'])
+            + '" data-title="' + title + '" data-artist="' + esc(artist) + '">Play<span class="aj-sr"> '
+            + title + ' by ' + esc(artist) + '</span></button></li>')
 
 
 def artist_page(settings):
@@ -5917,7 +5932,8 @@ ARTIST_JS = """
           li.querySelector('h3').textContent=song.title;
           li.querySelector('p').textContent=artist+' - '+(song.credit||'YouTube');
           var button=li.querySelector('button');
-          button.setAttribute('aria-label','Play '+song.title+' by '+artist);
+          var extra=document.createElement('span'); extra.className='aj-sr';
+          extra.textContent=' '+song.title+' by '+artist; button.appendChild(extra);
           button.setAttribute('data-video',song.video);
           button.setAttribute('data-title',song.title);
           button.setAttribute('data-artist',artist);
@@ -6476,14 +6492,14 @@ TONE_JS = """
   function stopTone(){
     if(osc){try{osc.stop();}catch(e){}try{osc.disconnect();}catch(e){}osc=null;}
     state.playing=false;
-    toggle.textContent='Play';toggle.setAttribute('aria-pressed','false');toggle.setAttribute('aria-label','Play the tone');
+    toggle.textContent='Play';toggle.setAttribute('aria-pressed','false');
   }
   function stopScale(){
     scaleNodes.forEach(function(node){try{node.stop();}catch(e){}try{node.disconnect();}catch(e){}});
     scaleNodes=[];
     if(scaleTimer){clearTimeout(scaleTimer);scaleTimer=null;}
     state.scale=false;
-    scaleToggle.textContent='Play scale';scaleToggle.setAttribute('aria-pressed','false');scaleToggle.setAttribute('aria-label','Play the scale');
+    scaleToggle.textContent='Play scale';scaleToggle.setAttribute('aria-pressed','false');
   }
   function stopSweep(){
     if(sweepOsc){try{sweepOsc.stop();}catch(e){}try{sweepOsc.disconnect();}catch(e){}sweepOsc=null;}
@@ -6529,7 +6545,7 @@ TONE_JS = """
     osc.connect(master);
     osc.start();
     state.playing=true;
-    toggle.textContent='Stop';toggle.setAttribute('aria-pressed','true');toggle.setAttribute('aria-label','Stop the tone');
+    toggle.textContent='Stop';toggle.setAttribute('aria-pressed','true');
     announce('Playing '+name+' at '+fmt(hz)+' hertz.');
   }
 
@@ -6562,7 +6578,7 @@ TONE_JS = """
       scaleNodes.push(node);
     });
     state.scale=true;
-    scaleToggle.textContent='Stop scale';scaleToggle.setAttribute('aria-pressed','true');scaleToggle.setAttribute('aria-label','Stop the scale');
+    scaleToggle.textContent='Stop scale';scaleToggle.setAttribute('aria-pressed','true');
     announce('Playing '+root+' '+scale[1].toLowerCase()+', ascending then descending, at '+tempo+' notes per minute.');
     const total=sequence.length*step;
     scaleTimer=setTimeout(function(){
@@ -6702,7 +6718,7 @@ def tone_page(settings):
             '<select id="tone-octave" aria-label="Octave">' + octaves + '</select>',
             '</div>',
             '<p class="aj-tone-readout" id="tone-readout">A4 - 440.0 Hz</p>',
-            '<button class="aj-btn aj-play aj-tone-toggle" id="tone-toggle" type="button" aria-pressed="false" aria-label="Play the tone">Play</button>',
+            '<button class="aj-btn aj-play aj-tone-toggle" id="tone-toggle" type="button" aria-pressed="false">Play</button>',
             '<label for="tone-freq">Frequency (Hz)</label>',
             '<input id="tone-freq" type="number" inputmode="numeric" min="20" max="20000" step="1" value="440">',
             '<input id="tone-freq-slider" type="range" min="0" max="100" step="0.1" value="44.8" aria-label="Frequency slider, 20 to 20,000 hertz">',
@@ -6718,7 +6734,7 @@ def tone_page(settings):
             '<select id="tone-scale-name">' + scales + '</select>',
             '<label for="tone-scale-tempo">Notes per minute</label>',
             '<input id="tone-scale-tempo" type="number" inputmode="numeric" min="30" max="300" step="1" value="120">',
-            '<button class="aj-btn aj-tone-scale" id="tone-scale-toggle" type="button" aria-pressed="false" aria-label="Play the scale">Play scale</button>',
+            '<button class="aj-btn aj-tone-scale" id="tone-scale-toggle" type="button" aria-pressed="false">Play scale</button>',
             '<h3>Hearing sweep</h3>',
             '<p class="aj-note">A slow sweep from 20 hertz up to 20,000 hertz over ten seconds.</p>',
             '<button class="aj-btn aj-tone-sweep" id="tone-sweep-start" type="button">Play hearing sweep</button>',
@@ -9684,7 +9700,9 @@ TONES_JS = r"""
     actions.className='aj-tone-actions';
     var play=document.createElement('button');
     play.type='button'; play.className='aj-btn aj-play';
-    play.textContent='Play'; play.setAttribute('aria-label','Play '+label+', recorded');
+    play.textContent='Play';
+    var recPlay=document.createElement('span'); recPlay.className='aj-sr';
+    recPlay.textContent=' '+label+', recorded'; play.appendChild(recPlay);
     play.addEventListener('click', function(){
       var url='/api/tone/'+encodeURIComponent(key);
       if(!window.__toneAudio){ window.__toneAudio=new Audio(); }
@@ -9696,7 +9714,9 @@ TONES_JS = r"""
     });
     var save=document.createElement('button');
     save.type='button'; save.className='aj-btn';
-    save.textContent='Download'; save.setAttribute('aria-label','Download '+label+', recorded, as a WAV file');
+    save.textContent='Download';
+    var recSave=document.createElement('span'); recSave.className='aj-sr';
+    recSave.textContent=' '+label+', recorded, as a WAV file'; save.appendChild(recSave);
     save.addEventListener('click', function(){
       var a=document.createElement('a');
       a.href='/api/tone/'+encodeURIComponent(key);
@@ -9729,7 +9749,9 @@ TONES_JS = r"""
       actions.className='aj-tone-actions';
       var play=document.createElement('button');
       play.type='button'; play.className='aj-btn aj-play';
-      play.textContent='Play'; play.setAttribute('aria-label','Play '+name);
+      play.textContent='Play';
+      var genPlay=document.createElement('span'); genPlay.className='aj-sr';
+      genPlay.textContent=' '+name; play.appendChild(genPlay);
       play.addEventListener('click', function(){
         var c=ac();
         build(c, name, c.destination, c.currentTime+0.02);
@@ -9737,7 +9759,9 @@ TONES_JS = r"""
       });
       var save=document.createElement('button');
       save.type='button'; save.className='aj-btn';
-      save.textContent='Download'; save.setAttribute('aria-label','Download '+name+' as a WAV file');
+      save.textContent='Download';
+      var genSave=document.createElement('span'); genSave.className='aj-sr';
+      genSave.textContent=' '+name+' as a WAV file'; save.appendChild(genSave);
       save.addEventListener('click', function(){
         save.disabled=true;
         say('Making the '+name+' file on your phone.');
@@ -10905,11 +10929,15 @@ RHYTHM_JS = r"""(function(){
     var actions=document.createElement('div'); actions.className='aj-tone-actions';
     var b1=document.createElement('button');
     b1.type='button'; b1.className='aj-btn aj-play'; b1.textContent='Play';
-    b1.setAttribute('aria-label','Play ' + track.name + ', ' + track.bpm + ' BPM, ' + track.bars + ' bars');
+    var b1Extra=document.createElement('span'); b1Extra.className='aj-sr';
+    b1Extra.textContent=' ' + track.name + ', ' + track.bpm + ' BPM, ' + track.bars + ' bars';
+    b1.appendChild(b1Extra);
     b1.addEventListener('click', function(){ play(track); });
     var b2=document.createElement('button');
     b2.type='button'; b2.className='aj-btn'; b2.textContent='Download';
-    b2.setAttribute('aria-label','Download ' + track.name + ', ' + track.bpm + ' BPM, ' + track.bars + ' bars, as a WAV file');
+    var b2Extra=document.createElement('span'); b2Extra.className='aj-sr';
+    b2Extra.textContent=' ' + track.name + ', ' + track.bpm + ' BPM, ' + track.bars + ' bars, as a WAV file';
+    b2.appendChild(b2Extra);
     b2.addEventListener('click', function(){ download(track); });
     actions.appendChild(b1); actions.appendChild(b2);
     li.appendChild(art); li.appendChild(meta); li.appendChild(actions);
@@ -11164,11 +11192,15 @@ RINGTONE_JS = r"""(function(){
     var actions=document.createElement('div'); actions.className='aj-tone-actions';
     var b1=document.createElement('button');
     b1.type='button'; b1.className='aj-btn aj-play'; b1.textContent='Play';
-    b1.setAttribute('aria-label','Play ' + tone.name + ', ' + brandDef.label + ', ' + secondsOf(tone).toFixed(1) + ' seconds');
+    var r1Extra=document.createElement('span'); r1Extra.className='aj-sr';
+    r1Extra.textContent=' ' + tone.name + ', ' + brandDef.label + ', ' + secondsOf(tone).toFixed(1) + ' seconds';
+    b1.appendChild(r1Extra);
     b1.addEventListener('click', function(){ play(tone,brandDef); });
     var b2=document.createElement('button');
     b2.type='button'; b2.className='aj-btn'; b2.textContent='Download';
-    b2.setAttribute('aria-label','Download ' + tone.name + ', ' + brandDef.label + ', as a WAV file');
+    var r2Extra=document.createElement('span'); r2Extra.className='aj-sr';
+    r2Extra.textContent=' ' + tone.name + ', ' + brandDef.label + ', as a WAV file';
+    b2.appendChild(r2Extra);
     b2.addEventListener('click', function(){ download(tone,brandDef); });
     actions.appendChild(b1); actions.appendChild(b2);
     li.appendChild(art); li.appendChild(meta); li.appendChild(actions);

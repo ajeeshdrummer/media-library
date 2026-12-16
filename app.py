@@ -1479,7 +1479,10 @@ h3{font-size:1rem;margin:14px 0 0;color:var(--text-muted)}
 .aj-cc-boxes p:last-child{margin:0}
 .aj-cc-large{font-size:1.5rem;font-weight:700}
 input[type=color]{width:100%;height:52px;padding:4px;background:var(--ink);border:3px solid var(--line-strong);border-radius:var(--radius)}
-input[type=checkbox]{width:22px;height:22px;margin:0 10px 0 0;vertical-align:middle;accent-color:var(--accent)}
+input[type=checkbox]{width:24px;height:24px;margin:0 10px 0 0;vertical-align:middle;accent-color:var(--accent)}
+/* A tick box is a tap target like any other: the row you press is at least 48px tall. */
+main label:has(> input[type=checkbox]),main label:has(> input[type=radio]){min-height:48px;display:flex;align-items:center;gap:10px}
+.aj-metro .aj-metro-switch label{min-height:48px;display:flex;align-items:center;padding-right:8px}
 .aj-topavatar{margin:2px 0 8px}
 .aj-avatar-mini{width:40px;height:40px;border-radius:50%;object-fit:cover;object-position:50% 45%;border:2px solid var(--accent);background:var(--surface);display:block}
 .aj-profile{display:flex;justify-content:center;margin:4px 0 14px}
@@ -3228,6 +3231,8 @@ def public_page(settings):
     parts.append('<div class="aj-alert" id="aj-alert" role="alert"></div>'
                  '<div class="aj-status" id="aj-status" role="status" aria-live="polite" aria-atomic="true"></div>'
                  '<audio id="aj-audio" controls hidden preload="none" aria-label="Speech audio player"></audio></form></section>')
+    parts.append('<noscript><p class="aj-note">This page needs JavaScript to make the speech.</p>'
+                 '</noscript>')
     return ''.join(parts) + finish_page(PUBLIC_JS + PASTE_JS)
 
 

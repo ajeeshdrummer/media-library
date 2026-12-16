@@ -14109,6 +14109,7 @@ TOOLS_INDEX = [
     ('dates', '/tools/dates', 'Date calculator'),
     ('spell', '/tools/spell', 'Spell it out'),
     ('text', '/tools/text', 'Text tools'),
+    ('percent', '/tools/percent', 'Percentage and GST'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
     ('images', '/tools/images', 'Image tools'),
@@ -14149,6 +14150,7 @@ TOOL_BLURBS = {
     'dates': 'Works out how long it is between two dates, and the date after adding or taking away days.',
     'spell': 'Spells a word or name letter by letter on screen, and can say it aloud one letter at a time.',
     'text': 'Changes capitals, tidies spaces, and sorts or removes lines in text you paste in.',
+    'percent': 'Works out a percentage of an amount, the change between two numbers, and GST added or removed.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
     'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
@@ -16642,6 +16644,167 @@ TEXT_JS = r"""
 """
 
 
+
+# ---------------------------------------------------------------- percentage and GST
+# Everyday money arithmetic, done plainly: a percentage of an amount, what percentage one
+# number is of another, the change between two numbers, and GST added or taken off.
+def _amount(value, label="That amount"):
+    """A number typed by hand, with commas and a rupee sign allowed."""
+    text = str(value or "").strip().replace(",", "").replace("₹", "").replace(" ", "")
+    if not text:
+        raise ValueError("Type %s first." % label.lower())
+    if not re.fullmatch(r"-?\d{1,12}(?:\.\d{1,6})?", text):
+        raise ValueError("That is not a number. Use digits only, like 1250 or 1250.50.")
+    return float(text)
+
+
+def _rupees(value):
+    """Rupees written the Indian way: 12,34,567.50."""
+    negative = value < 0
+    whole = int(round(abs(value) * 100)) // 100
+    paise = int(round(abs(value) * 100)) % 100
+    digits = str(whole)
+    if len(digits) > 3:
+        head, tail = digits[:-3], digits[-3:]
+        groups = []
+        while len(head) > 2:
+            groups.insert(0, head[-2:])
+            head = head[:-2]
+        if head:
+            groups.insert(0, head)
+        digits = ",".join(groups) + "," + tail
+    out = digits + (".%02d" % paise if paise else "")
+    return ("-" if negative else "") + out
+
+
+@app.route("/api/percent/calc", methods=["POST"])
+def api_percent_calc():
+    data = request.get_json(silent=True) or {}
+    mode = str(data.get("mode") or "")
+    try:
+        if mode == "of":
+            rate = _amount(data.get("rate"), "the percentage")
+            amount = _amount(data.get("amount"), "the amount")
+            answer = amount * rate / 100.0
+            return _json({"ok": True, "answer": _rupees(answer),
+                          "text": "%s%% of %s is %s." % (_rupees(rate), _rupees(amount), _rupees(answer))})
+        if mode == "what":
+            part = _amount(data.get("part"), "the first number")
+            whole = _amount(data.get("whole"), "the second number")
+            if whole == 0:
+                return _json({"ok": False, "message": "The second number cannot be zero."}, 400)
+            answer = part / whole * 100.0
+            return _json({"ok": True, "answer": "%.2f" % answer,
+                          "text": "%s is %.2f%% of %s." % (_rupees(part), answer, _rupees(whole))})
+        if mode == "change":
+            before = _amount(data.get("before"), "the first number")
+            after = _amount(data.get("after"), "the second number")
+            if before == 0:
+                return _json({"ok": False, "message": "The first number cannot be zero."}, 400)
+            change = (after - before) / abs(before) * 100.0
+            if round(change, 2) == 0:
+                return _json({"ok": True, "answer": "0.00",
+                              "text": "From %s to %s there is no change." % (_rupees(before), _rupees(after))})
+            phrase = "an increase" if change > 0 else "a decrease"
+            return _json({"ok": True, "answer": "%.2f" % change,
+                          "text": "From %s to %s is %s of %.2f%%." % (_rupees(before), _rupees(after), phrase, abs(change))})
+        if mode == "gst":
+            amount = _amount(data.get("amount"), "the amount")
+            rate = _amount(data.get("rate"), "the GST rate")
+            if not (0 <= rate <= 100):
+                return _json({"ok": False, "message": "The GST rate should be between 0 and 100."}, 400)
+            adding = str(data.get("direction") or "add") != "remove"
+            if adding:
+                gst = amount * rate / 100.0
+                return _json({"ok": True, "text": "On %s at %s%% GST, the GST is %s and the total is %s."
+                              % (_rupees(amount), _rupees(rate), _rupees(gst), _rupees(amount + gst))})
+            base = amount / (1 + rate / 100.0)
+            return _json({"ok": True, "text": "Of %s including %s%% GST, the GST is %s and the amount before GST is %s."
+                          % (_rupees(amount), _rupees(rate), _rupees(amount - base), _rupees(base))})
+    except ValueError as exc:
+        return _json({"ok": False, "message": str(exc)}, 400)
+    return _json({"ok": False, "message": "Choose what to work out."}, 400)
+
+
+def percent_page(settings):
+    rates = "".join('<option value="%d"%s>%d%%</option>' % (rate, " selected" if rate == 18 else "", rate)
+                    for rate in (0, 5, 12, 18, 28))
+    body = ['<h2>Percentage and GST</h2>', tool_tabs(settings, 'percent'),
+            '<section class="aj-card">',
+            _status('pc-of-status'),
+            '<div class="aj-two"><div class="aj-field"><label for="pc-of-rate">Percentage</label>'
+            '<input id="pc-of-rate" type="text" inputmode="decimal" placeholder="18" autocomplete="off"></div>'
+            '<div class="aj-field"><label for="pc-of-amount">Of the amount</label>'
+            '<input id="pc-of-amount" type="text" inputmode="decimal" placeholder="2500" autocomplete="off"></div></div>',
+            '<p><button class="aj-btn aj-play" type="button" data-mode="of">Work it out</button></p>',
+            '<p class="aj-tool-readout" id="pc-of-out" aria-live="polite"></p>',
+            '</section>',
+            '<section class="aj-card"><h2 class="aj-sec">One number as a percentage of another</h2>',
+            _status('pc-what-status'),
+            '<div class="aj-two"><div class="aj-field"><label for="pc-part">The first number</label>'
+            '<input id="pc-part" type="text" inputmode="decimal" autocomplete="off"></div>'
+            '<div class="aj-field"><label for="pc-whole">The second number</label>'
+            '<input id="pc-whole" type="text" inputmode="decimal" autocomplete="off"></div></div>',
+            '<p><button class="aj-btn aj-play" type="button" data-mode="what">Work it out</button></p>',
+            '<p class="aj-tool-readout" id="pc-what-out" aria-live="polite"></p>',
+            '</section>',
+            '<section class="aj-card"><h2 class="aj-sec">The change between two numbers</h2>',
+            _status('pc-change-status'),
+            '<div class="aj-two"><div class="aj-field"><label for="pc-before">Before</label>'
+            '<input id="pc-before" type="text" inputmode="decimal" autocomplete="off"></div>'
+            '<div class="aj-field"><label for="pc-after">After</label>'
+            '<input id="pc-after" type="text" inputmode="decimal" autocomplete="off"></div></div>',
+            '<p><button class="aj-btn aj-play" type="button" data-mode="change">Work it out</button></p>',
+            '<p class="aj-tool-readout" id="pc-change-out" aria-live="polite"></p>',
+            '</section>',
+            '<section class="aj-card"><h2 class="aj-sec">GST</h2>',
+            _status('pc-gst-status'),
+            '<div class="aj-field"><label for="pc-gst-amount">The amount</label>'
+            '<input id="pc-gst-amount" type="text" inputmode="decimal" placeholder="1000" autocomplete="off"></div>',
+            '<div class="aj-two"><div class="aj-field"><label for="pc-gst-rate">GST rate</label>'
+            '<select id="pc-gst-rate">' + rates + '</select></div>'
+            '<div class="aj-field"><label for="pc-gst-direction">Add or remove GST</label>'
+            '<select id="pc-gst-direction"><option value="add">Add GST to the amount</option>'
+            '<option value="remove">The amount already includes GST</option></select></div></div>',
+            '<p><button class="aj-btn aj-play" type="button" data-mode="gst">Work it out</button></p>',
+            '<p class="aj-tool-readout" id="pc-gst-out" aria-live="polite"></p>',
+            '</section>']
+    return start_page(settings, 'percent', 'Percentage and GST') + ''.join(body) + finish_page(PERCENT_JS)
+
+
+PERCENT_JS = r"""
+(function(){
+  var FIELDS={of:['pc-of-rate','pc-of-amount'],what:['pc-part','pc-whole'],
+              change:['pc-before','pc-after'],gst:['pc-gst-amount','pc-gst-rate','pc-gst-direction']};
+  var OUT={of:'pc-of-out',what:'pc-what-out',change:'pc-change-out',gst:'pc-gst-out'};
+  var STATUS={of:'pc-of-status',what:'pc-what-status',change:'pc-change-status',gst:'pc-gst-status'};
+  function val(id){ var el=document.getElementById(id); return el?el.value:''; }
+  function say(mode,text){ var el=document.getElementById(STATUS[mode]); if(el) el.textContent=text; }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-mode]'),function(btn){
+    btn.addEventListener('click',function(){
+      var mode=btn.getAttribute('data-mode');
+      var payload={mode:mode};
+      payload.rate=val('pc-of-rate'); payload.amount=val('pc-of-amount');
+      payload.part=val('pc-part'); payload.whole=val('pc-whole');
+      payload.before=val('pc-before'); payload.after=val('pc-after');
+      if(mode==='gst'){ payload.amount=val('pc-gst-amount'); payload.rate=val('pc-gst-rate');
+                        payload.direction=val('pc-gst-direction'); }
+      fetch('/api/percent/calc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+        .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
+        .then(function(res){
+          var out=document.getElementById(OUT[mode]);
+          if(!res.ok || !res.d.ok){ if(out) out.textContent='';
+            say(mode,(res.d && res.d.message) ? res.d.message : 'That could not be worked out. Try again.'); return; }
+          if(out) out.textContent=res.d.text;
+          say(mode,res.d.text);
+        })
+        .catch(function(){ say(mode,'The site could not answer just now. Check the connection and try again.'); });
+    });
+  });
+})();
+"""
+
+
 @app.route("/tools/words")
 def tools_words():
     return view_page(words_page)
@@ -16675,6 +16838,11 @@ def dates_tool():
 @app.route("/tools/spell")
 def spell_tool():
     return view_page(spell_page)
+
+
+@app.route("/tools/percent")
+def tools_percent():
+    return view_page(percent_page)
 
 
 @app.route("/tools/text")
@@ -20966,7 +21134,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

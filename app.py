@@ -2325,7 +2325,6 @@ NAV_SECTIONS = [
     ]),
     ("tools", "Tools", "/tools", [
         ("tools", "/tools", "All tools"),
-        ("help", "/government-help", "Government help"),
         ("download", "/download", "Download (soon)"),
     ]),
 ]
@@ -2351,7 +2350,7 @@ PAGE_IN_SECTION = {
     "books": ("read", "books"), "pdfbooks": ("read", "pdfbooks"),
     "kids": ("read", "kids"), "news": ("read", "news"),
     "cv": ("create", "cv"), "quiz": ("create", "quiz"),
-    "tools": ("tools", "tools"), "download": ("tools", "download"), "help": ("tools", "help"),
+    "tools": ("tools", "tools"), "download": ("tools", "download"),
 }
 for _tool_key in ("metronome", "tone", "tuner", "tap", "decibel", "recorder", "timer", "words",
                   "password", "qr", "convert", "contrast", "dictate", "pdf", "images", "audiocut"):
@@ -7261,7 +7260,6 @@ TOOLS_INDEX = [
     ('contrast', '/tools/contrast', 'Colour contrast checker'),
     ('dictate', '/tools/speech', 'Speech to text'),
     ('tempmail', '/tools/temp-mail', 'Temp mail'),
-    ('help', '/government-help', 'Government help'),
 ]
 
 if PDF_TOOLS_ON:
@@ -12091,7 +12089,7 @@ SITEMAP_PAGES = [
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
     '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
-    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/government-help', '/create-cv', '/quiz', '/about', '/developer', '/projects', '/feedback',
+    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/quiz', '/about', '/developer', '/projects', '/feedback',
 ]
 if PDF_TOOLS_ON:
     SITEMAP_PAGES.insert(SITEMAP_PAGES.index('/tools/images') + 1, '/tools/pdf')

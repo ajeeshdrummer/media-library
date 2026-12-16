@@ -8066,6 +8066,9 @@ summary::-webkit-details-marker{display:none}
 .aj-links li{margin:0 0 12px}
 .aj-links a{display:block;min-height:52px;padding:12px 14px;border-radius:var(--radius);background:var(--ink);border:2px solid var(--line-strong);color:var(--link);font-size:1.08rem;text-decoration:underline;word-break:break-word}
 .aj-note{color:var(--text-muted);font-size:.98rem;margin:10px 0 0}
+.aj-story-text{font-size:1.4rem;line-height:1.85;margin:8px 0 0;color:var(--text)}
+.aj-story-text p{margin:0 0 1.1em}
+.aj-story-photo{display:block;width:100%;max-width:420px;height:auto;border-radius:var(--radius);border:1px solid var(--line);margin:0 0 14px}
 .aj-foot{color:var(--text-dim);font-size:.95rem;margin-top:28px;text-align:center}
 .aj-off{color:#FFB4B4}
 a{color:var(--link);text-decoration:underline;text-underline-offset:2px}
@@ -8748,6 +8751,7 @@ PAGE_PATHS = {
     'contrast': '/tools/contrast', 'dictate': '/tools/speech', 'braille': '/tools/braille',
 }
 PAGE_META = {
+    'story': 'Show a photo and hear a short Malayalam story about what is in it, read aloud. A dark or empty photo is refused rather than turned into a story about nothing.',
     'home': 'Text to speech, Internet Archive music and songs, radio, books, children\'s stories and a set of '
             'browser tools, all free and with no account.',
     'speech': 'Turn text into speech in English, Malayalam, Hindi, Tamil, Telugu or Kannada. The phone own '
@@ -9104,6 +9108,7 @@ NAV_SECTIONS = [
     ("tools", "Tools", "/tools", [
         ("tools", "/tools", "All tools"),
         ("currency", "/tools/currency", "Currency identifier"),
+        ("story", "/tools/story", "Story from a photo"),
         ("sos", "/sos", "SOS"),
         ("download", "/download", "Download"),
     ]),
@@ -9116,7 +9121,7 @@ PAGE_SHORT = {"ai": "AI", "tracks": "Music", "music": "Tracks", "songs": "Songs"
               "tones": "Tones", "rhythm": "Rhythm", "books": "Book", "kids": "Kids", "news": "News",
               "pdfbooks": "PDF", "cv": "CV", "quiz": "Quiz", "tools": "All tools", "download": "Download",
               "help": "Help", "pdfaudio": "PDF to audio", "voicetext": "Voice", "sos": "SOS",
-              "currency": "Money"}
+              "currency": "Money", "story": "Story"}
 
 # Which section, and which page inside it, each page key belongs to. A key that is not here
 # (admin, about, feedback, developer, projects) sits outside the sections, so no tab is marked
@@ -9133,7 +9138,7 @@ PAGE_IN_SECTION = {
     "cv": ("create", "cv"), "quiz": ("create", "quiz"), "pdfaudio": ("create", "pdfaudio"),
     "voicetext": ("create", "voicetext"),
     "tools": ("tools", "tools"), "download": ("tools", "download"),
-    "sos": ("tools", "sos"), "currency": ("tools", "tools"),
+    "sos": ("tools", "sos"), "currency": ("tools", "tools"), "story": ("tools", "tools"),
 }
 for _tool_key in ("metronome", "tone", "tuner", "tap", "decibel", "recorder", "timer", "words",
                   "password", "qr", "convert", "contrast", "dictate", "pdf", "images", "audiocut",
@@ -14085,6 +14090,7 @@ TOOLS_INDEX = [
     ('dictate', '/voice-to-text', 'Speech to text'),
     ('tempmail', '/tools/temp-mail', 'Temp mail'),
     ('currency', '/tools/currency', 'Currency identifier'),
+    ('story', '/tools/story', 'Story from a photo'),
     ('braille', '/tools/braille', 'Braille converter'),
     ('sos', '/sos', 'SOS'),
 ]
@@ -14125,6 +14131,7 @@ TOOL_BLURBS = {
     'tuner': 'Listens to your instrument and shows the note and how far off it is.',
     'sos': 'Saves up to three people you can call with one button, and shows where you are.',
     'currency': 'Photograph an Indian note or coin and hear what it is worth.',
+    'story': 'Show a photo and hear a short Malayalam story about what is in it.',
     'braille': 'Turns Malayalam or English text into Braille, and Braille back into text.',
 }
 
@@ -20386,7 +20393,7 @@ SITEMAP_PAGES = [
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
     '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
-    '/tools/contrast', '/tools/currency', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
+    '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]
 if PDF_TOOLS_ON:
     SITEMAP_PAGES.insert(SITEMAP_PAGES.index('/tools/images') + 1, '/tools/pdf')
@@ -22128,6 +22135,404 @@ def braille_page(settings):
 @app.route("/tools/braille")
 def braille_tool():
     return view_page(braille_page)
+
+
+# ---------------------------------------------------------------- story from a photo
+# One photo in, one short Malayalam story out, read aloud. The story is written only from what
+# the model can actually name in the photo: it lists the things it sees first, and if it cannot
+# name two of them the page asks for another photo instead of inventing a story about nothing.
+# A wrong story is worse than no story, so the refusal is part of the design, not a fallback.
+STORY_VISION_MODEL = (os.environ.get("STORY_VISION_MODEL") or "gemini-3.1-flash-lite").strip()
+STORY_VISION_FALLBACK = (os.environ.get("STORY_VISION_FALLBACK") or "gemini-3.5-flash-lite").strip()
+STORY_MAX_IMAGE = 6 * 1024 * 1024
+STORY_FIRST_TIMEOUT = 20.0
+STORY_SECOND_TIMEOUT = 14.0
+
+STORY_PROMPT = """You are a Malayalam storyteller looking at ONE photo.
+
+STEP 1. Look first, honestly. Name only the things you can actually see in this photo: objects, people, animals, plants, buildings, water, sky, food. Do not guess and do not fill gaps. If the photo is dark, blurred, a plain surface, or you cannot tell what it shows, say so.
+
+STEP 2. If you cannot name at least two real things, set enough to false, leave story empty, and give a short plain reason in English.
+
+STEP 3. Otherwise write a small story about the photo.
+
+Reply with JSON only, no other text:
+{"things": ["only what you can really see"], "enough": true or false, "reason": "short plain English reason when enough is false, else empty", "seen": "one short English sentence naming what is clearly in the photo", "story": "the story in Malayalam script, paragraphs separated by a blank line"}
+
+HOW THE STORY WORKS
+- It is a story, not a description. Something small happens in it.
+- Build it on one small want. Someone or something in the photo wants something ordinary: to get home before the rain, to find the coolest spot, to hear the boat come back, to finish the last bit of work, to be let in. By the last paragraph that want has moved a little, even if only by a sound or a feeling.
+- Begin inside the moment. Never begin with the photo, the picture, the camera, or "this is a scene of".
+- Use only the things from STEP 1. Never add a person, animal, vehicle or building that is not in the photo.
+- Two or three short paragraphs, separated by a blank line. Each one or two sentences. Sixty to one hundred words in all.
+- Malayalam script only, never transliterated in Latin letters. No English words except a name or a sound.
+- Warm and gentle. Good for a child, and still worth hearing for an adult.
+- Keep to the place, the things, the light, the weather and the time of day that are really there.
+- Present tense, simple words. No moral at the end. Do not explain the story.
+- If there is a person, write about what they are doing, gently, without describing their body or claiming to know their feelings for certain."""
+
+STORY_CANNOT_SEE = ("I cannot see enough in this photo to tell a story. Move closer to what you want the story "
+                    "about, or take the photo again where there is more light.")
+STORY_BUSY = ("The story writer is busy right now, so no story was written. Please try again in a minute.")
+STORY_FAILED = "The story could not be written just now. Please try again."
+STORY_ML = re.compile("[\u0d00-\u0d7f]")
+
+
+def _story_ask(raw, trace):
+    """Ask the vision model for the story.
+
+    Returns (paragraphs, answer, failure, refused). An honest refusal comes back as
+    refused=True with the model's own answer, so the page can say plainly that it cannot see
+    enough. An answer that is not a usable story is worth one more ask on the other model.
+    """
+    payload = {
+        "contents": [{"role": "user", "parts": [
+            {"text": STORY_PROMPT},
+            {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(raw).decode("ascii")}},
+        ]}],
+        "generationConfig": {"temperature": 0.9, "response_mime_type": "application/json",
+                             "maxOutputTokens": 900},
+    }
+    failure = ("unknown", 0)
+    for model, wait in ((STORY_VISION_MODEL, STORY_FIRST_TIMEOUT),
+                        (STORY_VISION_FALLBACK, STORY_SECOND_TIMEOUT)):
+        if not model:
+            continue
+        url = API_BASE + "/models/" + model + ":generateContent"
+        response, kind, code = _post_json(url, payload, wait, trace, "story:" + model)
+        if response is None:
+            failure = (kind, code)
+            # A refused key or a malformed request will not get better on the other model.
+            # Everything else - a throttle, a busy model, a slow answer - is worth one more try.
+            if kind == "http" and code in (401, 400):
+                return None, None, failure, False
+            continue
+        try:
+            answer = json.loads(response["candidates"][0]["content"]["parts"][0]["text"])
+        except Exception:
+            failure = ("shape", 0)
+            continue
+        if not isinstance(answer, dict):
+            failure = ("shape", 0)
+            continue
+        paragraphs = _story_paragraphs(answer)
+        if paragraphs:
+            return paragraphs, answer, None, False
+        if str(answer.get("enough", "")).strip().lower() in ("false", "no", "0"):
+            return None, answer, None, True
+        # It claimed there was enough and still wrote nothing usable. Ask the other model.
+        failure = ("empty", 0)
+    return None, None, failure, False
+
+
+def _story_paragraphs(answer):
+    """The story as a list of paragraphs, or None when there is no honest story in the answer."""
+    if not answer:
+        return None
+    enough = answer.get("enough")
+    if enough is False or str(enough).strip().lower() in ("false", "no", "0"):
+        return None
+    story = str(answer.get("story") or "").strip()
+    if not story or not STORY_ML.search(story):
+        return None
+    paragraphs = [part.strip() for part in re.split(r"\n\s*\n", story) if part.strip()]
+    if len(paragraphs) < 2:
+        paragraphs = [part.strip() for part in re.split(r"(?<=[.!?])\s+", story) if part.strip()]
+    if len(paragraphs) < 2 or len(story.split()) < 35:
+        return None
+    # Two or three paragraphs, as asked. A longer answer keeps its ending rather than losing it.
+    if len(paragraphs) > 3:
+        paragraphs = paragraphs[:2] + [" ".join(paragraphs[2:])]
+    return paragraphs
+
+
+@app.route("/api/story", methods=["POST"])
+def api_story():
+    """One photo in, one story out, or a plain no. Never a story about nothing."""
+    settings = load_settings()
+    if not settings.get("site_open", True):
+        return _json({"ok": False, "message": MSG["closed"]}, 503)
+    request.max_content_length = 12 * 1024 * 1024
+    upload = request.files.get("photo")
+    if upload is None:
+        return _json({"ok": False, "message": "No photo arrived. Press the button and choose one."}, 400)
+    raw = upload.read()
+    if not raw:
+        return _json({"ok": False, "message": "That photo was empty. Please take it again."}, 400)
+    if len(raw) > STORY_MAX_IMAGE:
+        return _json({"ok": False, "message": "That photo is too large. Please take it again."}, 400)
+    trace = []
+    paragraphs, answer, failure, refused = _story_ask(raw, trace)
+    if paragraphs:
+        return _json({"ok": True, "paragraphs": paragraphs,
+                      "seen": str(answer.get("seen") or ""),
+                      "spoken": "\n\n".join(paragraphs)}, 200)
+    if refused:
+        return _json({"ok": False, "seen": str(answer.get("seen") or ""),
+                      "message": STORY_CANNOT_SEE}, 200)
+    kind, code = failure or ("unknown", 0)
+    if kind == "http" and code in (401, 400):
+        return _json({"ok": False, "message": MSG["no_key"]}, 200)
+    if kind == "http" and code in (429, 403, 500, 502, 503, 504):
+        return _json({"ok": False, "busy": True, "message": STORY_BUSY}, 200)
+    return _json({"ok": False, "message": STORY_FAILED}, 200)
+
+
+STORY_JS = r"""
+(function(){
+  var go=document.getElementById('story-go');
+  var file=document.getElementById('story-file');
+  var status=document.getElementById('story-status');
+  var card=document.getElementById('story-card');
+  var text=document.getElementById('story-text');
+  var photo=document.getElementById('story-photo');
+  var seen=document.getElementById('story-seen');
+  var audio=document.getElementById('story-audio');
+  var again=document.getElementById('story-again');
+  var fresh=document.getElementById('story-new');
+  if(!go||!file||!status){ return; }
+  var busy=false, spoken='', saidBy='', audioUrl='', photoUrl='', waited=false, retried=false;
+
+  function say(message){
+    status.textContent='';
+    window.setTimeout(function(){ status.textContent=message; },40);
+  }
+  function speakMessage(message){
+    try{
+      if(!window.speechSynthesis||!message){ return; }
+      window.speechSynthesis.cancel();
+      var utter=new SpeechSynthesisUtterance(message);
+      utter.lang='en-IN'; utter.rate=1;
+      window.speechSynthesis.speak(utter);
+    }catch(e){}
+  }
+  function mlVoice(){
+    try{
+      var list=window.speechSynthesis.getVoices()||[];
+      for(var i=0;i<list.length;i++){
+        if(((list[i].lang||'').toLowerCase()).indexOf('ml')===0){ return list[i]; }
+      }
+    }catch(e){}
+    return null;
+  }
+  function speakWithDevice(voice){
+    try{
+      if(!window.speechSynthesis||!spoken){ return false; }
+      window.speechSynthesis.cancel();
+      var utter=new SpeechSynthesisUtterance(spoken);
+      utter.voice=voice; utter.lang=voice.lang||'ml-IN'; utter.rate=0.95;
+      window.speechSynthesis.speak(utter);
+      return true;
+    }catch(e){ return false; }
+  }
+  function base64Blob(data, mime){
+    var binary=window.atob(data), bytes=new Uint8Array(binary.length);
+    for(var i=0;i<binary.length;i++){ bytes[i]=binary.charCodeAt(i); }
+    return new Blob([bytes],{type:mime||'audio/mpeg'});
+  }
+  function speakFromServer(){
+    if(!spoken){ return; }
+    say('The story is ready. Making the voice for it now.');
+    fetch('/api/speak',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({text:spoken,language:'ml-IN',mode:'play'})})
+      .then(function(r){ return r.json(); })
+      .then(function(out){
+        if(!out||!out.ok||!out.audio){ throw new Error('no audio'); }
+        if(audioUrl){ URL.revokeObjectURL(audioUrl); }
+        audioUrl=URL.createObjectURL(base64Blob(out.audio,out.mime));
+        audio.src=audioUrl; audio.hidden=false; saidBy='server';
+        say('The story is ready. Press play on the player to hear it.');
+        var playing=audio.play();
+        if(playing&&playing.catch){ playing.catch(function(){}); }
+      })
+      .catch(function(){
+        say('The story is on the screen, but the voice could not be made just now. Try again in a moment.');
+      });
+  }
+  function speak(){
+    if(!spoken){ return; }
+    var voice=mlVoice();
+    if(voice && speakWithDevice(voice)){ saidBy='device'; return; }
+    // Some phones fill the voice list a moment after the page loads. Wait for it once,
+    // then fall back to a voice made on the server.
+    if(!voice && window.speechSynthesis && !waited){
+      waited=true;
+      var settle=function(){
+        if(retried){ return; }
+        retried=true;
+        if(mlVoice() && speakWithDevice(mlVoice())){ saidBy='device'; }
+        else{ speakFromServer(); }
+      };
+      try{ window.speechSynthesis.addEventListener('voiceschanged', settle, {once:true}); }catch(e){}
+      window.setTimeout(settle, 800);
+      return;
+    }
+    speakFromServer();
+  }
+  function measure(canvas){
+    // A dark, blurred or blank photo has nothing to tell a story about. Measuring it here
+    // means the page can say so straight away instead of asking a model to invent something.
+    try{
+      var small=document.createElement('canvas');
+      small.width=160; small.height=160;
+      var ctx=small.getContext('2d');
+      ctx.drawImage(canvas,0,0,160,160);
+      var data=ctx.getImageData(0,0,160,160).data;
+      var light=0, detail=0, count=0;
+      for(var y=0;y<160;y++){
+        var before=0;
+        for(var x=0;x<160;x++){
+          var i=(y*160+x)*4;
+          var l=data[i]*0.299+data[i+1]*0.587+data[i+2]*0.114;
+          light+=l; count++;
+          if(x){ detail+=Math.abs(l-before); }
+          before=l;
+        }
+      }
+      return {light:light/count, detail:detail/(160*159)};
+    }catch(e){ return null; }
+  }
+  function shrink(chosen, done){
+    var reader=new FileReader();
+    reader.onload=function(){
+      var image=new Image();
+      image.onload=function(){
+        var max=1100, w=image.width, h=image.height;
+        if(w>h && w>max){ h=Math.round(h*max/w); w=max; }
+        else if(h>=w && h>max){ w=Math.round(w*max/h); h=max; }
+        var canvas=document.createElement('canvas');
+        canvas.width=w; canvas.height=h;
+        canvas.getContext('2d').drawImage(image,0,0,w,h);
+        canvas.toBlob(function(out){ done(out||chosen, canvas); },'image/jpeg',0.85);
+      };
+      image.onerror=function(){ done(chosen, null); };
+      image.src=reader.result;
+    };
+    reader.onerror=function(){ done(chosen, null); };
+    reader.readAsDataURL(chosen);
+  }
+  function showStory(out, blob){
+    spoken=(out.paragraphs||[]).join('\n\n');
+    text.innerHTML='';
+    for(var i=0;i<out.paragraphs.length;i++){
+      var p=document.createElement('p');
+      p.textContent=out.paragraphs[i];
+      text.appendChild(p);
+    }
+    if(photo && blob){
+      if(photoUrl){ URL.revokeObjectURL(photoUrl); }
+      photoUrl=URL.createObjectURL(blob);
+      photo.src=photoUrl;
+      photo.hidden=false;
+    }
+    if(out.seen){ seen.textContent='The story was written from: '+out.seen; seen.hidden=false; }
+    else{ seen.textContent=''; seen.hidden=true; }
+    audio.hidden=true;
+    if(audioUrl){ URL.revokeObjectURL(audioUrl); audioUrl=''; }
+    saidBy='';
+    card.hidden=false;
+    say('The story is ready.');
+    speak();
+  }
+  function send(blob){
+    busy=true; go.hidden=true;
+    say('Writing the story. This takes a few seconds.');
+    var data=new FormData();
+    data.append('photo', blob, 'photo.jpg');
+    fetch('/api/story',{method:'POST',body:data})
+      .then(function(r){ return r.json(); })
+      .then(function(out){
+        busy=false; go.hidden=false; go.textContent='Take or choose another photo';
+        if(out && out.ok && out.paragraphs && out.paragraphs.length){
+          showStory(out, blob);
+          return;
+        }
+        card.hidden=true;
+        var message=(out&&out.message)||'The story could not be written just now. Please try again.';
+        say(message);
+        speakMessage(message);
+      })
+      .catch(function(){
+        busy=false; go.hidden=false;
+        var message='The photo could not be sent. Check the connection and try again.';
+        say(message);
+        speakMessage(message);
+      });
+  }
+  function reset(){
+    busy=false;
+    try{ if(window.speechSynthesis){ window.speechSynthesis.cancel(); } }catch(e){}
+    try{ if(audio){ audio.pause(); } }catch(e){}
+    if(audio){ audio.hidden=true; audio.removeAttribute('src'); }
+    if(audioUrl){ URL.revokeObjectURL(audioUrl); audioUrl=''; }
+    if(photoUrl){ URL.revokeObjectURL(photoUrl); photoUrl=''; }
+    card.hidden=true; text.innerHTML=''; spoken=''; saidBy='';
+    seen.textContent=''; seen.hidden=true;
+    go.hidden=false; go.textContent='Take or choose a photo';
+    file.value='';
+  }
+  go.addEventListener('click', function(){ if(!busy){ file.click(); } });
+  file.addEventListener('change', function(){
+    var chosen=file.files && file.files[0];
+    file.value='';
+    if(!chosen){ say('No photo was chosen. Press the button when you are ready.'); return; }
+    shrink(chosen, function(blob, canvas){
+      var quality=canvas?measure(canvas):null;
+      if(quality && (quality.light<30 || quality.detail<4)){
+        var message=(quality.light<30)
+          ? 'This photo is too dark to find a story in. Move to where there is more light, and take it again.'
+          : 'There is not enough in this photo to tell a story. Hold the phone closer to the thing you want the story about, and take it again.';
+        say(message);
+        speakMessage(message);
+        return;
+      }
+      send(blob);
+    });
+  });
+  again.addEventListener('click', function(){
+    if(!spoken){ return; }
+    if(saidBy==='server' && audioUrl){
+      try{ audio.currentTime=0; audio.play(); return; }catch(e){}
+    }
+    speak();
+  });
+  fresh.addEventListener('click', function(){ reset(); say('Ready. Take or choose a photo.'); });
+})();
+"""
+
+
+
+def story_page(settings):
+    body = [
+        '<h2>Story from a photo</h2>',
+        tool_tabs(settings, 'story'),
+        '<p class="aj-lead">Show a photo, and hear a short Malayalam story about it. Not a description: '
+        'a small story, the kind you can listen to with a child.</p>',
+        '<section class="aj-card"><h2 class="aj-sec">What makes a good photo</h2>'
+        '<p class="aj-note">Anything with a little life in it: a tree, a cat, a boat, a kitchen, the rain on a '
+        'window, someone at work. Hold the phone steady and take the photo where there is enough light.</p>'
+        '<p class="aj-note">A dark photo, a blur, or a plain wall has nothing to tell a story about. This page '
+        'says so and asks for another photo rather than making one up.</p></section>',
+        '<section class="aj-card"><h2 class="aj-sec">Your photo</h2>'
+        '<p><button class="aj-btn aj-play" type="button" id="story-go">Take or choose a photo</button></p>'
+        '<input id="story-file" type="file" accept="image/*" capture="environment" hidden>'
+        '</section>',
+        '<section class="aj-card" id="story-card" hidden><h2 class="aj-sec">The story</h2>'
+        '<img id="story-photo" class="aj-story-photo" alt="The photo the story was written from" hidden>'
+        '<div id="story-text" class="aj-story-text" lang="ml"></div>'
+        '<p class="aj-note" id="story-seen" hidden></p>'
+        '<audio id="story-audio" controls hidden style="width:100%;margin-top:12px"></audio>'
+        '<p><button class="aj-btn aj-play" type="button" id="story-again">Hear it again</button></p>'
+        '<p><button class="aj-btn" type="button" id="story-new">Try another photo</button></p></section>',
+        _status('story-status'),
+    ]
+    return (start_page(settings, 'story', 'Story from a photo') + ''.join(body)
+            + finish_page(STORY_JS))
+
+
+@app.route("/tools/story")
+def story_tool():
+    return view_page(story_page)
 
 
 if __name__ == "__main__":

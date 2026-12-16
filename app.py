@@ -9119,7 +9119,7 @@ PAGE_IN_SECTION = {
     "cv": ("create", "cv"), "quiz": ("create", "quiz"), "pdfaudio": ("create", "pdfaudio"),
     "voicetext": ("create", "voicetext"),
     "tools": ("tools", "tools"), "download": ("tools", "download"),
-    "sos": ("tools", "sos"),
+    "sos": ("tools", "sos"), "currency": ("tools", "tools"),
 }
 for _tool_key in ("metronome", "tone", "tuner", "tap", "decibel", "recorder", "timer", "words",
                   "password", "qr", "convert", "contrast", "dictate", "pdf", "images", "audiocut"):
@@ -14066,6 +14066,7 @@ TOOLS_INDEX = [
     ('contrast', '/tools/contrast', 'Colour contrast checker'),
     ('dictate', '/voice-to-text', 'Speech to text'),
     ('tempmail', '/tools/temp-mail', 'Temp mail'),
+    ('currency', '/tools/currency', 'Currency identifier'),
     ('sos', '/sos', 'SOS'),
 ]
 
@@ -14104,6 +14105,7 @@ TOOL_BLURBS = {
     'tone': 'Plays a steady tone you can tune an instrument to.',
     'tuner': 'Listens to your instrument and shows the note and how far off it is.',
     'sos': 'Saves up to three people you can call with one button, and shows where you are.',
+    'currency': 'Photograph an Indian note or coin and hear what it is worth.',
 }
 
 
@@ -21087,6 +21089,269 @@ def admin_projects_delete():
     state = save_settings(current)
     return redirect(url_for("admin", saved=1, stored={"repo": 2, "instance": 1}.get(state, 0),
                             tab="pages") + "#projects")
+
+
+# ---------------------------------------------------------------- currency identifier
+# Three photos of one note or coin, and the value said aloud. The three photos exist for
+# safety, not for show: a value is only spoken when at least two of the three agree, because
+# a confident wrong answer about money is worse than no answer.
+CURRENCY_VISION_MODEL = (os.environ.get("CURRENCY_VISION_MODEL") or "gemini-3.1-flash-lite").strip()
+CURRENCY_VISION_FALLBACK = (os.environ.get("CURRENCY_VISION_FALLBACK") or "gemini-3.5-flash-lite").strip()
+CURRENCY_SHOTS = 3
+CURRENCY_MIN_CONFIDENCE = 60
+CURRENCY_MAX_IMAGE = 5 * 1024 * 1024
+
+CURRENCY_WORDS = {
+    1: "One rupee", 2: "Two rupees", 5: "Five rupees", 10: "Ten rupees", 20: "Twenty rupees",
+    50: "Fifty rupees", 100: "One hundred rupees", 200: "Two hundred rupees",
+    500: "Five hundred rupees", 2000: "Two thousand rupees",
+}
+
+CURRENCY_PROMPT = """You are identifying Indian currency from ONE photo taken with a blind person's phone camera.
+
+Reply with JSON only, no other text:
+{"kind":"note" or "coin" or "unknown","value": number in rupees or null,"series":"short text or null","confidence": 0-100,"seen":"what you actually saw in the photo","doubt":"what is unclear, or null"}
+
+How Indian currency looks:
+NOTES (Mahatma Gandhi New Series, 2016 onwards). Each note is a rectangle with the value printed very large near the centre and in the corners, and "RESERVE BANK OF INDIA" along the top.
+  10 rupees: chocolate brown. 20 rupees: yellow-green. 50 rupees: fluorescent blue. 100 rupees: lavender.
+  200 rupees: bright yellow. 500 rupees: stone grey. 2000 rupees: magenta.
+COINS. All carry the value as a numeral.
+  1 rupee: round, one metal, plain steel colour, the smallest of the round coins.
+  2 rupees: round, one metal, plain steel colour, clearly larger than the 1.
+  5 rupees: round, one metal, golden brass colour, and it is SMALLER in diameter than the 2 rupee coin even though it is worth more.
+  10 rupees: round, two metals, a differently coloured centre inside a ring, with "10" and "TEN RUPEES".
+  20 rupees: twelve-sided (not round), two metals, a differently coloured centre inside a ring, with "20" and "TWENTY RUPEES".
+  Older and newer series of the same value differ in design; the numeral is what settles the value.
+
+Rules:
+- Answer only from what is visible in this one photo.
+- If the coin or note is too blurry, too dark, cropped, at a steep angle, or not Indian currency, then kind must be "unknown" and confidence under 50.
+- If you cannot read a numeral or match a clear design, do not guess a denomination. A wrong answer about money is worse than no answer.
+- confidence is how sure you are of the value, not how sure you are that it is currency."""
+
+
+def _currency_read_one(raw, trace):
+    """Ask the vision model about one photo. A small dict back, or None when it said nothing usable."""
+    payload = {
+        "contents": [{"role": "user", "parts": [
+            {"text": CURRENCY_PROMPT},
+            {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(raw).decode("ascii")}},
+        ]}],
+        "generationConfig": {"temperature": 0, "response_mime_type": "application/json",
+                             "maxOutputTokens": 300},
+    }
+    for model in (CURRENCY_VISION_MODEL, CURRENCY_VISION_FALLBACK):
+        if not model:
+            continue
+        url = API_BASE + "/models/" + model + ":generateContent"
+        response, kind, code = _post_json(url, payload, 30, trace, "vision:" + model)
+        if response is None:
+            if kind == "http" and code in (429, 500, 503):
+                continue
+            return None
+        try:
+            text = response["candidates"][0]["content"]["parts"][0]["text"]
+            answer = json.loads(text)
+        except Exception:
+            continue
+        try:
+            value = answer.get("value")
+            value = int(round(float(value))) if value is not None else None
+        except Exception:
+            value = None
+        return {"kind": str(answer.get("kind") or "").strip().lower(), "value": value,
+                "confidence": int(answer.get("confidence") or 0), "doubt": answer.get("doubt")}
+    return None
+
+
+def _currency_decide(answers):
+    """Two of three have to agree before a value is spoken. Anything else is 'I cannot tell'."""
+    votes = {}
+    for answer in answers:
+        if not answer:
+            continue
+        if answer["value"] in CURRENCY_WORDS and answer["confidence"] >= CURRENCY_MIN_CONFIDENCE:
+            key = (answer["kind"], answer["value"])
+            votes[key] = votes.get(key, 0) + 1
+    if not votes:
+        return None
+    (kind, value), count = max(votes.items(), key=lambda item: item[1])
+    if count >= 2:
+        return kind, value
+    return None
+
+
+CURRENCY_CANNOT_TELL = ("I cannot tell which note or coin this is. The photos did not agree, so I will not "
+                        "guess. Put the money flat on a plain table, hold the phone straight above it in good "
+                        "light, and try again.")
+
+
+@app.route("/api/currency", methods=["POST"])
+def api_currency():
+    """Three photos in, one honest answer out. Never a guess."""
+    settings = load_settings()
+    if not settings.get("site_open", True):
+        return _json({"ok": False, "message": MSG["closed"]}, 503)
+    request.max_content_length = 18 * 1024 * 1024
+    uploads = [f for f in request.files.getlist("shot") if f is not None]
+    if len(uploads) < 2:
+        return _json({"ok": False, "message": "Three photos are needed before I can answer. "
+                                              "Take another photo of the same note or coin."}, 400)
+    photos = []
+    for upload in uploads[:CURRENCY_SHOTS]:
+        raw = upload.read()
+        if not raw:
+            continue
+        if len(raw) > CURRENCY_MAX_IMAGE:
+            return _json({"ok": False, "message": "One of those photos is too large. Please take it again."}, 400)
+        photos.append(raw)
+    if len(photos) < 2:
+        return _json({"ok": False, "message": "The photos did not arrive. Please try again."}, 400)
+    trace = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(photos)) as pool:
+        answers = list(pool.map(lambda raw: _currency_read_one(raw, trace), photos))
+    decided = _currency_decide(answers)
+    if decided is None:
+        return _json({"ok": False, "message": CURRENCY_CANNOT_TELL}, 200)
+    kind, value = decided
+    words = CURRENCY_WORDS[value]
+    noun = "coin" if kind == "coin" else "note"
+    return _json({"ok": True, "kind": kind, "value": value, "words": words,
+                  "message": "That is a " + words.lower() + " " + noun + "."}, 200)
+
+
+CURRENCY_JS = r"""
+(function(){
+  var go=document.getElementById('cur-go');
+  var file=document.getElementById('cur-file');
+  var cancel=document.getElementById('cur-cancel');
+  var status=document.getElementById('currency-status');
+  var answer=document.getElementById('cur-answer');
+  var valueEl=document.getElementById('cur-value');
+  var detail=document.getElementById('cur-detail');
+  var again=document.getElementById('cur-again');
+  var fresh=document.getElementById('cur-new');
+  if(!go||!file||!status){ return; }
+  var shots=[], busy=false, lastWords='';
+  function say(text){ status.textContent=''; window.setTimeout(function(){ status.textContent=text; },40); }
+  function speak(text){
+    try{
+      if(!window.speechSynthesis){ return; }
+      window.speechSynthesis.cancel();
+      var utter=new SpeechSynthesisUtterance(text);
+      utter.lang='en-IN'; utter.rate=0.95;
+      window.speechSynthesis.speak(utter);
+    }catch(e){}
+  }
+  function reset(){
+    shots=[]; busy=false; lastWords='';
+    answer.hidden=true; valueEl.textContent=''; detail.textContent='';
+    go.hidden=false; cancel.hidden=true;
+    go.textContent='Take photo 1 of 3';
+    file.value='';
+  }
+  function label(){ go.textContent='Take photo '+Math.min(shots.length+1,3)+' of 3'; }
+  function shrink(blob, done){
+    var reader=new FileReader();
+    reader.onload=function(){
+      var image=new Image();
+      image.onload=function(){
+        var max=1000, w=image.width, h=image.height;
+        if(w>h && w>max){ h=Math.round(h*max/w); w=max; }
+        else if(h>=w && h>max){ w=Math.round(w*max/h); h=max; }
+        var canvas=document.createElement('canvas');
+        canvas.width=w; canvas.height=h;
+        canvas.getContext('2d').drawImage(image,0,0,w,h);
+        canvas.toBlob(function(out){ done(out||blob); },'image/jpeg',0.82);
+      };
+      image.onerror=function(){ done(blob); };
+      image.src=reader.result;
+    };
+    reader.onerror=function(){ done(blob); };
+    reader.readAsDataURL(blob);
+  }
+  function send(){
+    busy=true; go.hidden=true; cancel.hidden=false;
+    say('Checking the three photos. This takes a few seconds.');
+    var data=new FormData();
+    for(var i=0;i<shots.length;i++){ data.append('shot', shots[i], 'shot'+i+'.jpg'); }
+    fetch('/api/currency',{method:'POST',body:data})
+      .then(function(r){ return r.json(); })
+      .then(function(out){
+        busy=false; cancel.hidden=false;
+        answer.hidden=false;
+        if(out && out.ok){
+          valueEl.textContent='\u20B9'+out.value;
+          detail.textContent=out.message;
+          lastWords=out.message;
+          say(out.message);
+          speak(out.message);
+        }else{
+          valueEl.textContent='Cannot tell';
+          detail.textContent=(out&&out.message)||'I could not check those photos. Please try again.';
+          lastWords='';
+          say(detail.textContent);
+          speak(detail.textContent);
+        }
+      })
+      .catch(function(){
+        busy=false; cancel.hidden=false; answer.hidden=false;
+        valueEl.textContent='Cannot tell';
+        detail.textContent='The photos could not be sent. Check the connection and try again.';
+        say(detail.textContent);
+      });
+  }
+  go.addEventListener('click', function(){ if(!busy){ file.click(); } });
+  file.addEventListener('change', function(){
+    var chosen=file.files && file.files[0];
+    file.value='';
+    if(!chosen){ say('No photo was taken. Press the button when you are ready.'); return; }
+    shrink(chosen, function(blob){
+      shots.push(blob);
+      if(shots.length>=3){ go.hidden=true; cancel.hidden=false; send(); }
+      else{ label(); say('Photo '+shots.length+' taken. Take photo '+(shots.length+1)+' of the same one.'); }
+    });
+  });
+  again.addEventListener('click', function(){
+    if(lastWords){ speak(lastWords); say(lastWords); }
+  });
+  fresh.addEventListener('click', function(){ reset(); say('Ready. Take photo 1 of 3.'); });
+  cancel.addEventListener('click', function(){ reset(); say('Starting again. Take photo 1 of 3.'); });
+})();
+"""
+
+
+def currency_page(settings):
+    body = [
+        '<h2>Currency identifier</h2>',
+        tool_tabs(settings, 'currency'),
+        '<p class="aj-lead">Photograph an Indian note or coin and hear how much it is worth.</p>',
+        '<section class="aj-card"><h2 class="aj-sec">How to hold it</h2>'
+        '<p class="aj-note">Put the note or the coin flat on a plain table with nothing else around it. '
+        'Hold the phone straight above it, looking down. Bring the phone close until the money fills the '
+        'middle of the screen. Three photos are taken, so leave it where it is.</p>'
+        '<p class="aj-note">Coins are hard. When the three photos do not agree this page says it cannot tell '
+        'instead of guessing, because a wrong answer about money is worse than no answer.</p></section>',
+        '<section class="aj-card"><h2 class="aj-sec">Take the photos</h2>'
+        '<p><button class="aj-btn aj-play" type="button" id="cur-go">Take photo 1 of 3</button></p>'
+        '<input id="cur-file" type="file" accept="image/*" capture="environment" hidden>'
+        '<p><button class="aj-btn" type="button" id="cur-cancel" hidden>Start again</button></p>'
+        '</section>',
+        '<section class="aj-card" id="cur-answer" hidden><h2 class="aj-sec">The answer</h2>'
+        '<p id="cur-value" style="font-size:3.2rem;line-height:1.15;font-weight:700;margin:0.2em 0"></p>'
+        '<p class="aj-note" id="cur-detail"></p>'
+        '<p><button class="aj-btn aj-play" type="button" id="cur-again">Hear it again</button></p>'
+        '<p><button class="aj-btn" type="button" id="cur-new">Try another</button></p></section>',
+        _status('currency-status'),
+    ]
+    return (start_page(settings, 'currency', 'Currency identifier') + ''.join(body)
+            + finish_page(CURRENCY_JS))
+
+
+@app.route("/tools/currency")
+def currency_tool():
+    return view_page(currency_page)
 
 
 if __name__ == "__main__":

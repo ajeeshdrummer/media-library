@@ -150,6 +150,7 @@ DEFAULT_SETTINGS = {
     "eleven_voice": "",
     "show_projects": True,
     "show_tone": True,
+    "show_voicetext": True,
     "projects": [
         {
             "id": "photobot",
@@ -174,6 +175,7 @@ SWITCH_GROUPS = [
 
             ("show_projects", "My Projects page"),
             ("show_tone", "Tone page"),
+            ("show_voicetext", "Voice to text page"),
             ("show_engine", "Engine selector"),
         ],
     ),
@@ -2329,6 +2331,7 @@ NAV_SECTIONS = [
     ("create", "Create", "/create-cv", [
         ("cv", "/create-cv", "Create a CV"),
         ("pdfaudio", "/pdf-to-audio", "PDF to audio"),
+        ("voicetext", "/voice-to-text", "Voice to text"),
         ("quiz", "/quiz", "Quiz"),
     ]),
     ("tools", "Tools", "/tools", [
@@ -2343,7 +2346,7 @@ SECTION_LABEL = dict((key, label) for key, label, _href, _pages in NAV_SECTIONS)
 PAGE_SHORT = {"ai": "AI", "tracks": "Music", "music": "Tracks", "songs": "Songs", "radio": "Radio",
               "tones": "Tones", "rhythm": "Rhythm", "books": "Book", "kids": "Kids", "news": "News",
               "pdfbooks": "PDF", "cv": "CV", "quiz": "Quiz", "tools": "All tools", "download": "Download",
-              "help": "Help", "pdfaudio": "PDF to audio"}
+              "help": "Help", "pdfaudio": "PDF to audio", "voicetext": "Voice"}
 
 # Which section, and which page inside it, each page key belongs to. A key that is not here
 # (admin, about, feedback, developer, projects) sits outside the sections, so no tab is marked
@@ -2358,6 +2361,7 @@ PAGE_IN_SECTION = {
     "books": ("read", "books"), "pdfbooks": ("read", "pdfbooks"),
     "kids": ("read", "kids"), "news": ("read", "news"),
     "cv": ("create", "cv"), "quiz": ("create", "quiz"), "pdfaudio": ("create", "pdfaudio"),
+    "voicetext": ("create", "voicetext"),
     "tools": ("tools", "tools"), "download": ("tools", "download"),
 }
 for _tool_key in ("metronome", "tone", "tuner", "tap", "decibel", "recorder", "timer", "words",
@@ -2409,6 +2413,8 @@ def _nav(settings, here):
         top.append(_section_tab(key, label, href, key == section, "0" if key == first else "-1"))
     rows = ['<div class="aj-tabrow" role="tablist" aria-label="Site sections">' + "".join(top) + "</div>"]
     pages = SECTION_PAGES.get(section or "", [])
+    pages = [item for item in pages
+             if item[0] != "voicetext" or settings.get("show_voicetext", True)]
     if section and len(pages) > 1:
         sub = []
         for key, href, label in pages:
@@ -12261,6 +12267,251 @@ def api_pdf_text():
     return _json({"ok": True, "text": capped, "chars": chars, "used": len(capped), "note": note})
 
 
+VOICE_PROMPT = ("Write down exactly what the person says in this recording, in the language they speak. "
+                "Keep their words, spelling and line breaks as close as you can. Do not translate, "
+                "summarise, explain or add anything. If there is no clear speech in the recording, "
+                "reply with: No clear speech was found in this recording.")
+
+VOICE_TYPES = ("audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/mp3", "audio/wav",
+               "audio/x-wav", "audio/aac", "audio/flac", "audio/aiff", "audio/x-m4a")
+
+
+def voice_mime(upload):
+    """The audio type to hand the model, from the upload or its file name."""
+    given = (upload.mimetype or "").split(";")[0].strip().lower()
+    if given in VOICE_TYPES:
+        return given
+    name = (upload.filename or "").lower()
+    for suffix, mime in ((".webm", "audio/webm"), (".ogg", "audio/ogg"), (".oga", "audio/ogg"),
+                         (".mp3", "audio/mpeg"), (".wav", "audio/wav"), (".m4a", "audio/mp4"),
+                         (".mp4", "audio/mp4"), (".aac", "audio/aac"), (".flac", "audio/flac")):
+        if name.endswith(suffix):
+            return mime
+    return "audio/webm"
+
+
+@app.route("/api/transcribe", methods=["POST"])
+def api_transcribe():
+    """Take a voice note and hand back the words in it, or say why they could not be read."""
+    settings = load_settings()
+    # A recording is far bigger than the small JSON bodies the rest of the site accepts, so the
+    # size limit is raised for this one route only, and the file is checked again below.
+    request.max_content_length = 26 * 1024 * 1024
+    if not settings.get("site_open", True):
+        return _json({"ok": False, "message": MSG["closed"]}, 503)
+    if not settings.get("show_voicetext", True):
+        return _json({"ok": False, "message": "Voice to text is switched off just now."}, 403)
+    upload = request.files.get("audio")
+    if upload is None or not upload.filename:
+        return _json({"ok": False, "message": "Record a voice note or choose an audio file first."}, 400)
+    raw = upload.read()
+    if not raw:
+        return _json({"ok": False, "message": "That recording is empty."}, 400)
+    if len(raw) > 24 * 1024 * 1024:
+        return _json({"ok": False, "message": "That recording is larger than 24 MB. Please use a shorter one."}, 400)
+    if not API_KEY:
+        return _json({"ok": False, "message": ("The writing service is not set up yet, so a voice note "
+                                               "cannot be turned into words. Tell the developer to check "
+                                               "GEMINI_API_KEY.")}, 503)
+    payload = {
+        "contents": [{"role": "user", "parts": [
+            {"text": VOICE_PROMPT},
+            {"inline_data": {"mime_type": voice_mime(upload),
+                             "data": base64.b64encode(raw).decode("ascii")}},
+        ]}],
+        "generationConfig": {"temperature": 0.0},
+    }
+    trace = []
+    deadline = time.time() + 90
+    error = MSG["unknown"]
+    for model in (TEXT_MODEL, TEXT_FALLBACK_MODEL):
+        url = API_BASE + "/models/" + model + ":generateContent"
+        response, kind, code = _post_json(url, payload, _left(deadline, 90), trace, "text:transcribe:" + model)
+        if response is not None:
+            words = _text_from(response)
+            if words:
+                return _json({"ok": True, "text": words.strip(), "bytes": len(raw)})
+            error = "There were no words in that recording."
+        else:
+            error = _error_message(kind, code)
+        if kind == "http" and code in (429, 403):
+            break
+    return _json({"ok": False, "message": error}, 502)
+
+
+@app.route("/voice-to-text")
+def voice_to_text_page():
+    if not load_settings().get("show_voicetext", True):
+        return redirect(url_for("home"))
+    return view_page(voice_to_text)
+
+
+def voice_to_text(settings):
+    parts = [start_page(settings, 'voicetext', 'Voice to text'),
+             '<h2>Voice to text</h2>',
+             '<p class="aj-hint">Record a voice note, or choose an audio file, and the words are written '
+             'out below. Nothing is kept: the recording is used once and thrown away.</p>',
+             '<section class="aj-card">',
+             '<h3>Record a voice note</h3>',
+             '<p class="aj-hint">Press Start recording, speak, then press Stop. Keep this page open while '
+             'it writes the words.</p>',
+             '<div class="aj-pdf-partrow">',
+             '<button class="aj-btn aj-play" id="vt-start" type="button">Start recording</button>',
+             '<button class="aj-btn aj-contact" id="vt-stop" type="button" disabled>Stop recording</button>',
+             '</div>',
+             '<p class="aj-note aj-music-status" id="vt-status" role="status" aria-live="polite" '
+             'aria-atomic="true"></p>',
+             '</section>',
+             '<section class="aj-card">',
+             '<h3>Or choose an audio file</h3>',
+             '<label for="vt-file">Audio file</label>',
+             '<input id="vt-file" type="file" accept="audio/*,.m4a,.webm,.mp3,.wav,.ogg">',
+             '<p class="aj-hint">A recording from your phone, a voice note sent to you, or a sound file. '
+             'Up to 24 MB.</p>',
+             '</section>',
+             '<section class="aj-card" id="vt-text-card" hidden>',
+             '<h3>The words</h3>',
+             '<p class="aj-hint">You can fix anything the writing got wrong before you copy it.</p>',
+             '<label for="vt-text">What was said</label>',
+             '<textarea id="vt-text" rows="10"></textarea>',
+             '<div class="aj-pdf-partrow">',
+             '<button class="aj-btn aj-contact" id="vt-copy" type="button">Copy the words</button>',
+             '<a class="aj-btn aj-play" id="vt-download" href="#" download="voice-note.txt">'
+             'Download as a text file</a>',
+             '</div>',
+             '</section>',
+             '<noscript><p class="aj-note">This page needs JavaScript to record and to write out the words.</p></noscript>']
+    return ''.join(parts) + finish_page(VOICE_TO_TEXT_JS)
+
+
+VOICE_TO_TEXT_JS = """
+(function(){
+  var startButton=document.getElementById('vt-start');
+  var stopButton=document.getElementById('vt-stop');
+  var fileInput=document.getElementById('vt-file');
+  var status=document.getElementById('vt-status');
+  var textCard=document.getElementById('vt-text-card');
+  var textBox=document.getElementById('vt-text');
+  var copyButton=document.getElementById('vt-copy');
+  var downloadLink=document.getElementById('vt-download');
+  if(!startButton) return;
+  var recorder=null, chunks=[], startedAt=0;
+
+  function say(text){ status.textContent=text; }
+
+  function pickType(){
+    var choices=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg'];
+    if(!window.MediaRecorder || !MediaRecorder.isTypeSupported){ return ''; }
+    for(var i=0;i<choices.length;i++){
+      if(MediaRecorder.isTypeSupported(choices[i])){ return choices[i]; }
+    }
+    return '';
+  }
+
+  function showWords(words){
+    textBox.value=words;
+    textCard.hidden=false;
+    var blob=new Blob([words],{type:'text/plain;charset=utf-8'});
+    downloadLink.href=URL.createObjectURL(blob);
+    textBox.focus();
+  }
+
+  function send(blob, name){
+    var form=new FormData();
+    form.append('audio', blob, name);
+    say('Writing out the words...');
+    return fetch('/api/transcribe',{method:'POST',body:form}).then(function(response){
+      return response.json();
+    }).then(function(data){
+      if(!data.ok){
+        say(data.message||'The words could not be written out.');
+        return;
+      }
+      showWords(data.text);
+      say('The words are ready below.');
+    }).catch(function(){
+      say('The recording could not be sent. Check the connection and try again.');
+    });
+  }
+
+  startButton.addEventListener('click',function(){
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder){
+      say('This browser cannot record. Use the audio file choice below instead.');
+      return;
+    }
+    startButton.disabled=true;
+    say('Asking for the microphone...');
+    navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
+      var type=pickType();
+      try{
+        recorder=type ? new MediaRecorder(stream,{mimeType:type}) : new MediaRecorder(stream);
+      }catch(e){
+        recorder=null;
+      }
+      if(!recorder){
+        stream.getTracks().forEach(function(track){ track.stop(); });
+        startButton.disabled=false;
+        say('This browser cannot record. Use the audio file choice below instead.');
+        return;
+      }
+      chunks=[];
+      recorder.addEventListener('dataavailable',function(event){
+        if(event.data && event.data.size){ chunks.push(event.data); }
+      });
+      recorder.addEventListener('stop',function(){
+        stream.getTracks().forEach(function(track){ track.stop(); });
+        stopButton.disabled=true;
+        startButton.disabled=false;
+        var blob=new Blob(chunks,{type:recorder.mimeType||'audio/webm'});
+        chunks=[];
+        recorder=null;
+        if(!blob.size){
+          say('Nothing was recorded. Press Start recording and try again.');
+          return;
+        }
+        var seconds=Math.round((Date.now()-startedAt)/1000);
+        say('Recorded '+seconds+' seconds. Writing out the words...');
+        send(blob,'voice-note.webm');
+      });
+      recorder.start();
+      startedAt=Date.now();
+      stopButton.disabled=false;
+      say('Recording now. Press Stop when you are done.');
+    }).catch(function(){
+      startButton.disabled=false;
+      say('The microphone was not allowed. Allow it in the browser, or use the audio file choice below.');
+    });
+  });
+
+  stopButton.addEventListener('click',function(){
+    if(recorder && recorder.state!=='inactive'){ recorder.stop(); }
+  });
+
+  fileInput.addEventListener('change',function(){
+    var file=fileInput.files&&fileInput.files[0];
+    if(!file){ return; }
+    if(file.size>24*1024*1024){
+      say('That file is larger than 24 MB. Please use a shorter one.');
+      return;
+    }
+    send(file, file.name||'voice-note');
+  });
+
+  copyButton.addEventListener('click',function(){
+    var words=textBox.value;
+    if(!words){ return; }
+    function done(){ say('The words are copied.'); }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(words).then(done).catch(function(){ textBox.select(); say('Select the words and copy them with your keyboard.'); });
+      return;
+    }
+    textBox.select();
+    say('Select the words and copy them with your keyboard.');
+  });
+})();
+"""
+
+
 @app.route("/pdf-to-audio")
 def pdf_to_audio_page():
     return view_page(pdf_to_audio)
@@ -12814,7 +13065,7 @@ SITEMAP_PAGES = [
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
     '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
-    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/quiz', '/about', '/developer', '/projects', '/feedback',
+    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/about', '/developer', '/projects', '/feedback',
 ]
 if PDF_TOOLS_ON:
     SITEMAP_PAGES.insert(SITEMAP_PAGES.index('/tools/images') + 1, '/tools/pdf')
@@ -12828,6 +13079,8 @@ def sitemap():
         hidden.add('/projects')
     if not live.get('show_tone', True):
         hidden.add('/tone')
+    if not live.get('show_voicetext', True):
+        hidden.add('/voice-to-text')
     rows = ''.join('<url><loc>' + esc(SITE_URL + ('' if path == '/' else path)) + '</loc></url>'
                    for path in SITEMAP_PAGES if path not in hidden)
     body = ('<?xml version="1.0" encoding="UTF-8"?>'

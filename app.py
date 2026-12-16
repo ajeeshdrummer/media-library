@@ -294,6 +294,18 @@ INDICF5_MAX_CHARS = 300
 INDICF5_TIMEOUT = 120.0
 DEVELOPER_BUDGET = 200.0
 HF_TOKEN = clean_secret(os.environ.get("HF_TOKEN"))
+
+# Settings and counts live in the repository, not only in the instance's temp file. A
+# serverless instance loses /tmp when it is recycled, so without this a switch flipped in
+# the admin panel could revert by itself, and two instances at once could disagree.
+AJ_GITHUB_TOKEN = clean_secret(os.environ.get("AJ_GITHUB_TOKEN"))
+AJ_REPO = (os.environ.get("AJ_SETTINGS_REPO") or "ajeeshdrummer/media-library").strip()
+AJ_BRANCH = (os.environ.get("AJ_SETTINGS_BRANCH") or "main").strip()
+AJ_SETTINGS_FILE = "settings.json"
+AJ_USAGE_FILE = "usage.json"
+AJ_GITHUB_API = (os.environ.get("AJ_GITHUB_API") or "https://api.github.com").rstrip("/")
+AJ_CACHE_SECONDS = 60.0
+AJ_USAGE_COMMIT_SECONDS = 300.0
 def _indicf5_headers():
     headers = {"Content-Type": "application/json"}
     if HF_TOKEN:
@@ -6929,6 +6941,9 @@ def load_settings():
             settings = _merge_settings(settings, json.loads(raw))
         except Exception:
             pass
+    committed = _repo_cached(AJ_SETTINGS_FILE, _aj_settings_cache)
+    if isinstance(committed, dict):
+        settings = _merge_settings(settings, committed)
     try:
         with open(SETTINGS_PATH, "r", encoding="utf-8") as handle:
             settings = _merge_settings(settings, json.load(handle))
@@ -6937,15 +6952,99 @@ def load_settings():
     return _clean_settings(settings)
 
 
+_aj_cache_lock = threading.Lock()
+_aj_settings_cache = {"at": 0.0, "values": None}
+_aj_usage_cache = {"at": 0.0, "values": None}
+_aj_usage_commit = {"at": 0.0, "busy": False}
+
+
+def _repo_headers():
+    return {"Authorization": "Bearer " + AJ_GITHUB_TOKEN,
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "AJ-Library"}
+
+
+def _repo_read(name, timeout=3.0):
+    """One JSON file from the repo, with the sha it has now. (None, None) when unreadable."""
+    if not AJ_GITHUB_TOKEN:
+        return None, None
+    url = AJ_GITHUB_API + "/repos/" + AJ_REPO + "/contents/" + name + "?ref=" + AJ_BRANCH
+    try:
+        request_obj = urllib.request.Request(url, headers=_repo_headers())
+        with urllib.request.urlopen(request_obj, timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8", "replace"))
+        return json.loads(base64.b64decode(payload.get("content") or b"").decode("utf-8", "replace")), payload.get("sha")
+    except Exception:                                # noqa: BLE001 - no token, no file, no network
+        return None, None
+
+
+def _repo_write(name, values, message, timeout=6.0):
+    """Commit one JSON file. True only when GitHub confirmed it.
+
+    Two people can save at the same moment, so a rejected sha is re-read once and retried.
+    """
+    if not AJ_GITHUB_TOKEN:
+        return False
+    _current, sha = _repo_read(name, timeout=timeout)
+    for attempt in (0, 1):
+        body = {"message": message, "branch": AJ_BRANCH,
+                "content": base64.b64encode(json.dumps(values, ensure_ascii=False, indent=2).encode("utf-8")).decode("ascii")}
+        if sha:
+            body["sha"] = sha
+        url = AJ_GITHUB_API + "/repos/" + AJ_REPO + "/contents/" + name
+        try:
+            request_obj = urllib.request.Request(
+                url, data=json.dumps(body).encode("utf-8"), method="PUT", headers=_repo_headers())
+            with urllib.request.urlopen(request_obj, timeout=timeout) as response:
+                answer = json.loads(response.read().decode("utf-8", "replace"))
+            return bool((answer.get("content") or {}).get("sha"))
+        except urllib.error.HTTPError as exc:
+            if exc.code in (409, 422) and attempt == 0:
+                _current, sha = _repo_read(name, timeout=timeout)
+                continue
+            return False
+        except Exception:                            # noqa: BLE001 - a slow or missing GitHub
+            return False
+    return False
+
+
+def _repo_cached(name, cache):
+    """The committed file, refreshed at most once a minute so a page load is not a GitHub call."""
+    with _aj_cache_lock:
+        if cache["values"] is not None and (time.time() - cache["at"]) < AJ_CACHE_SECONDS:
+            return cache["values"]
+        kept = cache["values"]
+    values, _sha = _repo_read(name)
+    if values is not None:
+        with _aj_cache_lock:
+            cache["values"] = values
+            cache["at"] = time.time()
+        return values
+    return kept
+
+
 def save_settings(values):
-    """Write settings for this running server. Returns True when the file was written."""
+    """Save the settings for this instance, and commit them so they outlive it.
+
+    Returns "repo" when the commit landed, "instance" when only the temp file could be
+    written (no token set up), and "failed" when the commit was refused. The admin page
+    says which of those happened; it must never claim a save that did not happen.
+    """
     payload = json.dumps(values, ensure_ascii=False, indent=2)
+    local_ok = True
     try:
         with open(SETTINGS_PATH, "w", encoding="utf-8") as handle:
             handle.write(payload)
-        return True
-    except Exception:
-        return False
+    except Exception:                                # noqa: BLE001
+        local_ok = False
+    if not AJ_GITHUB_TOKEN:
+        return "instance" if local_ok else "failed"
+    if _repo_write(AJ_SETTINGS_FILE, values, "settings: saved from the admin panel"):
+        with _aj_cache_lock:
+            _aj_settings_cache["values"] = values
+            _aj_settings_cache["at"] = time.time()
+        return "repo"
+    return "failed"
 
 
 def permanent_line(values):
@@ -7075,9 +7174,14 @@ def read_usage():
         with open(USAGE_PATH, "r", encoding="utf-8") as handle:
             stored = json.load(handle)
     except Exception:
-        return data
+        stored = None
     if not isinstance(stored, dict):
-        return data
+        stored = {}
+    # The committed counts are what every instance shares. Take the larger number of the
+    # two, so a fresh instance never reports fewer speeches than the repo already knows.
+    committed = _repo_cached(AJ_USAGE_FILE, _aj_usage_cache)
+    if isinstance(committed, dict):
+        stored = _merge_counts(stored, committed)
     data["total"] = int(stored.get("total") or 0)
     data["downloads"] = int(stored.get("downloads") or 0)
     data["visits_total"] = int(stored.get("visits_total") or 0)
@@ -7100,12 +7204,74 @@ def read_usage():
     return data
 
 
+def _merge_counts(local, committed):
+    """Two copies of the same counts, merged so neither copy loses a speech."""
+    merged = dict(local)
+    for key in ("total", "count", "visits_total", "visits_today", "downloads"):
+        try:
+            merged[key] = max(int(local.get(key) or 0), int(committed.get(key) or 0))
+        except Exception:                            # noqa: BLE001 - a bad value is no value
+            merged[key] = int(local.get(key) or 0)
+    if local.get("day") and committed.get("day") and local.get("day") != committed.get("day"):
+        # A day that has turned over starts again from today's own numbers.
+        merged["count"] = int(local.get("count") or 0)
+        merged["visits_today"] = int(local.get("visits_today") or 0)
+    for field in ("by_lang",):
+        combined = {}
+        for source in (committed.get(field) or {}, local.get(field) or {}):
+            if isinstance(source, dict):
+                for name, value in source.items():
+                    try:
+                        combined[str(name)] = max(int(combined.get(str(name), 0)), int(value))
+                    except Exception:            # noqa: BLE001
+                        continue
+        merged[field] = combined
+    rows = {}
+    for source in (local.get("log") or [], committed.get("log") or []):
+        for row in source:
+            if isinstance(row, dict) and row.get("t"):
+                rows[row.get("t")] = row
+    merged["log"] = sorted(rows.values(), key=lambda row: str(row.get("t")), reverse=True)[:50]
+    merged["day"] = local.get("day") or committed.get("day") or today_key()
+    return merged
+
+
+def _commit_counts():
+    with _aj_cache_lock:
+        if _aj_usage_commit["busy"]:
+            return
+        _aj_usage_commit["busy"] = True
+    try:
+        try:
+            with open(USAGE_PATH, "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+        except Exception:                            # noqa: BLE001
+            return
+        if isinstance(data, dict):
+            _repo_write(AJ_USAGE_FILE, data, "counts: save the speech counts", timeout=8.0)
+    finally:
+        with _aj_cache_lock:
+            _aj_usage_commit["busy"] = False
+            _aj_usage_commit["at"] = time.time()
+
+
 def write_usage(data):
     try:
         with open(USAGE_PATH, "w", encoding="utf-8") as handle:
             json.dump(data, handle)
     except Exception:
         pass
+    # A commit per press of Play would be a commit per visitor, so the counts go to the
+    # repo at most every five minutes. The cost is that a few minutes can be lost when an
+    # instance dies; the admin page says so rather than pretending the number is exact.
+    if AJ_GITHUB_TOKEN:
+        with _aj_cache_lock:
+            due = (time.time() - _aj_usage_commit["at"]) >= AJ_USAGE_COMMIT_SECONDS
+        if due:
+            try:
+                threading.Thread(target=_commit_counts, daemon=True).start()
+            except RuntimeError:
+                pass
     return data
 
 
@@ -15119,6 +15285,8 @@ def _usage_block(usage):
         parts.append("</ul>\n")
     else:
         parts.append('<p class="aj-note">No speeches yet.</p>\n')
+    parts.append('<p class="aj-hint">These counts are saved to the site\'s own repository at most '
+                 'every five minutes, so the last few minutes may not be counted yet.</p>\n')
     return "".join(parts)
 
 
@@ -15200,8 +15368,12 @@ def admin_settings_page(settings, saved=False, write_ok=True, tab="site"):
     parts.append("</div>\n")
 
     if saved:
-        message = ("Saved. These settings apply to this instance." if write_ok
-                   else "Could not save your changes. Please try again.")
+        if write_ok == "repo":
+            message = "Saved. This applies everywhere within a minute."
+        elif write_ok == "instance":
+            message = "Saved on this server only. It will not survive a restart until the site has its token."
+        else:
+            message = "Nothing was saved. The site is still using the last settings that worked. Please try again."
     else:
         message = ""
     parts.append('<div class="aj-save-status" id="aj-save-status" role="status" aria-live="polite">'
@@ -20721,7 +20893,7 @@ def admin():
         notice = "You are logged out." if request.args.get("loggedout") == "1" else ""
         return Response(admin_login_page(notice=notice), mimetype="text/html; charset=utf-8")
     saved = request.args.get("saved") == "1"
-    write_ok = request.args.get("stored") != "0"
+    write_ok = {"2": "repo", "1": "instance", "0": "failed"}.get(request.args.get("stored") or "", "repo")
     tab = (request.args.get("tab") or "site").strip()
     if tab not in ADMIN_TAB_KEYS:
         tab = "site"
@@ -20783,11 +20955,11 @@ def admin_save():
             if value or key not in ("eleven_key", "azure_key"):
                 current[key] = value
     current = _clean_settings(current)
-    stored = save_settings(current)
+    state = save_settings(current)
     tab = (request.form.get("tab") or "site").strip()
     if tab not in ADMIN_TAB_KEYS:
         tab = "site"
-    return redirect(url_for("admin", saved=1, stored=1 if stored else 0, tab=tab))
+    return redirect(url_for("admin", saved=1, stored={"repo": 2, "instance": 1}.get(state, 0), tab=tab))
 
 
 @app.route("/admin/projects/save", methods=["POST"])
@@ -20807,8 +20979,9 @@ def admin_projects_save():
         updated.append(row)
     current["projects"] = updated
     current = _clean_settings(current)
-    save_settings(current)
-    return redirect(url_for("admin", saved=1, tab="pages") + "#projects")
+    state = save_settings(current)
+    return redirect(url_for("admin", saved=1, stored={"repo": 2, "instance": 1}.get(state, 0),
+                            tab="pages") + "#projects")
 
 
 @app.route("/admin/projects/add", methods=["POST"])
@@ -20831,8 +21004,11 @@ def admin_projects_add():
             }
         )
         current = _clean_settings(current)
-        save_settings(current)
-    return redirect(url_for("admin", saved=1, tab="pages") + "#projects")
+        state = save_settings(current)
+        if state != "repo":
+            return redirect(url_for("admin", saved=1, stored={"repo": 2, "instance": 1}.get(state, 0),
+                                    tab="pages") + "#projects")
+    return redirect(url_for("admin", saved=1, stored=2, tab="pages") + "#projects")
 
 
 @app.route("/admin/projects/delete", methods=["POST"])
@@ -20842,8 +21018,9 @@ def admin_projects_delete():
     current = load_settings()
     target = (request.form.get("id") or "").strip()
     current["projects"] = [p for p in current.get("projects") or [] if p.get("id") != target]
-    save_settings(current)
-    return redirect(url_for("admin", saved=1, tab="pages") + "#projects")
+    state = save_settings(current)
+    return redirect(url_for("admin", saved=1, stored={"repo": 2, "instance": 1}.get(state, 0),
+                            tab="pages") + "#projects")
 
 
 if __name__ == "__main__":

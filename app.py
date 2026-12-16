@@ -21658,6 +21658,29 @@ CURRENCY_CANNOT_TELL = ("I cannot tell which note or coin this is. The photos di
                         "light, and try again.")
 
 
+CURRENCY_BUSY = ("The money reader is busy right now, so I cannot check this photo. Try again in a "
+                  "moment, or take three photos instead.")
+CURRENCY_ML_BUSY = ("\u0d38\u0d47\u0d35\u0d28\u0d02 \u0d07\u0d2a\u0d4d\u0d2a\u0d4b\u0d7e "
+                    "\u0d24\u0d3f\u0d30\u0d15\u0d4d\u0d15\u0d3f\u0d32\u0d3e\u0d23\u0d4d. "
+                    "\u0d05\u0d32\u0d4d\u0d2a\u0d38\u0d2e\u0d2f\u0d02 "
+                    "\u0d15\u0d34\u0d3f\u0d1e\u0d4d\u0d31\u0d3f\u0d1f\u0d4d "
+                    "\u0d35\u0d40\u0d23\u0d4d\u0d1f\u0d41\u0d02 "
+                    "\u0d36\u0d4d\u0d30\u0d2e\u0d3f\u0d15\u0d4d\u0d15\u0d41\u0d15.")
+
+
+def _currency_answer(kind, value):
+    """The one shape both routes return when the value is settled."""
+    words = CURRENCY_WORDS[value]
+    noun = "coin" if kind == "coin" else "note"
+    spoken_ml = ("\u0d07\u0d24\u0d4d " + CURRENCY_ML_WORDS[value] + " "
+                 + (CURRENCY_ML_COIN if kind == "coin" else CURRENCY_ML_NOTE) + " "
+                 + CURRENCY_ML_IS + ".")
+    return {"ok": True, "busy": False, "kind": kind, "value": value, "words": words,
+            "message": "That is " + CURRENCY_ONE_WORD[value] + " " + noun + ". It is worth "
+                       + words.lower() + ".",
+            "spoken_ml": spoken_ml}
+
+
 @app.route("/api/currency", methods=["POST"])
 def api_currency():
     """Three photos in, one honest answer out. Never a guess."""
@@ -21687,15 +21710,40 @@ def api_currency():
         return _json({"ok": False, "message": CURRENCY_CANNOT_TELL,
                       "spoken_ml": CURRENCY_ML_CANNOT_TELL}, 200)
     kind, value = decided
-    words = CURRENCY_WORDS[value]
-    noun = "coin" if kind == "coin" else "note"
-    one = CURRENCY_ONE_WORD[value]
-    spoken_ml = ("\u0d07\u0d24\u0d4d " + CURRENCY_ML_WORDS[value] + " "
-                 + (CURRENCY_ML_COIN if kind == "coin" else CURRENCY_ML_NOTE) + " "
-                 + CURRENCY_ML_IS + ".")
-    return _json({"ok": True, "kind": kind, "value": value, "words": words,
-                  "message": "That is " + one + " " + noun + ". It is worth " + words.lower() + ".",
-                  "spoken_ml": spoken_ml}, 200)
+    return _json(_currency_answer(kind, value), 200)
+
+
+@app.route("/api/currency/live", methods=["POST"])
+def api_currency_live():
+    """One frame from the live camera.
+
+    One frame on its own is not trusted: the page keeps asking, and only speaks when two
+    frames in a row name the same value. This route reports what this one frame said, plus
+    whether the model was too busy to answer at all.
+    """
+    settings = load_settings()
+    if not settings.get("site_open", True):
+        return _json({"ok": False, "busy": False, "value": None, "message": MSG["closed"]}, 503)
+    request.max_content_length = 6 * 1024 * 1024
+    upload = request.files.get("frame")
+    if upload is None:
+        return _json({"ok": False, "busy": False, "value": None,
+                      "message": "No photo arrived."}, 400)
+    raw = upload.read()
+    if not raw or len(raw) > CURRENCY_MAX_IMAGE:
+        return _json({"ok": False, "busy": False, "value": None,
+                      "message": "That frame did not arrive properly."}, 400)
+    trace = []
+    answer = _currency_read_one(raw, trace)
+    if answer is None:
+        busy = any(row.get("status") in (429, 500, 503) for row in trace)
+        return _json({"ok": False, "busy": busy, "value": None,
+                      "message": CURRENCY_BUSY if busy else CURRENCY_CANNOT_TELL,
+                      "spoken_ml": CURRENCY_ML_BUSY if busy else CURRENCY_ML_CANNOT_TELL}, 200)
+    if answer["value"] in CURRENCY_WORDS and answer["confidence"] >= CURRENCY_MIN_CONFIDENCE:
+        return _json(_currency_answer(answer["kind"], answer["value"]), 200)
+    return _json({"ok": False, "busy": False, "value": None, "message": CURRENCY_CANNOT_TELL,
+                  "spoken_ml": CURRENCY_ML_CANNOT_TELL}, 200)
 
 
 CURRENCY_JS = r"""
@@ -21742,6 +21790,7 @@ CURRENCY_JS = r"""
       window.speechSynthesis.speak(utter);
     }catch(e){}
   }
+  window.AJCurrencySpeak=speak;
   function reset(){
     shots=[]; busy=false; lastSaid={en:'',ml:''};
     answer.hidden=true; valueEl.textContent=''; detail.textContent='';
@@ -21820,18 +21869,185 @@ CURRENCY_JS = r"""
 """
 
 
+CURRENCY_LIVE_JS = r"""
+(function(){
+  var startBtn=document.getElementById('cur-live-start');
+  var stopBtn=document.getElementById('cur-live-stop');
+  var video=document.getElementById('cur-video');
+  var wrap=document.getElementById('cur-live-video-wrap');
+  var status=document.getElementById('currency-status');
+  var answer=document.getElementById('cur-answer');
+  var valueEl=document.getElementById('cur-value');
+  var detail=document.getElementById('cur-detail');
+  var photoBtn=document.getElementById('cur-go');
+  if(!startBtn||!video||!status){ return; }
+  var ML={
+    starting:'ക്യാമറ തുടങ്ങുന്നു.',
+    hold:'നോട്ടോ നാണയമോ ക്യാമറയുടെ മുന്നിൽ പിടിച്ച് അനങ്ങാതെ നിർത്തുക.',
+    still:'ഞാൻ ഇപ്പോഴും നോക്കുന്നു. അനങ്ങാതെ പിടിക്കുക.',
+    failed:'ക്യാമറ തുറക്കാനായില്ല. താഴെയുള്ള ഫോട്ടോ ബട്ടൺ ഉപയോഗിക്കുക.',
+    busy:'സേവനം ഇപ്പോൾ തിരക്കിലാണ്. താഴെയുള്ള ഫോട്ടോ ബട്ടൺ ഉപയോഗിക്കുക.',
+    slow:'ഒരു മിനിറ്റ് നോക്കിയിട്ടും വ്യക്തമായില്ല. ഫോട്ടോ ബട്ടൺ ഉപയോഗിച്ച് മൂന്ന് ഫോട്ടോ എടുക്കുക.'
+  };
+  var stream=null, timer=0, startedAt=0, lastReassure=0, lastValue=null, streak=0, busyStreak=0;
+  function say(text){ status.textContent=''; window.setTimeout(function(){ status.textContent=text; },40); }
+  function speak(english, malayalam){
+    if(window.AJCurrencySpeak){ window.AJCurrencySpeak(english, malayalam); }
+  }
+  function announce(english, malayalam){ say(english); speak(english, malayalam); }
+  function stopStream(){
+    if(timer){ window.clearTimeout(timer); timer=0; }
+    if(stream){
+      try{ stream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){}
+      stream=null;
+    }
+    try{ video.pause(); video.srcObject=null; }catch(e){}
+    wrap.hidden=true; startBtn.hidden=false; stopBtn.hidden=true;
+  }
+  function fail(){
+    stopStream();
+    announce('The camera could not be started. Use the photo button below instead, and take three photos.',
+             ML.failed);
+    if(photoBtn){ try{ photoBtn.focus(); }catch(e){} }
+  }
+  function show(out){
+    stopStream();
+    answer.hidden=false;
+    valueEl.textContent='\u20B9'+out.value;
+    detail.textContent=out.message;
+    announce(out.message, out.spoken_ml||'');
+    try{ answer.scrollIntoView({block:'nearest'}); }catch(e){}
+  }
+  function giveUp(english, malayalam){
+    stopStream();
+    answer.hidden=false;
+    valueEl.textContent='Cannot tell';
+    detail.textContent=english;
+    announce(english, malayalam);
+    if(photoBtn){ try{ photoBtn.focus(); }catch(e){} }
+  }
+  function grab(){
+    if(!video.videoWidth){ return null; }
+    var max=800, w=video.videoWidth, h=video.videoHeight;
+    if(w>h && w>max){ h=Math.round(h*max/w); w=max; }
+    else if(h>=w && h>max){ w=Math.round(w*max/h); h=max; }
+    var canvas=document.createElement('canvas');
+    canvas.width=w; canvas.height=h;
+    canvas.getContext('2d').drawImage(video,0,0,w,h);
+    return canvas;
+  }
+  function tick(){
+    if(!stream){ return; }
+    if(Date.now()-startedAt>60000){
+      giveUp('I looked for a minute and could not be sure. Use the photo button below and take three photos.',
+             ML.slow);
+      return;
+    }
+    var canvas=grab();
+    if(!canvas){ timer=window.setTimeout(tick,500); return; }
+    canvas.toBlob(function(blob){
+      if(!stream){ return; }
+      if(!blob){ timer=window.setTimeout(tick,900); return; }
+      var data=new FormData();
+      data.append('frame', blob, 'frame.jpg');
+      fetch('/api/currency/live',{method:'POST',body:data})
+        .then(function(r){ return r.json(); })
+        .then(function(out){
+          if(!stream){ return; }
+          if(out && out.busy){
+            busyStreak++;
+            if(busyStreak>=3){
+              giveUp('The money reader is busy right now. Use the photo button below, or try again in a moment.',
+                     ML.busy);
+              return;
+            }
+            timer=window.setTimeout(tick,6000); return;
+          }
+          busyStreak=0;
+          if(out && out.ok && out.value){
+            if(out.value===lastValue){ streak++; } else { lastValue=out.value; streak=1; }
+            if(streak>=2){ show(out); return; }
+          }else{
+            lastValue=null; streak=0;
+          }
+          var now=Date.now();
+          if(now-lastReassure>9000){
+            lastReassure=now;
+            announce('Still looking. Hold it still, with the money filling the middle of the picture.',
+                     ML.still);
+          }
+          timer=window.setTimeout(tick,3000);
+        })
+        .catch(function(){
+          if(!stream){ return; }
+          timer=window.setTimeout(tick,5000);
+        });
+    },'image/jpeg',0.8);
+  }
+  function start(){
+    if(stream){ return; }
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ fail(); return; }
+    announce('Starting the camera.', ML.starting);
+    navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}, audio:false})
+      .then(function(s){
+        stream=s;
+        try{ video.srcObject=s; }catch(e){ video.srcObject=s; }
+        var playing=video.play();
+        if(playing && playing.catch){ playing.catch(function(){}); }
+        wrap.hidden=false; startBtn.hidden=true; stopBtn.hidden=false;
+        startedAt=Date.now(); lastReassure=0; lastValue=null; streak=0; busyStreak=0;
+        answer.hidden=true; valueEl.textContent=''; detail.textContent='';
+        announce('Camera on. Hold the note or coin in front of the camera and keep it still. I will tell you when I know.',
+                 ML.hold);
+        timer=window.setTimeout(tick,1200);
+      })
+      .catch(function(){ fail(); });
+  }
+  startBtn.addEventListener('click', start);
+  stopBtn.addEventListener('click', function(){
+    stopStream();
+    announce('Camera stopped.', 'ക്യാമറ നിർത്തി.');
+  });
+  document.addEventListener('visibilitychange', function(){
+    if(document.hidden && stream){ stopStream(); }
+  });
+  // If the camera was allowed on an earlier visit, open it straight away, which is what he
+  // asked for. Without that permission the button asks for it, because a permission prompt
+  // with no warning is a bad way to start.
+  try{
+    if(navigator.permissions && navigator.permissions.query){
+      navigator.permissions.query({name:'camera'}).then(function(state){
+        if(state && state.state==='granted'){ start(); }
+      }).catch(function(){});
+    }
+  }catch(e){}
+})();
+"""
+
+
 def currency_page(settings):
     body = [
         '<h2>Currency identifier</h2>',
         tool_tabs(settings, 'currency'),
         '<p class="aj-lead">Photograph an Indian note or coin and hear how much it is worth.</p>',
         '<section class="aj-card"><h2 class="aj-sec">How to hold it</h2>'
-        '<p class="aj-note">Put the note or the coin flat on a plain table with nothing else around it. '
-        'Hold the phone straight above it, looking down. Bring the phone close until the money fills the '
-        'middle of the screen. Three photos are taken, so leave it where it is.</p>'
-        '<p class="aj-note">Coins are hard. When the three photos do not agree this page says it cannot tell '
-        'instead of guessing, because a wrong answer about money is worse than no answer.</p></section>',
-        '<section class="aj-card"><h2 class="aj-sec">Take the photos</h2>'
+        '<p class="aj-note">Hold the note or the coin in front of the camera, or flat on a plain table with '
+        'the phone straight above it looking down. Either way the money should fill the middle of the '
+        'picture, in good light, and it should stay still.</p>'
+        '<p class="aj-note">Coins are hard. This page says it cannot tell instead of guessing, because a '
+        'wrong answer about money is worse than no answer.</p></section>',
+        '<section class="aj-card"><h2 class="aj-sec">Look at it with the camera</h2>'
+        '<p class="aj-note">The camera looks by itself, over and over, and says the value only when two '
+        'looks in a row agree. Nothing is saved and no photo is kept.</p>'
+        '<p><button class="aj-btn aj-play" type="button" id="cur-live-start">Start the camera</button></p>'
+        '<div id="cur-live-video-wrap" hidden>'
+        '<video id="cur-video" playsinline muted autoplay aria-hidden="true" '
+        'style="display:block;width:100%;max-width:320px;border-radius:12px"></video></div>'
+        '<p><button class="aj-btn" type="button" id="cur-live-stop" hidden>Stop the camera</button></p>'
+        '</section>',
+        '<section class="aj-card"><h2 class="aj-sec">Or take three photos</h2>'
+        '<p class="aj-note">This works without the camera staying on: three photos of the same note or coin, '
+        'and the value is given when two of the three agree.</p>'
         '<p><button class="aj-btn aj-play" type="button" id="cur-go">Take photo 1 of 3</button></p>'
         '<input id="cur-file" type="file" accept="image/*" capture="environment" hidden>'
         '<p><button class="aj-btn" type="button" id="cur-cancel" hidden>Start again</button></p>'
@@ -21844,7 +22060,7 @@ def currency_page(settings):
         _status('currency-status'),
     ]
     return (start_page(settings, 'currency', 'Currency identifier') + ''.join(body)
-            + finish_page(CURRENCY_JS))
+            + finish_page(CURRENCY_JS + CURRENCY_LIVE_JS))
 
 
 @app.route("/tools/currency")

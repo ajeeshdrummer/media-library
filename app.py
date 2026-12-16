@@ -221,6 +221,20 @@ TEXT_FIELDS = [
 ]
 
 SWITCH_KEYS = [item for _group, items in SWITCH_GROUPS for item in items]
+SWITCH_LABELS = dict(SWITCH_KEYS)
+
+# The admin panel is split into tabs so one screen holds one job. The order here is the
+# order he sees across the top. Advanced is admin-only work: the switches and values that
+# can hide or break a page, kept out of the everyday tabs.
+ADMIN_TABS = [
+    ("site", "Site"),
+    ("speech", "Speech"),
+    ("pages", "Pages"),
+    ("usage", "Usage"),
+    ("advanced", "Advanced"),
+    ("backup", "Backup"),
+]
+ADMIN_TAB_KEYS = [key for key, _label in ADMIN_TABS]
 TEXT_KEYS = [(key, label) for key, label, _hint in TEXT_FIELDS]
 TEXT_HINTS = dict((key, hint) for key, _label, hint in TEXT_FIELDS)
 
@@ -1207,19 +1221,50 @@ body{margin:0;background:#000;color:#fff;font-family:system-ui,-apple-system,"Se
    its own name in words. */
 /* One accent for headings, the header rule and section names: teal. Yellow is kept for
    actions, so a button always means "this does something". */
-body{--accent:#4FE0D8;--action:#FFD400}
+/* One place for every colour, size and gap. Pages use these names, so nothing drifts. */
+:root{
+  --ink:#000000;
+  --surface:#0C0C0C;
+  --surface-2:#101820;
+  --surface-3:#171B24;
+  --line:#242424;
+  --line-strong:#5A6B80;
+  --text:#F2F5F9;
+  --text-muted:#A9BCD0;
+  --text-dim:#8A9AAB;
+  --accent:#4FE0D8;
+  --action:#FFD400;
+  --action-ink:#101010;
+  --link:#9BD3FF;
+  --link-hover:#FFFFFF;
+  --ok:#45E08A;
+  --danger:#FF6B6B;
+  --tap:48px;
+  --radius-sm:8px;
+  --radius:10px;
+  --radius-lg:14px;
+  --space-1:6px;
+  --space-2:10px;
+  --space-3:16px;
+  --space-4:24px;
+  --space-5:34px;
+  --font-sm:.9rem;
+  --font-body:1.02rem;
+  --font-lg:1.18rem;
+  --font-xl:clamp(1.5rem,5.2vw,1.95rem);
+}
 .aj-top{height:8px;background:linear-gradient(90deg,#FFD400 0%,#FF5DA2 33%,#4DA3FF 66%,#45E08A 100%)}
 .aj-wrap{max-width:760px;margin:0 auto;padding:22px 18px 60px}
 .aj-head{margin:0 0 10px;padding-bottom:4px;border-bottom:3px solid var(--accent)}
-h1{font-size:clamp(1.6rem,5.5vw,2.1rem);line-height:1.2;margin:0 0 8px;color:#FFD400;letter-spacing:.2px}
+h1{font-size:var(--font-xl);line-height:1.2;margin:0 0 8px;color:#FFD400;letter-spacing:.2px}
 .aj-lead{font-size:1.12rem;color:#DDE7F3;margin:0}
-.aj-card{background:#0C0C0C;border:1px solid #242424;border-radius:14px;padding:14px;margin:0 0 14px}
+.aj-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-3);margin:0 0 var(--space-3)}
 .aj-card h2{font-size:1.15rem;margin:0 0 10px;color:var(--accent)}
 main h2,main h1{color:var(--accent)}
 h1.aj-page-title{font-size:clamp(1.7rem,7vw,2.1rem);margin:0 0 14px;line-height:1.15}
 label{display:block;font-weight:700;font-size:1.08rem;color:#F2F7FF;margin:0 0 8px}
-.aj-hint{color:#A9BCD0;font-size:.98rem;margin:8px 0 0}
-textarea,input[type=password],input[type=text],input[type=url],input[type=email],select{width:100%;background:#000;color:#fff;border:3px solid #3C4A5A;border-radius:14px;padding:14px;font-size:1.12rem;font-family:inherit;line-height:1.5}
+.aj-hint{color:var(--text-muted);font-size:var(--font-sm);margin:8px 0 0}
+textarea,input[type=password],input[type=text],input[type=url],input[type=email],select{width:100%;background:var(--ink);color:var(--text);border:1px solid var(--line-strong);border-radius:var(--radius);padding:12px 14px;font-size:var(--font-body);font-family:inherit;line-height:1.5}
 textarea{min-height:170px;resize:vertical}
 textarea::placeholder,input::placeholder{color:#8A9AAB;opacity:1}
 select{min-height:56px}
@@ -1231,7 +1276,7 @@ textarea:focus-visible,input:focus-visible,select:focus-visible,button:focus-vis
 .aj-field{margin:0 0 14px}
 /* Public action buttons are always the one action colour, so yellow always means "press me". */
 #aj-play,#aj-download,.aj-play,.aj-request,.aj-footer a.aj-btn{background:var(--action)!important;color:#101010!important}
-.aj-btn{display:inline-flex;flex-direction:row;align-items:center;justify-content:center;gap:6px;width:100%;min-height:46px;padding:10px 16px;font-size:1rem;font-weight:600;font-family:inherit;border-radius:10px;border:2px solid #3C4A5A;background:#141821;color:#f2f5f9;cursor:pointer;text-align:center;text-decoration:none;line-height:1.25}
+.aj-btn{display:inline-flex;flex-direction:row;align-items:center;justify-content:center;gap:6px;width:100%;min-height:var(--tap);padding:9px 14px;font-size:var(--font-body);font-weight:600;font-family:inherit;border-radius:var(--radius-sm);border:1px solid var(--line-strong);background:var(--surface-2);color:var(--text);cursor:pointer;text-align:center;text-decoration:none;line-height:1.25}
 .aj-btn+.aj-btn{margin-top:10px}
 .aj-play{background:#FFD400;color:#000}
 .aj-download{background:#141821;color:#f2f5f9}
@@ -1252,13 +1297,35 @@ summary::-webkit-details-marker{display:none}
 .aj-note{color:#A9BCD0;font-size:.98rem;margin:10px 0 0}
 .aj-foot{color:#8A9AAB;font-size:.95rem;margin-top:28px;text-align:center}
 .aj-off{color:#FFB4B4}
-a{color:#9BD3FF}
+a{color:var(--link);text-decoration:underline;text-underline-offset:2px}
+a:hover{color:var(--link-hover);text-decoration-thickness:2px}
+a:focus-visible{color:var(--link-hover)}
 .aj-counter{color:#8A9AAB;font-size:.95rem;margin:6px 0 0}
 .aj-switch{display:flex;align-items:center;gap:12px;margin:0 0 12px;font-weight:600;min-height:56px;padding:6px 4px;border-radius:10px}
 .aj-switch input{width:30px;height:30px;flex:0 0 auto;accent-color:#45E08A}
 .aj-switch label{margin:0}
 .aj-saved{margin:16px 0 0;padding:14px 16px;border-left:8px solid #45E08A;background:#04170C;border-radius:10px}
 .aj-warn{margin:16px 0 0;padding:14px 16px;border-left:8px solid #FFD400;background:#1A1500;border-radius:10px}
+/* Admin tabs: one row of real buttons, the current one filled with the accent colour.
+   Two per row on a phone, sized to their words on a wide screen. */
+.aj-tabs{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 16px;padding:0}
+.aj-tab{flex:1 1 calc(50% - 5px);min-width:0;min-height:var(--tap);padding:10px 8px;font-family:inherit;font-size:1rem;font-weight:700;line-height:1.2;border-radius:10px;border:2px solid #3C4A5A;background:#101820;color:#fff;cursor:pointer}
+.aj-tab:hover{border-color:var(--accent)}
+.aj-tab[aria-selected=true]{background:var(--accent);color:#001018;border-color:#001018}
+@media(min-width:520px){.aj-tab{flex:0 1 auto;padding:10px 18px}}
+.aj-panel{outline:none;border-radius:12px}
+.aj-panel[hidden]{display:none}
+.aj-panel h2{font-size:1.25rem;margin:0 0 8px;color:var(--accent)}
+.aj-panel h3{font-size:1.05rem;margin:18px 0 8px;color:var(--accent)}
+.aj-panel:focus-visible{outline:none;box-shadow:0 0 0 3px #000,0 0 0 7px #FFFFFF}
+.aj-switch input[type=hidden]{display:none}
+/* A heading that only received focus so a screen reader can start there needs no ring. */
+main h1[tabindex="-1"]:focus,main h1[tabindex="-1"]:focus-visible{outline:none!important;box-shadow:none!important}
+.aj-time-btn{margin:0;min-height:var(--tap);padding:0 2px;font-family:inherit;font-size:.8rem;font-weight:600;border:0;background:none;color:var(--link);text-decoration:underline;white-space:nowrap;text-underline-offset:2px;cursor:pointer}
+.aj-time-btn:hover{color:var(--link-hover);text-decoration-thickness:2px}
+.aj-save-status{margin:0;padding:0}
+.aj-save-status:not(:empty){margin:16px 0 0;padding:14px 16px;border-left:8px solid #45E08A;background:#04170C;border-radius:10px}
+.aj-switch input[type=checkbox]{width:28px;height:28px;accent-color:#45E08A}
 pre{white-space:pre-wrap;word-break:break-all;background:#000;border:2px solid #2E4256;border-radius:12px;padding:12px;color:#C9E3FF;font-size:.92rem}
 
 .aj-banner{background:#1B1400;border:2px solid #FFD400;border-radius:16px;padding:14px 16px;margin:0 0 20px}
@@ -1291,7 +1358,7 @@ h3{font-size:1rem;margin:14px 0 0;color:#C7D3DF}
 .aj-brand{text-align:center;min-width:0}
 .aj-brand h1,.aj-brand-name{font-size:clamp(1.4rem,5.6vw,1.8rem);margin:0;line-height:1.08;font-weight:800}
 .aj-meta{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:2px 14px;margin:0}
-.aj-clock{display:flex;flex-direction:column;align-items:center;gap:1px;min-width:9ch}
+.aj-clock{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:center;gap:2px 8px;min-width:0}
 .aj-greeting{margin:0;font-size:.82rem;color:#c7d3df;line-height:1.2}
 .aj-clocktime{margin:0;font-size:.82rem;color:#9FB3C8;font-variant-numeric:tabular-nums;letter-spacing:.02em;line-height:1.2;min-width:8ch;text-align:center}
 /* The title rises and fades in once, the byline follows 180ms later, and the title keeps a
@@ -1362,6 +1429,17 @@ input[type=checkbox]{width:22px;height:22px;margin:0 10px 0 0;vertical-align:mid
 .aj-profile{display:flex;justify-content:center;margin:4px 0 14px}
 .aj-avatar{width:128px;height:128px;max-width:100%;border-radius:50%;object-fit:cover;object-position:50% 45%;border:3px solid #4DA3FF;background:#0C0C0C;display:block}
 @media(max-width:340px){.aj-avatar{width:120px;height:120px}}
+/* Navigation tabs: one row of sections, one row for the pages inside the open section.
+   Real links under the hood, so the site works without script; announced as tabs. */
+.aj-tabrow{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.aj-tabrow-sub{gap:6px;margin:0}
+.aj-nav .aj-tabnav{display:inline-flex;align-items:center;justify-content:center;min-height:var(--tap);padding:8px 14px;border:2px solid #3C4A5A;border-radius:10px;background:#101820;color:#e8eef6;font-weight:700;font-size:.95rem;line-height:1.2;text-decoration:none;text-align:center}
+.aj-nav .aj-tabnav:hover{border-color:var(--accent)}
+.aj-nav .aj-tabnav[aria-selected=true]{background:var(--accent);color:#001018;border-color:#001018;text-decoration:underline;text-underline-offset:4px}
+.aj-nav .aj-tabnav[aria-disabled=true]{border-style:dashed;background:transparent;color:#8b93a1;cursor:default}
+.aj-nav .aj-tabrow-sub .aj-tabnav{min-height:var(--tap);padding:6px 12px;font-size:.9rem;border-width:1px}
+@media(max-width:520px){.aj-nav .aj-tabnav{padding:6px 10px;font-size:.88rem;min-height:var(--tap)}.aj-tabrow{gap:6px}.aj-nav .aj-tabrow:first-child .aj-tabnav{flex:1 1 0;min-width:0;padding:6px 4px;font-size:.86rem}}
+@media(max-width:360px){.aj-nav .aj-tabnav{padding:6px 7px;font-size:.8rem;min-height:var(--tap)}.aj-tabrow{gap:4px}}
 .aj-subtabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
 .aj-subtabs a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:6px 14px;border:1px solid #3C4A5A;border-radius:9px;color:#e0e4eb;font-weight:600;font-size:.95rem;text-decoration:none}
 .aj-subtabs a[aria-current=page]{background:#171b24;border-color:var(--accent);color:#fff;text-decoration:underline;text-underline-offset:4px}
@@ -1401,6 +1479,7 @@ input[type=checkbox]{width:22px;height:22px;margin:0 10px 0 0;vertical-align:mid
 .aj-project-edit{min-width:0}
 .aj-music-list{list-style:none;margin:18px 0 0;padding:0}
 .aj-music-row{display:grid;grid-template-columns:40px minmax(0,1fr) 150px;gap:10px;align-items:center;padding:10px 0;border-top:1px solid #2a2d34}
+@media(max-width:520px){.aj-music-row{grid-template-columns:40px minmax(0,1fr);row-gap:8px}.aj-music-row .aj-music-actions{grid-column:1/-1;flex-direction:row;gap:8px;width:100%}.aj-music-row .aj-music-actions .aj-btn{flex:1 1 0;min-width:0;margin:0}}
 .aj-music-actions{display:flex;flex-direction:column;gap:6px;min-width:0}
 .aj-music-art{width:44px;height:44px;position:relative;display:grid;place-items:center;background:#172134;color:#b8d6ff;border-radius:6px;overflow:hidden}
 .aj-music-art img{position:absolute;inset:0;object-fit:cover}
@@ -1911,6 +1990,13 @@ def _head(title, key='', description='', noindex=False):
     parts = ['<!doctype html><html lang="en"><head><meta charset="utf-8">',
              '<meta name="viewport" content="width=device-width,initial-scale=1">',
              '<meta name="theme-color" content="#000000">',
+             '<meta name="color-scheme" content="dark">',
+             '<link rel="manifest" href="/manifest.webmanifest">',
+             '<link rel="apple-touch-icon" href="/icon-192.png">',
+             '<meta name="apple-mobile-web-app-capable" content="yes">',
+             '<meta name="mobile-web-app-capable" content="yes">',
+             '<meta name="apple-mobile-web-app-title" content="AJ Library">',
+             '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
              '<title>' + esc(title) + '</title>']
     if description:
         parts.append('<meta name="description" content="' + esc(description) + '">')
@@ -2050,6 +2136,116 @@ AVATAR_JPEG_B64 = (
     "WWEgsKjnN1VWOLUrcwQclmT2RkGOa5I+S2Km9/iHRPuah+5tbOJmlQRbQDKzPMV8QeJX4BlYCLWRZTj7h5XbLh2fuYMmtDr3"
     "L5poT0R16IoDkF3HNSXxdxe0UZmtyyFXBmf/2Q=="
 )
+# The home screen icon: a yellow rounded square with AJ on black, drawn once and embedded
+# so it needs no build step and no outside host.
+ICON_192_B64 = (
+    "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"
+    "REREREREREREREREREREREREREREREREREREREREREREREREZLP/ANQ2eFK0uSG7AAAAAElFTkSuQmCC"
+)
+ICON_512_B64 = (
+    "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"
+)
+
 AVATAR_MINI_HTML = ('<div class="aj-topavatar"><img class="aj-avatar-mini" alt="" width="40" height="40" '
                     'decoding="async" src="data:image/jpeg;base64,' + AVATAR_JPEG_B64 + '"></div>')
 AVATAR_HTML = ('<div class="aj-profile"><img class="aj-avatar" alt="Ajeesh" width="128" height="128" '
@@ -2060,23 +2256,213 @@ TOOL_KEYS = {'metronome', 'tone', 'tuner', 'tap', 'decibel', 'recorder', 'timer'
              'password', 'qr', 'convert', 'contrast', 'dictate', 'images', 'audiocut', 'denoise'}
 
 
+# The site in four sections plus Home, so the top row stays short: five tabs, not eleven.
+# Each section lists its own pages in a second row underneath.
+NAV_SECTIONS = [
+    ("home", "Home", "/", [("home", "/", "Home")]),
+    ("listen", "Listen", "/ai", [
+        ("ai", "/ai", "AI Generator"),
+        ("tracks", "/tracks", "Music World"),
+        ("music", "/music", "Tracks"),
+        ("songs", "/songs", "Songs"),
+        ("radio", "/radio", "Radio"),
+        ("tones", "/instrument-tones", "Instrument tones"),
+        ("rhythm", "/rhythm-tracks", "Rhythm tracks"),
+    ]),
+    ("read", "Read", "/books", [
+        ("books", "/books", "Book Library"),
+        ("kids", "/kids", "Kids"),
+        ("news", "/news", "News"),
+        ("pdfbooks", "/pdf-books", "PDF Books"),
+    ]),
+    ("create", "Create", "/create-cv", [
+        ("cv", "/create-cv", "Create a CV"),
+        ("quiz", "/quiz", "Quiz"),
+    ]),
+    ("tools", "Tools", "/tools", [
+        ("tools", "/tools", "All tools"),
+        ("download", "/download", "Download (soon)"),
+    ]),
+]
+SECTION_PAGES = dict((key, pages) for key, _label, _href, pages in NAV_SECTIONS)
+SECTION_LABEL = dict((key, label) for key, label, _href, _pages in NAV_SECTIONS)
+
+# Which section, and which page inside it, each page key belongs to. A key that is not here
+# (admin, about, feedback, developer, projects) sits outside the sections, so no tab is marked
+# for it and the strip still works.
+PAGE_IN_SECTION = {
+    "home": ("home", "home"),
+    "ai": ("listen", "ai"), "speech": ("listen", "ai"),
+    "tracks": ("listen", "tracks"), "music": ("listen", "music"),
+    "songs": ("listen", "songs"), "artist": ("listen", "music"),
+    "radio": ("listen", "radio"),
+    "tones": ("listen", "tones"), "rhythm": ("listen", "rhythm"),
+    "books": ("read", "books"), "pdfbooks": ("read", "pdfbooks"),
+    "kids": ("read", "kids"), "news": ("read", "news"),
+    "cv": ("create", "cv"), "quiz": ("create", "quiz"),
+    "tools": ("tools", "tools"), "download": ("tools", "download"),
+}
+for _tool_key in ("metronome", "tone", "tuner", "tap", "decibel", "recorder", "timer", "words",
+                  "password", "qr", "convert", "contrast", "dictate", "pdf", "images", "audiocut"):
+    PAGE_IN_SECTION[_tool_key] = ("tools", "tools")
+
+
+def _section_tab(key, label, href, selected, tabindex):
+    return ('<a class="aj-tabnav" role="tab" id="navtab-' + key + '" href="' + href + '"'
+            ' aria-controls="aj-panel" aria-selected="'
+            + ("true" if selected else "false") + '" tabindex="' + tabindex + '">' + esc(label) + "</a>")
+
+
+def _page_tab(key, label, href, selected, tabindex, disabled=False):
+    if disabled:
+        # Not a working page yet, so it is not a tab stop and cannot be opened.
+        return ('<span class="aj-tabnav" role="tab" id="navpage-' + key + '" aria-selected="false" '
+                'aria-disabled="true" tabindex="-1">' + esc(label) + "</span>")
+    return ('<a class="aj-tabnav" role="tab" id="navpage-' + key + '" href="' + href + '"'
+            ' aria-controls="aj-panel" aria-selected="'
+            + ("true" if selected else "false") + '" tabindex="' + tabindex + '">' + esc(label) + "</a>")
+
+
+def _panel_label(here):
+    """The id of the tab that names the panel holding this page, or empty outside the sections."""
+    section, page = PAGE_IN_SECTION.get(here, (None, None))
+    if not section:
+        return ""
+    if len(SECTION_PAGES.get(section, [])) > 1:
+        return ' aria-labelledby="navpage-' + page + '"'
+    return ' aria-labelledby="navtab-' + section + '"'
+
+
 def _nav(settings, here):
-    tabs = [('home', '/', 'Home'), ('ai', '/ai', 'AI Generator'),
-            ('tracks', '/tracks', 'Music World'), ('radio', '/radio', 'Radio'), ('books', '/books', 'Book Library'), ('kids', '/kids', 'Kids'), ('news', '/news', 'News'), ('cv', '/create-cv', 'Create a CV'), ('quiz', '/quiz', 'Quiz'), ('download', '/download', 'Download (soon)'), ('tools', '/tools', 'Tools')]
-    current = ('tracks' if here in ('music', 'songs') else 'tools' if here in TOOL_KEYS
-               else 'ai' if here == 'speech' else here)
-    def entry(key, href, name):
-        if key == 'download':
-            # Not a working page yet, so it must not look live: no link, no tab stop.
-            return ('<li><span class="aj-nav-soon" aria-disabled="true">' + name + '</span></li>')
-        return ('<li><a href="' + href + '"' + (' aria-current="page"' if current == key else '') + '>'
-                + name + '</a></li>')
-    items = ''.join(entry(key, href, name) for key, href, name in tabs
-                    if (key != 'tone' or settings.get('show_tone', True)))
-    # One line, never wrapped. It scrolls sideways when it has to, and the scroll box is
-    # focusable and named so a keyboard or screen reader user can reach and move it.
-    return ('<nav class="aj-nav" aria-label="Main"><div class="aj-nav-scroll" role="region" '
-            'aria-label="Main sections"><ul>' + items + '</ul></div></nav>')
+    """Two rows of tabs: the sections, then the pages of the section you are in.
+
+    Each tab is a real link underneath, so the site still works with script off, and every
+    one is announced as a tab, never as a link. One tab stop per row: arrow keys move, Enter
+    or Space opens.
+    """
+    section, page = PAGE_IN_SECTION.get(here, (None, None))
+    keys = [key for key, _label, _href, _pages in NAV_SECTIONS]
+    first = section if section in keys else keys[0]
+    top = []
+    for key, label, href, _pages in NAV_SECTIONS:
+        top.append(_section_tab(key, label, href, key == section, "0" if key == first else "-1"))
+    rows = ['<div class="aj-tabrow" role="tablist" aria-label="Site sections">' + "".join(top) + "</div>"]
+    pages = SECTION_PAGES.get(section or "", [])
+    if section and len(pages) > 1:
+        sub = []
+        for key, href, label in pages:
+            sub.append(_page_tab(key, label, href, key == page,
+                                 "0" if key == page else "-1", disabled=(key == "download")))
+        rows.append('<div class="aj-tabrow aj-tabrow-sub" role="tablist" aria-label="'
+                    + esc(SECTION_LABEL[section]) + ' pages">' + "".join(sub) + "</div>")
+    return '<nav class="aj-nav" aria-label="Main">' + "".join(rows) + "</nav>"
+
+
+A11Y_JS = """
+(function(){
+  // The script sits in the middle of the document, so wait until the page is parsed before
+  // looking for the heading.
+  function boot(){
+  var announcer=document.getElementById('aj-announcer');
+  function say(text){
+    if(!announcer){ return; }
+    announcer.textContent='';
+    window.setTimeout(function(){ announcer.textContent=text; },60);
+  }
+  var heading=document.querySelector('main h1');
+  if(heading){
+    if(!heading.hasAttribute('tabindex')){ heading.setAttribute('tabindex','-1'); }
+    try{ heading.focus({preventScroll:true}); }catch(e){ heading.focus(); }
+  }
+  var pageName=heading?heading.textContent.trim():document.title;
+  if(pageName){ window.setTimeout(function(){ say('Page: '+pageName); },140); }
+  // Headings that a script draws later still keep the order honest: a card heading never
+  // jumps from the page title straight to level three.
+  function fixHeadings(){
+    var nodes=document.querySelectorAll('main h1,main h2,main h3,main h4,main h5,main h6');
+    var previous=0;
+    for(var i=0;i<nodes.length;i++){
+      var node=nodes[i];
+      var level=parseInt(node.tagName.charAt(1),10);
+      if(previous && level>previous+1){
+        level=previous+1;
+        node.setAttribute('role','heading');
+        node.setAttribute('aria-level',String(level));
+      }
+      previous=level;
+    }
+  }
+  fixHeadings();
+  var main=document.getElementById('aj-main');
+  if(main && window.MutationObserver){
+    var pending=false;
+    var watcher=new MutationObserver(function(){
+      if(pending){ return; }
+      pending=true;
+      window.setTimeout(function(){ pending=false; fixHeadings(); },250);
+    });
+    watcher.observe(main,{childList:true,subtree:true});
+  }
+  var timeButton=document.getElementById('aj-time-button');
+  if(timeButton){
+    timeButton.addEventListener('click',function(){
+      var now=new Date();
+      var hour=now.getHours(), minute=now.getMinutes();
+      var h12=hour%12; if(h12===0){ h12=12; }
+      say('The time is '+h12+'.'+(minute<10?'0'+minute:minute)+' '+(hour<12?'am':'pm')+'.');
+    });
+  }
+  }
+  if(document.readyState==='loading'){
+    document.addEventListener('DOMContentLoaded',boot);
+  }else{
+    boot();
+  }
+})();
+"""
+
+
+NAV_TABS_JS = """
+(function(){
+  var rows=[].slice.call(document.querySelectorAll('.aj-tabrow'));
+  rows.forEach(function(row){
+    var tabs=[].slice.call(row.querySelectorAll('[role=tab]')).filter(function(t){
+      return t.getAttribute('aria-disabled')!=='true';
+    });
+    if(!tabs.length){ return; }
+    row.addEventListener('keydown',function(event){
+      var current=document.activeElement;
+      var index=tabs.indexOf(current);
+      if(index<0){ return; }
+      var next=null;
+      if(event.key==='ArrowRight'||event.key==='ArrowDown'){ next=tabs[(index+1)%tabs.length]; }
+      else if(event.key==='ArrowLeft'||event.key==='ArrowUp'){ next=tabs[(index-1+tabs.length)%tabs.length]; }
+      else if(event.key==='Home'){ next=tabs[0]; }
+      else if(event.key==='End'){ next=tabs[tabs.length-1]; }
+      if(next){ event.preventDefault(); next.focus(); return; }
+      if(event.key===' '||event.key==='Spacebar'){
+        if(current&&current.tagName==='A'){ event.preventDefault(); current.click(); }
+      }
+    });
+  });
+})();
+"""
+
+
+def _header(settings, here):
+    """Site name first, then the greeting and clock, then the navigation. Same on every page."""
+    return ('<header class="aj-head">'
+            '<div class="aj-headtop">' + AVATAR_MINI_HTML
+            + '<div class="aj-brand"><p class="aj-brand-name">AJ Library</p></div>'
+            '<span class="aj-head-balance" aria-hidden="true"></span></div>'
+            '<div class="aj-meta"><p class="aj-byline">Developed by Ajeesh</p>'
+            '<div class="aj-clock">'
+            '<p class="aj-greeting" id="aj-greeting">Welcome</p>'
+            '<p class="aj-clocktime" aria-hidden="true" id="aj-clock">--:--:--</p>'
+            '<p class="aj-sr" id="aj-time-readable"></p>'
+            '<button class="aj-time-btn" type="button" id="aj-time-button">Read the time</button>'
+            '</div></div>'
+            + _nav(settings, here) + '</header>')
 
 
 # A download is an action, so its control is a button. The file is handed over with a
@@ -2213,30 +2599,27 @@ HEADER_CLOCK_JS = """
 
 
 def start_page(settings, here, title):
+    """Open a public page: header first, then the navigation, then the panel that holds the page."""
+    section = PAGE_IN_SECTION.get(here, (None, None))[0]
+    panel = ('<div role="tabpanel" id="aj-panel" tabindex="-1"' + _panel_label(here) + ">"
+             if section else '<div id="aj-panel">')
     return (_head(APP_TITLE + ' | ' + title, here, PAGE_META.get(here, ''))
             + '<body data-sec="' + section_for(here) + '"><div class="aj-top" aria-hidden="true"></div>'
+            '<div class="aj-sr" id="aj-announcer" role="status" aria-live="polite"></div>'
             '<a class="aj-skip" href="#aj-main">Skip to main content</a><div class="aj-wrap">'
-            '<header class="aj-head">'
-            '<div class="aj-headtop">' + AVATAR_MINI_HTML
-            + '<div class="aj-brand"><p class="aj-brand-name">AJ Library</p></div>'
-            '<span class="aj-head-balance" aria-hidden="true"></span></div>'
-            '<div class="aj-meta"><p class="aj-byline">Developed by Ajeesh</p>'
-            '<div class="aj-clock">'
-            '<p class="aj-greeting" id="aj-greeting">Welcome</p>'
-            '<p class="aj-clocktime" aria-hidden="true" id="aj-clock">--:--:--</p>'
-            '<p class="aj-sr" id="aj-time-readable"></p>'
-            '</div></div>'
-            + _nav(settings, here) + '</header><main id="aj-main" tabindex="-1">'
+            + _header(settings, here)
+            + '<main id="aj-main" tabindex="-1">' + panel
             + ((HOME_TAGLINE_HTML + AVATAR_HTML) if here == 'home' else '')
             + '<script>' + (NAV_PREFETCH_JS % json.dumps(_prefetch_paths(settings, here))) + '</script>'
-
             '<script>' + FILE_DOWNLOAD_JS + '</script>'
+            '<script>' + NAV_TABS_JS + '</script>'
+            '<script>' + A11Y_JS + '</script>'
             '<script>' + HEADER_CLOCK_JS + '</script>'
             '<script>' + USERS_JS + '</script>')
 
 
 def finish_page(script=''):
-    return ('</main><footer class="aj-footer"><a class="aj-footer-link" href="/about">About this site</a>'
+    return ('</div></main><footer class="aj-footer"><a class="aj-footer-link" href="/about">About this site</a>'
             '<a class="aj-footer-link" href="/feedback">Suggest a new feature</a>'
             + ('<a class="aj-footer-link" href="/projects">My Projects</a>'
                if load_settings().get('show_projects') else '')
@@ -2400,10 +2783,8 @@ TRACK_TABS = [('music', '/music', 'Tracks'), ('songs', '/songs', 'Songs'),
 
 
 def track_tabs(here):
-    """The two tabs inside Music World. Plain links, marked with aria-current, not fake ARIA tabs."""
-    return ('<nav class="aj-subtabs" aria-label="Music World">' + ''.join(
-        '<a href="' + href + '"' + (' aria-current="page"' if here == key else '') + '>' + name + '</a>'
-        for key, href, name in TRACK_TABS) + '</nav>')
+    """Retired: Tracks and Songs are section tabs now, so this returns nothing."""
+    return ''
 
 
 LIBRARY_TABS = [('books', '/books', 'Audio Books'), ('pdfbooks', '/pdf-books', 'PDF Books')]
@@ -2430,8 +2811,13 @@ def music_tools_card(settings):
 
 
 def tracks_page(settings):
+    """The Music World hub. Tracks and Songs are section tabs, so the hub just opens them."""
     return (start_page(settings, 'tracks', 'Music World') + '<h2>Music World</h2>'
-            + track_tabs('tracks') + music_tools_card(settings) + finish_page())
+            + '<div class="aj-two">'
+            + '<a class="aj-btn aj-play" href="/music">Tracks</a>'
+            + '<a class="aj-btn aj-contact" href="/songs">Songs</a>'
+            + '</div>'
+            + music_tools_card(settings) + finish_page())
 
 
 SOCIAL_BUTTONS = (
@@ -2509,7 +2895,8 @@ def contact_details(settings):
 
 def developer_page(settings):
     intro = ''.join('<p>' + esc(text) + '</p>' for text in DEVELOPER_INTRO)
-    return (start_page(settings, 'developer', 'Developer') + AVATAR_HTML
+    return (start_page(settings, 'developer', 'Developer')
+            + '<h1 class="aj-page-title">Developer</h1>' + AVATAR_HTML
             + '<div class="aj-home-copy">' + intro + '</div>'
             + '<a class="aj-btn aj-request" href="/feedback">Suggest a new feature'
             + '<span class="aj-visually-hidden"> (opens the feedback form)</span></a>'
@@ -2589,7 +2976,8 @@ document.getElementById('feedback-form').addEventListener('submit', function (ev
 
 def feedback_page(settings):
     number = feedback_number(settings)
-    body = ['<section class="aj-card"><h2>Suggest a new feature</h2>']
+    body = ['<h1 class="aj-page-title">Suggest a new feature</h1>',
+            '<section class="aj-card"><h2>Send a message</h2>']
     if number:
         body.append('<p>Send opens WhatsApp with your draft. You can review it there before sending.</p>')
     else:
@@ -7864,18 +8252,57 @@ def speech_to_text_page(settings):
 
 ADMIN_JS = """
 (function(){
-  var btn=document.getElementById('aj-copy');
-  if(!btn){return;}
-  btn.addEventListener('click',function(){
-    var src=document.getElementById('aj-settings-line');
-    var out=document.getElementById('aj-copy-status');
-    if(!src){return;}
-    var value=src.textContent;
-    function done(){if(out){out.textContent='Copied. Paste it into Vercel as APP_SETTINGS.';}}
-    if(navigator.clipboard&&navigator.clipboard.writeText){
-      navigator.clipboard.writeText(value).then(done,function(){if(out){out.textContent='Select the text below and copy it.';}});
-    }else if(out){out.textContent='Select the text below and copy it.';}
-  });
+  var copy=document.getElementById('aj-copy');
+  if(copy){
+    copy.addEventListener('click',function(){
+      var src=document.getElementById('aj-settings-line');
+      var out=document.getElementById('aj-copy-status');
+      if(!src){return;}
+      var value=src.textContent;
+      function done(){if(out){out.textContent='Copied. Paste it into Vercel as APP_SETTINGS.';}}
+      if(navigator.clipboard&&navigator.clipboard.writeText){
+        navigator.clipboard.writeText(value).then(done,function(){if(out){out.textContent='Select the text below and copy it.';}});
+      }else if(out){out.textContent='Select the text below and copy it.';}
+    });
+  }
+  var strip=document.getElementById('aj-tabs');
+  if(!strip){return;}
+  var tabs=[].slice.call(strip.querySelectorAll('[role=tab]'));
+  if(!tabs.length){return;}
+  function panelOf(t){return document.getElementById(t.getAttribute('aria-controls'));}
+  function show(tab,moveFocus){
+    var i;
+    for(i=0;i<tabs.length;i++){
+      var t=tabs[i];
+      var on=(t===tab);
+      t.setAttribute('aria-selected',on?'true':'false');
+      var p=panelOf(t);
+      if(!p){continue;}
+      if(on){p.removeAttribute('hidden');}else{p.setAttribute('hidden','hidden');}
+    }
+    if(moveFocus){
+      var target=panelOf(tab);
+      if(target){try{target.focus();}catch(e){}}
+    }
+  }
+  function attach(t,i){
+    t.addEventListener('click',function(){show(t,true);});
+    t.addEventListener('keydown',function(e){
+      var next=null;
+      if(e.key==='ArrowRight'||e.key==='ArrowDown'){next=tabs[(i+1)%tabs.length];}
+      else if(e.key==='ArrowLeft'||e.key==='ArrowUp'){next=tabs[(i-1+tabs.length)%tabs.length];}
+      else if(e.key==='Home'){next=tabs[0];}
+      else if(e.key==='End'){next=tabs[tabs.length-1];}
+      if(next){e.preventDefault();next.focus();show(next,false);}
+    });
+  }
+  for(var i=0;i<tabs.length;i++){attach(tabs[i],i);}
+  var status=document.getElementById('aj-save-status');
+  if(status&&status.textContent.replace(/\s+/g,'')!==''){
+    var msg=status.textContent;
+    status.textContent='';
+    window.setTimeout(function(){status.textContent=msg;},120);
+  }
 })();
 """
 
@@ -7887,31 +8314,33 @@ DONATE_FIELDS = ["donate_label", "donate_note", "donate_url"]
 SELECT_FIELDS = ["default_language", "default_voice"]
 
 
-ADMIN_LOGIN_INTRO = (
-    'This page controls the AJ Library website. It is for the owner alone.',
-    'Enter the admin password to change what visitors see, the text on the pages, the colours and the '
-    'daily limit.',
-)
+ADMIN_LOGIN_INTRO = ('The owner only. Enter the admin password.',)
 
 
 def admin_login_page(error=""):
     """The admin login screen: the name, what the page is for, one password field, one Login button."""
     parts = [_head("Admin - " + APP_TITLE, "admin", "", noindex=True),
-             '<body>\n<div class="aj-wrap">\n<main>\n']
+             '<body>\n<div class="aj-top" aria-hidden="true"></div>\n'
+             '<div class="aj-sr" id="aj-announcer" role="status" aria-live="polite"></div>'
+             '<a class="aj-skip" href="#aj-main">Skip to main content</a>\n<div class="aj-wrap">\n']
+    parts.append(_header(load_settings(), ""))
+    parts.append('<main id="aj-main" tabindex="-1"><div id="aj-panel">')
     parts.append('<h1 class="aj-admin-title">Developer Ajeesh</h1>')
     parts.append('<div class="aj-home-copy">'
                  + ''.join('<p>' + esc(line) + '</p>' for line in ADMIN_LOGIN_INTRO) + '</div>')
     if error:
-        parts.append('<div class="aj-status" data-kind="error" role="alert">' + esc(error) + '</div>\n')
+        parts.append('<div class="aj-status" data-kind="error" id="pw-error" role="alert">' + esc(error)
+                     + '</div>\n')
     parts.append(
         '<form method="post" action="/admin/login">\n'
         '<div class="aj-field">\n'
         '<label for="pw">Password</label>\n'
-        '<input id="pw" name="password" type="password" autocomplete="current-password" required>\n'
+        '<input id="pw" name="password" type="password" autocomplete="current-password"'
+        + (' aria-describedby="pw-error" aria-invalid="true"' if error else '') + ' required>\n'
         '</div>\n'
         '<button class="aj-btn aj-request" type="submit">Login</button>\n'
         '</form>\n'
-        '</main>\n</div>\n</body>\n</html>\n'
+        '</div></main>\n</div>\n<script>' + NAV_TABS_JS + A11Y_JS + HEADER_CLOCK_JS + '</script>\n</body>\n</html>\n'
     )
     return ''.join(parts)
 
@@ -7930,112 +8359,54 @@ def _text_field(key, settings, input_type="text"):
             '<input type="' + input_type + '" id="f-' + key + '" name="' + key + '" value="' + value
             + '" autocomplete="off" inputmode="' + ("numeric" if key == "daily_cap" else "text") + '">\n'
         )
-    if hint:
-        parts.append('<p class="aj-hint">' + esc(hint) + "</p>\n")
     parts.append("</div>\n")
     return "".join(parts)
 
 
 def _switch_row(key, label, settings):
+    """One switch. The hidden 0 means an unticked box still sends "off" from a one-tab form."""
     checked = " checked" if settings.get(key) else ""
     return (
-        '<div class="aj-switch"><input type="checkbox" id="sw-' + key + '" name="' + key + '" value="1"' + checked + ">\n"
+        '<div class="aj-switch"><input type="hidden" name="' + key + '" value="0">'
+        '<input type="checkbox" id="sw-' + key + '" name="' + key + '" value="1"' + checked + ">\n"
         '<label for="sw-' + key + '">' + esc(label) + "</label></div>\n"
     )
 
 
-def admin_settings_page(settings, saved=False, write_ok=True):
-    usage = read_usage()
-    parts = [_head("Admin - " + APP_TITLE, "admin", "", noindex=True), '<body>\n<div class="aj-top"></div>\n'
-             '<a class="aj-skip" href="#aj-settings-start">Skip to the settings</a>\n<div class="aj-wrap">\n']
-    parts.append(AVATAR_MINI_HTML + _nav(load_settings(), "admin"))
-    parts.append('<h1>AJ Library</h1>' + USERS_LINE + '<p class="aj-byline">Developed by Ajeesh</p>'
-             '<script>' + USERS_JS + '</script><main><h2>Admin</h2>')
-    parts.append('<p class="aj-lead">Change what visitors see, the text on the page, the colours, and the daily limit.</p>\n')
-
-    if saved:
-        if write_ok:
-            parts.append(
-                '<div class="aj-saved" role="status" aria-live="polite">Saved. These settings apply to this instance.</div>\n'
-            )
-        else:
-            parts.append(
-                '<div class="aj-warn" role="alert">Could not save your changes. Please try again.</div>\n'
-            )
-
-    parts.append('<form method="post" action="/admin/save">\n')
-    parts.append('<span id="aj-settings-start" tabindex="-1"></span>\n')
-
-    # Site
-    parts.append('<div class="aj-card">\n<h2>Site</h2>\n')
-    parts.append(_switch_row("site_open", "Site is open", settings))
-    parts.append(_switch_row("show_banner", "Announcement banner", settings))
-    for key in SITE_FIELDS:
-        parts.append(_text_field(key, settings))
-    parts.append("</div>\n")
-
-    # What visitors see
-    parts.append('<div class="aj-card">\n<h2>What visitors see</h2>\n')
-    for key, label in SWITCH_GROUPS[1][1]:
-        parts.append(_switch_row(key, label, settings))
-    parts.append("</div>\n")
-
-    # Engines
-    parts.append('<div class="aj-card">\n<h2>Speech engines</h2>\n')
-    for key, label in SWITCH_GROUPS[2][1]:
-        parts.append(_switch_row(key, label, settings))
-    parts.append('<div class="aj-field">\n<label for="f-default_engine">Default engine</label>\n')
-    options = []
-    for value in ENGINE_NAMES:
-        selected = ' selected' if settings.get("default_engine") == value else ""
-        options.append('<option value="' + value + '"' + selected + ">" + esc(ENGINE_NAMES[value]) + "</option>")
-    parts.append('<select id="f-default_engine" name="default_engine">' + "".join(options) + "</select>\n")
-    parts.append('<p class="aj-hint">ElevenLabs is offered to visitors only when its key and voice ID are filled in below.</p>\n</div>\n')
-    for key in ("eleven_key", "eleven_model", "eleven_voice", "azure_key", "azure_region"):
-        parts.append(_text_field(key, settings, "password" if key.endswith("_key") else "text"))
-    parts.append('<p class="aj-hint">Microsoft Edge voices need no key at all. Keys entered here can reset on Vercel; for lasting setup use ELEVEN_KEY in Vercel environment variables.</p>')
-    parts.append("</div>\n")
-
-    # Languages
-    parts.append('<div class="aj-card">\n<h2>Languages</h2>\n')
-    for key, label in SWITCH_GROUPS[3][1]:
-        parts.append(_switch_row(key, label, settings))
-    parts.append('<div class="aj-field">\n<label for="f-default_language">Default language</label>\n')
-    options = []
-    for code, name, _key in LANGUAGES:
-        selected = ' selected' if settings.get("default_language") == code else ""
-        options.append('<option value="' + esc(code) + '"' + selected + ">" + esc(name) + "</option>")
-    parts.append('<select id="f-default_language" name="default_language">' + "".join(options) + "</select>\n")
-    parts.append('<p class="aj-hint">The language already chosen when someone opens the page.</p>\n</div>\n')
-    parts.append("</div>\n")
-
-    # Voice
-    parts.append('<div class="aj-card">\n<h2>Default voice</h2>\n')
-    parts.append('<div class="aj-field">\n<label for="f-default_voice">Default voice</label>\n')
-    options = []
-    for name, profile in VOICES:
-        selected = ' selected' if settings.get("default_voice") == name else ""
-        options.append(
-            '<option value="' + esc(name) + '"' + selected + ">" + esc(name + " (" + profile + ")") + "</option>"
-        )
-    parts.append('<select id="f-default_voice" name="default_voice">' + "".join(options) + "</select>\n")
-    parts.append('<p class="aj-hint">The voice already chosen when someone opens the page.</p>\n</div>\n')
-    parts.append("</div>\n")
-
-    # Colours
-    parts.append('<div class="aj-card">\n<h2>Button colours</h2>\n')
-    for key in COLOUR_FIELDS:
-        parts.append(_text_field(key, settings))
-    parts.append(
-        '<p class="aj-hint">Play is yellow and Download is red by default. The text on each button switches '
-        "between black and white by itself so it stays readable.</p>\n"
+def _panel_open(tab, label, active):
+    """Open one tab panel. Only the active panel is rendered visible; the rest wait, hidden."""
+    return (
+        '<section class="aj-panel" id="panel-' + tab + '" role="tabpanel" aria-labelledby="h-' + tab + '"'
+        + ("" if tab == active else " hidden") + ' tabindex="-1">\n'
+        '<h2 id="h-' + tab + '">' + esc(label) + "</h2>\n"
     )
-    parts.append("</div>\n")
 
-    # Daily limit
+
+def _settings_form_open(tab):
+    return (
+        '<form method="post" action="/admin/save">\n'
+        '<input type="hidden" name="tab" value="' + tab + '">\n'
+    )
+
+
+def _save_settings_button():
+    return '<button class="aj-btn aj-play" type="submit">Save these settings</button>\n</form>\n'
+
+
+def _select_field(key, label, choices, hint, settings):
+    options = []
+    for value, text in choices:
+        selected = " selected" if settings.get(key) == value else ""
+        options.append('<option value="' + esc(value) + '"' + selected + ">" + esc(text) + "</option>")
+    parts = ['<div class="aj-field">\n<label for="f-' + key + '">' + esc(label) + "</label>\n"]
+    parts.append('<select id="f-' + key + '" name="' + key + '">' + "".join(options) + "</select>\n")
+    parts.append("</div>\n")
+    return "".join(parts)
+
+
+def _usage_block(usage):
     stats = summary(usage)
-    parts.append('<div class="aj-card">\n<h2>Daily limit and usage</h2>\n')
-    parts.append('<h3>How many people</h3>\n<ul class="aj-log">\n')
+    parts = ['<h3>How many people</h3>\n<ul class="aj-log">\n']
     parts.append("<li>Visitors, approximate, by IP address: " + str(stats["visitors_all"]) + " all time, "
                  + str(stats["visitors_today"]) + " today</li>\n")
     parts.append("<li>Page views: " + str(stats["visits_total"]) + "</li>\n")
@@ -8047,10 +8418,6 @@ def admin_settings_page(settings, saved=False, write_ok=True):
     parts.append("<li>Speeches made all time: " + str(stats["speeches_total"]) + "</li>\n")
     parts.append("<li>Downloads: " + str(stats["downloads"]) + "</li>\n")
     parts.append("</ul>\n")
-    parts.append(
-        '<p class="aj-hint">Nobody signs in, so visitors are counted approximately by IP address, kept only as a '
-        "scrambled code. One person on two networks counts twice, and a shared network counts as one.</p>\n"
-    )
     if usage["by_lang"]:
         parts.append('<h3>By language</h3>\n<ul class="aj-log">\n')
         for name, count in sorted(usage["by_lang"].items(), key=lambda item: (-item[1], item[0])):
@@ -8076,32 +8443,12 @@ def admin_settings_page(settings, saved=False, write_ok=True):
         parts.append("</ul>\n")
     else:
         parts.append('<p class="aj-note">No speeches yet.</p>\n')
-    parts.append(
-        '<p class="aj-hint">This count is kept on the server. It can reset when Vercel restarts the app, '
-        "so treat it as a guard rail for your Gemini free quota, not an exact bill.</p>\n"
-    )
-    for key in LIMIT_FIELDS:
-        parts.append(_text_field(key, settings, "number"))
-    parts.append("</div>\n")
+    return "".join(parts)
 
-    parts.append('<div class="aj-card"><h2>Music sources</h2>' + _text_field("jamendo_client_id", settings) + '</div>')
 
-    # Contact
-    parts.append('<div class="aj-card">\n<h2>Feature suggestions</h2>\n')
-    for key in CONTACT_FIELDS:
-        parts.append(_text_field(key, settings))
-    parts.append("</div>\n")
-
-    # Finish settings before the separate project forms.
-    parts.append('<button class="aj-btn aj-play" type="submit">Save settings</button></form>')
-
-    # My Projects
+def _projects_block(settings):
+    parts = ['<h3 id="projects">My Projects</h3>\n']
     projects_list = settings.get("projects") or []
-    parts.append('<div class="aj-card" id="projects">\n<h2>My Projects</h2>\n')
-    parts.append(
-        '<p class="aj-hint">These cards appear on the My Projects page. Each one needs a title and a link. '
-        "The button label is the words on the button, for example Open on Telegram.</p>\n"
-    )
     if projects_list:
         parts.append('<form method="post" action="/admin/projects/save">\n')
         for index, project in enumerate(projects_list, start=1):
@@ -8126,9 +8473,7 @@ def admin_settings_page(settings, saved=False, write_ok=True):
                     + '" value="' + value + '" autocomplete="off">\n</div>\n'
                 )
             parts.append("</fieldset>\n")
-        parts.append(
-            '<button class="aj-btn aj-contact" type="submit">Save projects</button>\n</form>\n'
-        )
+        parts.append('<button class="aj-btn aj-contact" type="submit">Save projects</button>\n</form>\n')
         parts.append("<h3>Delete a project</h3>\n")
         for project in projects_list:
             pid = esc(project.get("id"))
@@ -8140,7 +8485,6 @@ def admin_settings_page(settings, saved=False, write_ok=True):
             )
     else:
         parts.append('<p class="aj-note">No projects yet.</p>\n')
-
     parts.append('<h3>Add a project</h3>\n<form method="post" action="/admin/projects/add">\n')
     for field, label in (
         ("title", "Title"),
@@ -8153,38 +8497,145 @@ def admin_settings_page(settings, saved=False, write_ok=True):
             '<input type="text" id="new-' + field + '" name="' + field + '" autocomplete="off">\n</div>\n'
         )
     parts.append('<button class="aj-btn aj-play" type="submit">Add project</button>\n</form>\n')
+    return "".join(parts)
+
+
+def admin_settings_page(settings, saved=False, write_ok=True, tab="site"):
+    """The admin panel: one row of tabs, and only the settings that belong to the open tab."""
+    if tab not in ADMIN_TAB_KEYS:
+        tab = "site"
+    usage = read_usage()
+    parts = [_head("Admin - " + APP_TITLE, "admin", "", noindex=True),
+             '<body>\n<div class="aj-top" aria-hidden="true"></div>\n'
+             '<div class="aj-sr" id="aj-announcer" role="status" aria-live="polite"></div>'
+             '<a class="aj-skip" href="#aj-settings-start">Skip to the settings</a>\n<div class="aj-wrap">\n']
+    parts.append(_header(load_settings(), "admin"))
+    parts.append('<main id="aj-main" tabindex="-1"><div id="aj-panel">'
+                 '<h1 class="aj-admin-title">Admin</h1>')
+    parts.append('<span id="aj-settings-start" tabindex="-1"></span>\n')
+
+    # The tab strip. Real buttons, so Enter and Space work the way they always do.
+    parts.append('<div class="aj-tabs" id="aj-tabs" role="tablist" aria-label="Admin settings">\n')
+    for key, label in ADMIN_TABS:
+        parts.append(
+            '<button class="aj-tab" type="button" role="tab" id="tab-' + key + '" aria-controls="panel-' + key
+            + '" aria-selected="' + ("true" if key == tab else "false") + '">' + esc(label) + "</button>\n"
+        )
     parts.append("</div>\n")
 
-    parts.append('<div class="aj-card">\n<h2>Make settings permanent</h2>\n')
-    parts.append(
-        '<p class="aj-hint">Vercel can restart this app at any time, and a restart can bring back the old settings. '
-        "To keep them for good, copy the line below and add it in Vercel as an environment variable named "
-        "<strong>APP_SETTINGS</strong>, then redeploy.</p>\n"
-    )
+    if saved:
+        message = ("Saved. These settings apply to this instance." if write_ok
+                   else "Could not save your changes. Please try again.")
+    else:
+        message = ""
+    parts.append('<div class="aj-save-status" id="aj-save-status" role="status" aria-live="polite">'
+                 + esc(message) + "</div>\n")
+
+    # ---------------------------------------------------------------- Site
+    parts.append(_panel_open("site", "Site", tab))
+    parts.append(_settings_form_open("site"))
+    parts.append(_switch_row("site_open", "Site is open", settings))
+    parts.append(_switch_row("show_banner", "Announcement banner", settings))
+    for key in SITE_FIELDS:
+        parts.append(_text_field(key, settings))
+    parts.append(_save_settings_button())
+    parts.append("</section>\n")
+
+    # ---------------------------------------------------------------- Speech
+    parts.append(_panel_open("speech", "Speech", tab))
+    parts.append(_settings_form_open("speech"))
+    for key, label in SWITCH_GROUPS[1][1]:
+        parts.append(_switch_row(key, label, settings))
+    parts.append(_select_field(
+        "default_language", "Default language",
+        [(code, name) for code, name, _key in LANGUAGES],
+        "The language already chosen when someone opens the page.", settings))
+    parts.append(_select_field(
+        "default_voice", "Default voice",
+        [(name, name + " (" + profile + ")") for name, profile in VOICES],
+        "The voice already chosen when someone opens the page.", settings))
+    parts.append("<h3>Languages shown to visitors</h3>\n")
+    for key, label in SWITCH_GROUPS[3][1]:
+        parts.append(_switch_row(key, label, settings))
+    parts.append(_save_settings_button())
+    parts.append("</section>\n")
+
+    # ---------------------------------------------------------------- Pages
+    parts.append(_panel_open("pages", "Pages", tab))
+    parts.append(_settings_form_open("pages"))
+    for key in ("show_projects", "show_tone"):
+        parts.append(_switch_row(key, SWITCH_LABELS.get(key, key), settings))
+    for key in CONTACT_FIELDS:
+        parts.append(_text_field(key, settings))
+    for key in DONATE_FIELDS:
+        parts.append(_text_field(key, settings))
+    parts.append(_save_settings_button())
+    parts.append(_projects_block(settings))
+    parts.append("</section>\n")
+
+    # ---------------------------------------------------------------- Usage
+    parts.append(_panel_open("usage", "Usage", tab))
+    parts.append(_usage_block(usage))
+    parts.append("</section>\n")
+
+    # ---------------------------------------------------------------- Advanced
+    parts.append(_panel_open("advanced", "Advanced", tab))
+    parts.append('<p class="aj-hint">These can hide or break a page. Change one at a time.</p>\n')
+    parts.append(_settings_form_open("advanced"))
+    parts.append("<h3>Button colours</h3>\n")
+    for key in COLOUR_FIELDS:
+        parts.append(_text_field(key, settings))
+    parts.append("<h3>Daily limit</h3>\n")
+    for key in LIMIT_FIELDS:
+        parts.append(_text_field(key, settings, "number"))
+    parts.append('<p class="aj-hint">0 means no limit.</p>\n')
+    parts.append("<h3>Speech engines</h3>\n")
+    for key, label in SWITCH_GROUPS[2][1]:
+        parts.append(_switch_row(key, label, settings))
+    parts.append(_select_field(
+        "default_engine", "Default engine",
+        [(value, ENGINE_NAMES[value]) for value in ENGINE_NAMES],
+        "ElevenLabs is offered to visitors only when its key and voice ID are filled in below.", settings))
+    for key in ("eleven_key", "eleven_model", "eleven_voice", "azure_key", "azure_region"):
+        parts.append(_text_field(key, settings, "password" if key.endswith("_key") else "text"))
+    parts.append("<h3>Music sources</h3>\n")
+    parts.append(_text_field("jamendo_client_id", settings))
+    parts.append(_save_settings_button())
+    parts.append("</section>\n")
+
+    # ---------------------------------------------------------------- Backup
+    parts.append(_panel_open("backup", "Backup", tab))
+    parts.append('<p class="aj-hint">Add this line in Vercel as <strong>APP_SETTINGS</strong> to keep it '
+                 'after a restart.</p>\n')
     parts.append(
         '<button class="aj-btn aj-contact" type="button" id="aj-copy">Copy the line</button>\n'
         '<p class="aj-hint" id="aj-copy-status" role="status" aria-live="polite"></p>\n'
     )
     parts.append('<pre id="aj-settings-line">' + esc(permanent_line(settings)) + "</pre>\n")
-    parts.append("</div>\n")
-
+    parts.append("<h3>Log out</h3>\n")
     parts.append(
         '<form method="post" action="/admin/logout">\n'
         '<button class="aj-btn aj-download" type="submit">Log out</button>\n'
         "</form>\n"
     )
-    parts.append('</main><footer class="aj-footer"><a class="aj-footer-link" href="/feedback">Suggest a new feature</a></footer>\n')
-    parts.append("</div>\n<script>" + ADMIN_JS + "</script>\n</body>\n</html>\n")
+    parts.append("</section>\n")
+
+    parts.append('</div></main><footer class="aj-footer"><a class="aj-footer-link" href="/feedback">Suggest a new feature</a></footer>\n')
+    parts.append("</div>\n<script>" + NAV_TABS_JS + A11Y_JS + HEADER_CLOCK_JS + ADMIN_JS
+                 + "</script>\n</body>\n</html>\n")
     return "".join(parts)
 
-
 def admin_disabled_page():
-    parts = [_head("Admin - " + APP_TITLE, "admin", "", noindex=True), '<body>\n<div class="aj-top"></div>\n<div class="aj-wrap">\n']
-    parts.append(AVATAR_MINI_HTML + _nav(load_settings(), "admin"))
-    parts.append('<h1>AJ Library</h1>' + USERS_LINE + '<p class="aj-byline">Developed by Ajeesh</p>'
-             '<script>' + USERS_JS + '</script><main><h2>Admin is off</h2>')
+    parts = [_head("Admin - " + APP_TITLE, "admin", "", noindex=True),
+             '<body>\n<div class="aj-top" aria-hidden="true"></div>\n'
+             '<div class="aj-sr" id="aj-announcer" role="status" aria-live="polite"></div>'
+             '<a class="aj-skip" href="#aj-main">Skip to main content</a>\n<div class="aj-wrap">\n']
+    parts.append(_header(load_settings(), "admin"))
+    parts.append('<main id="aj-main" tabindex="-1"><div id="aj-panel">'
+                 '<h1 class="aj-admin-title">Admin is off</h1>' + USERS_LINE
+                 + '<script>' + USERS_JS + '</script>')
     parts.append('<div class="aj-status" role="alert">' + esc(MSG["admin_off"]) + "</div>\n")
-    parts.append('</main><footer class="aj-footer"><a class="aj-footer-link" href="/feedback">Suggest a new feature</a></footer>\n</div>\n</body>\n</html>\n')
+    parts.append('</div></main><footer class="aj-footer"><a class="aj-footer-link" href="/feedback">Suggest a new feature</a></footer>\n</div>\n<script>' + NAV_TABS_JS + A11Y_JS + HEADER_CLOCK_JS + '</script>\n</body>\n</html>\n')
     return "".join(parts)
 
 
@@ -8234,6 +8685,23 @@ def visitor_address():
     return (request.headers.get("x-forwarded-for") or request.remote_addr or "").split(",")[0].strip()
 
 
+HEADING_RE = re.compile(r"<h([1-6])([^>]*)>([^<]*(?:<(?!/?h[1-6])[^<]*)*)</h\1>")
+
+
+def normalise_headings(html):
+    """Keep the heading order honest: a heading never jumps more than one level down."""
+    state = {"previous": 0}
+
+    def fix(match):
+        level = int(match.group(1))
+        if state["previous"] and level > state["previous"] + 1:
+            level = state["previous"] + 1
+        state["previous"] = level
+        return "<h%d%s>%s</h%d>" % (level, match.group(2), match.group(3), level)
+
+    return HEADING_RE.sub(fix, html)
+
+
 def view_page(render):
     settings = load_settings()
     try:
@@ -8244,6 +8712,7 @@ def view_page(render):
     # The page's own name is the heading of the page. Only the first h2 is promoted, so
     # sub-sections keep their own level.
     html = html.replace('<h2>', '<h1 class="aj-page-title">', 1).replace('</h2>', '</h1>', 1)
+    html = normalise_headings(html)
     return Response(html, mimetype="text/html")
 
 
@@ -11431,6 +11900,44 @@ def avatar():
     return response
 
 
+@app.route("/icon-192.png")
+def icon_192():
+    response = Response(base64.b64decode(ICON_192_B64), mimetype="image/png")
+    response.headers["Cache-Control"] = "public, max-age=86400, s-maxage=604800, immutable"
+    return response
+
+
+@app.route("/icon-512.png")
+def icon_512():
+    response = Response(base64.b64decode(ICON_512_B64), mimetype="image/png")
+    response.headers["Cache-Control"] = "public, max-age=86400, s-maxage=604800, immutable"
+    return response
+
+
+@app.route("/manifest.webmanifest")
+def manifest():
+    """Added to the home screen, the site opens full screen with no browser bars."""
+    payload = {
+        "name": APP_TITLE,
+        "short_name": APP_TITLE,
+        "description": "Free tools that work with a screen reader: speech, music, radio, books and news.",
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "orientation": "any",
+        "background_color": "#000000",
+        "theme_color": "#000000",
+        "icons": [
+            {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+            {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+        ],
+    }
+    response = Response(json.dumps(payload), mimetype="application/manifest+json")
+    response.headers["Cache-Control"] = "public, max-age=3600"
+    return response
+
+
 @app.route("/api/health")
 def health():
     settings = load_settings()
@@ -11650,8 +12157,11 @@ def admin():
         return Response(admin_login_page(), mimetype="text/html; charset=utf-8")
     saved = request.args.get("saved") == "1"
     write_ok = request.args.get("stored") != "0"
+    tab = (request.args.get("tab") or "site").strip()
+    if tab not in ADMIN_TAB_KEYS:
+        tab = "site"
     return Response(
-        admin_settings_page(load_settings(), saved=saved, write_ok=write_ok),
+        admin_settings_page(load_settings(), saved=saved, write_ok=write_ok, tab=tab),
         mimetype="text/html; charset=utf-8",
     )
 
@@ -11696,8 +12206,11 @@ def admin_save():
     if not _logged_in():
         return redirect(url_for("admin"))
     current = load_settings()
+    # Each tab posts only its own fields, so a switch that was not on screen is left alone.
+    # The page sends a hidden 0 before each box, so the last value is the box itself.
     for key, _label in SWITCH_KEYS:
-        current[key] = request.form.get(key) == "1"
+        if key in request.form:
+            current[key] = (request.form.getlist(key) or ["0"])[-1] == "1"
     for key, _label in TEXT_KEYS:
         if key in request.form:
             value = (request.form.get(key) or "").strip()[:600]
@@ -11705,7 +12218,10 @@ def admin_save():
                 current[key] = value
     current = _clean_settings(current)
     stored = save_settings(current)
-    return redirect(url_for("admin", saved=1, stored=1 if stored else 0))
+    tab = (request.form.get("tab") or "site").strip()
+    if tab not in ADMIN_TAB_KEYS:
+        tab = "site"
+    return redirect(url_for("admin", saved=1, stored=1 if stored else 0, tab=tab))
 
 
 @app.route("/admin/projects/save", methods=["POST"])
@@ -11726,7 +12242,7 @@ def admin_projects_save():
     current["projects"] = updated
     current = _clean_settings(current)
     save_settings(current)
-    return redirect(url_for("admin", saved=1) + "#projects")
+    return redirect(url_for("admin", saved=1, tab="pages") + "#projects")
 
 
 @app.route("/admin/projects/add", methods=["POST"])
@@ -11750,7 +12266,7 @@ def admin_projects_add():
         )
         current = _clean_settings(current)
         save_settings(current)
-    return redirect(url_for("admin", saved=1) + "#projects")
+    return redirect(url_for("admin", saved=1, tab="pages") + "#projects")
 
 
 @app.route("/admin/projects/delete", methods=["POST"])
@@ -11761,7 +12277,7 @@ def admin_projects_delete():
     target = (request.form.get("id") or "").strip()
     current["projects"] = [p for p in current.get("projects") or [] if p.get("id") != target]
     save_settings(current)
-    return redirect(url_for("admin", saved=1) + "#projects")
+    return redirect(url_for("admin", saved=1, tab="pages") + "#projects")
 
 
 if __name__ == "__main__":

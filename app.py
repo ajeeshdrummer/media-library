@@ -141,6 +141,7 @@ DEFAULT_SETTINGS = {
     "engine_device": True,
     "engine_gemini": True,
     "engine_free": True,
+    "engine_developer": True,
     "engine_eleven": False,
     "engine_microsoft": True,
     "azure_key": "",
@@ -190,6 +191,7 @@ SWITCH_GROUPS = [
             ("engine_device", "The device's own voices (free, no limit)"),
             ("engine_gemini", "Gemini voices"),
             ("engine_free", "Free voices, no key"),
+            ("engine_developer", "Developer voice (his own cloned voice)"),
             ("engine_eleven", "ElevenLabs voices"),
             ("engine_microsoft", "Microsoft Edge voices (no key needed)"),
         ],
@@ -265,6 +267,15 @@ def clean_secret(raw):
 
 
 API_KEY = clean_secret(os.environ.get("GEMINI_API_KEY"))
+# His own cloned voice, made by Sarvam. The key is read from the environment on the server
+# only: it is never put in a page, in client script, or in anything the browser can read.
+SARVAM_KEY = clean_secret(os.environ.get("SARVAM_API_KEY"))
+SARVAM_VOICE_ID = (os.environ.get("SARVAM_VOICE_ID") or "svc-c98a88b6-dd2b-411f-aad1-54ab4e1a7cd5").strip()
+SARVAM_TTS_URL = (os.environ.get("SARVAM_TTS_URL") or "https://api.sarvam.ai/text-to-speech").strip()
+SARVAM_CLONE_URL = (os.environ.get("SARVAM_CLONE_URL") or "https://api.sarvam.ai/voices/clone").strip()
+SARVAM_CHUNK = 1000
+SARVAM_TEXT_LIMIT = 4000
+SARVAM_MODEL = (os.environ.get("SARVAM_MODEL") or "bulbul:v2").strip()
 ADMIN_PASSWORD = clean_secret(os.environ.get("ADMIN_PASSWORD"))
 
 
@@ -425,6 +436,7 @@ ENGINE_NAMES = {
     "eleven": "ElevenLabs",
     "microsoft": "Microsoft Edge voices",
     "free": "Free voices (no key for speech)",
+    "developer": "Developer",
 }
 # The labels on the Text to Speech page, where a visitor has to be able to tell the
 # free unlimited device voice from the cloud voices that cost a daily count.
@@ -432,6 +444,7 @@ ENGINE_LABELS = {
     "device": "Device voice",
     "gemini": "Gemini voice",
     "eleven": "ElevenLabs voice",
+    "developer": "Developer",
     "microsoft": "Microsoft Edge voice",
     "free": "Free standard voice",
 }
@@ -444,6 +457,7 @@ ENGINE_SHORT = {
     "eleven": "ElevenLabs",
     "microsoft": "Microsoft Edge",
     "free": "Google standard voice",
+    "developer": "Developer",
 }
 
 AZURE_VOICES = {
@@ -472,6 +486,9 @@ def engine_voices(engine, language="en-IN"):
         return AZURE_VOICES.get(language, [])
     if engine == "gemini":
         return [(name, name) for name, _profile in VOICES]
+    if engine == "developer":
+        # One voice: his own, cloned. The name on screen is the name he goes by.
+        return [("ajeesh", "Ajeesh")]
     return []
 
 
@@ -491,6 +508,7 @@ def available_engines(settings):
         "eleven": settings.get("engine_eleven") and engine_key(settings, "ELEVEN_KEY") and re.fullmatch(r"[A-Za-z0-9_-]{1,100}", settings.get("eleven_voice", "")),
         "microsoft": settings.get("engine_microsoft", True),
         "free": settings.get("engine_free", True),
+        "developer": settings.get("engine_developer", True) and bool(SARVAM_KEY),
     }
     return [engine for engine in ENGINE_NAMES if enabled[engine]]
 
@@ -13723,6 +13741,102 @@ def display_voice(engine, voice, language_code):
     return voice
 
 
+def _sarvam_chunks(text, size=SARVAM_CHUNK):
+    """Split at sentence ends first, so a long paragraph is never cut mid-sentence."""
+    parts = []
+    rest = re.sub(r"\s+", " ", text or "").strip()
+    while len(rest) > size:
+        window = rest[:size]
+        cut = max(window.rfind(". "), window.rfind("? "), window.rfind("! "), window.rfind("\u0964 "))
+        if cut < size * 0.5:
+            cut = window.rfind(" ")
+        if cut < size * 0.3:
+            cut = size
+        parts.append(rest[:cut + 1].strip())
+        rest = rest[cut + 1:].strip()
+    if rest:
+        parts.append(rest)
+    return parts or [""]
+
+
+def _sarvam_call(url, payload, trace, label, timeout):
+    """One request to Sarvam. The key rides in the header and is never logged or returned."""
+    body = json.dumps(payload).encode("utf-8")
+    request_obj = urllib.request.Request(
+        url, data=body, method="POST",
+        headers={"Content-Type": "application/json", "api-subscription-key": SARVAM_KEY},
+    )
+    try:
+        with urllib.request.urlopen(request_obj, timeout=timeout) as response:
+            raw = response.read()
+        trace.append({"try": label, "status": 200})
+        return json.loads(raw.decode("utf-8", "replace")), 200
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = exc.read(4096).decode("utf-8", "replace")
+        except Exception:                            # noqa: BLE001 - the body may already be gone
+            detail = ""
+        detail = detail.replace(SARVAM_KEY, "[redacted]") if SARVAM_KEY else detail
+        trace.append({"try": label, "status": exc.code, "body": detail[:200]})
+        return None, exc.code
+    except Exception as exc:                         # noqa: BLE001 - timeout, DNS, bad JSON
+        trace.append({"try": label, "status": 0, "body": str(getattr(exc, "reason", exc))[:200]})
+        return None, 0
+
+
+def _sarvam_audio(chunk, lang_code, trace, deadline):
+    """The mp3 for one chunk, from whichever of Sarvam's two shapes answers."""
+    sample_rate = 22050 if lang_code.startswith("ml") else 24000
+    attempts = (
+        (SARVAM_TTS_URL, {"text": chunk, "target_language_code": lang_code,
+                          "speaker": SARVAM_VOICE_ID, "model": SARVAM_MODEL,
+                          "speech_sample_rate": sample_rate, "output_audio_codec": "mp3",
+                          "enable_preprocessing": True}, "sarvam:tts"),
+        (SARVAM_CLONE_URL, {"voice_id": SARVAM_VOICE_ID, "text": chunk, "language_code": lang_code,
+                            "output_audio_codec": "mp3", "speech_sample_rate": sample_rate},
+         "sarvam:clone"),
+    )
+    for url, payload, label in attempts:
+        left = deadline - time.time()
+        if left <= 1:
+            return None
+        data, _code = _sarvam_call(url, payload, trace, label, min(30, max(3, left)))
+        if not data:
+            continue
+        audios = data.get("audios") or ([data.get("audio")] if data.get("audio") else [])
+        pieces = []
+        for entry in audios:
+            try:
+                pieces.append(base64.b64decode(entry))
+            except Exception:                        # noqa: BLE001 - one bad entry is not fatal
+                continue
+        audio = b"".join(pieces)
+        if audio:
+            return audio
+    return None
+
+
+def sarvam_speech(text, lang_code, trace, deadline):
+    """His own cloned voice. Long text is split at sentence ends and the parts are joined."""
+    if not SARVAM_KEY:
+        return None, None, None, 0, "His own voice is not set up on this site yet"
+    chunks = _sarvam_chunks(text)
+    pieces = []
+    for index, chunk in enumerate(chunks):
+        audio = _sarvam_audio(chunk, lang_code, trace, deadline)
+        if not audio:
+            if index == 0:
+                reason = "His own voice did not answer just now"
+            else:
+                reason = "His own voice stopped partway through"
+            return None, None, None, 0, reason
+        pieces.append(audio)
+    joined = b"".join(pieces)
+    if not joined:
+        return None, None, None, 0, "His own voice did not answer just now"
+    return joined, "audio/mpeg", "mp3", 0, None
+
+
 @app.route("/api/speak", methods=["POST"])
 def api_speak():
     settings = load_settings()
@@ -13740,8 +13854,13 @@ def api_speak():
     text = str(data.get("text") or "").strip()
     if not text:
         return _json({"ok": False, "message": MSG["empty"]}, 400)
-    if len(text) > MAX_CHARS:
-        return _json({"ok": False, "message": MSG["too_long"]}, 400)
+    # His own voice takes a longer text than the other engines: it is split at sentence ends
+    # and joined, so a long paragraph is read in full rather than cut off.
+    wanted = str(data.get("engine") or "").strip()
+    limit = SARVAM_TEXT_LIMIT if wanted == "developer" else MAX_CHARS
+    if len(text) > limit:
+        return _json({"ok": False,
+                      "message": "That text is too long. Please use %d characters or fewer." % limit}, 400)
 
     cap = settings.get("daily_cap") or 0
     if cap and read_usage()["count"] >= cap:
@@ -13783,6 +13902,8 @@ def api_speak():
             voice = settings.get("default_voice") or "Achird"
     elif engine == "microsoft":
         voice = pick_default(voice, [v[0] for v in engine_voices(engine, lang_code)])
+    elif engine == "developer":
+        voice = "ajeesh"
     else:
         voice = "auto"
 
@@ -13804,6 +13925,30 @@ def api_speak():
         translated = translated[:4500]
         if engine == 'free':
             return free_speech(translated, lang_code, trace, deadline)
+        if engine == 'developer':
+            result = sarvam_speech(translated, lang_code, trace, deadline)
+            if result[0]:
+                return result
+            # His own voice failed. Say why, and read it with the Gemini voice rather than
+            # leave him with nothing. The page shows the reason in one plain line.
+            reason = result[4] or 'His own voice could not be made just now'
+            gemini_voice = settings.get('default_voice') or 'Achird'
+            if gemini_voice not in VOICE_NAMES:
+                gemini_voice = 'Achird'
+            backup = synthesize_speech(translated, gemini_voice, trace, deadline)
+            if backup[0]:
+                spare.append('developer')
+                spare.append(reason)
+                spare.append(gemini_voice)
+                return backup
+            if settings.get('engine_free', True):
+                spare_speech = free_speech(translated, lang_code, trace, deadline)
+                if spare_speech[0]:
+                    spare.append('developer')
+                    spare.append(reason)
+                    spare.append('')
+                    return spare_speech
+            return result
         if engine == 'eleven':
             result = eleven_speech(translated, settings, trace, deadline)
         elif engine == 'microsoft':
@@ -13842,7 +13987,18 @@ def api_speak():
         used_engine = "free"
         used_voice = "Standard voice"
         reason = str(spare[1] or '')
-        if 'key' in reason.lower():
+        if spare[0] == 'developer':
+            if len(spare) > 2 and spare[2]:
+                used_engine = "gemini"
+                used_voice = display_voice("gemini", spare[2], lang_code)
+                message = (reason.rstrip('.') + ', so this was read with the Gemini voice instead. '
+                           'Press the audio player to listen.')
+            else:
+                used_engine = "free"
+                used_voice = "Standard voice"
+                message = (reason.rstrip('.') + ', so this was read with the free standard voice instead. '
+                           'Press the audio player to listen.')
+        elif 'key' in reason.lower():
             message = ("The Gemini key is missing or was not accepted, so this was read with the free standard "
                        "voice. Press the audio player to listen. Tell the developer to check GEMINI_API_KEY.")
         else:

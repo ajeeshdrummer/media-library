@@ -12323,7 +12323,7 @@ def api_transcribe():
     }
     trace = []
     deadline = time.time() + 90
-    error = MSG["unknown"]
+    error = "The words could not be written out just now. Please try again."
     for model in (TEXT_MODEL, TEXT_FALLBACK_MODEL):
         url = API_BASE + "/models/" + model + ":generateContent"
         response, kind, code = _post_json(url, payload, _left(deadline, 90), trace, "text:transcribe:" + model)
@@ -12332,8 +12332,15 @@ def api_transcribe():
             if words:
                 return _json({"ok": True, "text": words.strip(), "bytes": len(raw)})
             error = "There were no words in that recording."
+        elif code in (401, 403):
+            error = ("The writing service did not accept the key. Tell the developer to check "
+                     "GEMINI_API_KEY.")
+        elif code == 429:
+            error = "The writing service is busy right now. Please try again in a minute."
+        elif kind == "network" or not code:
+            error = "The writing service could not be reached. Check the connection and try again."
         else:
-            error = _error_message(kind, code)
+            error = "The words could not be written out just now. Please try again."
         if kind == "http" and code in (429, 403):
             break
     return _json({"ok": False, "message": error}, 502)

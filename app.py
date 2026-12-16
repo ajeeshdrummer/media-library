@@ -12602,9 +12602,11 @@ PDF_AUDIO_JS = """
     row.appendChild(link);
     joinedBox.appendChild(audio);
     joinedBox.appendChild(row);
-    joinedHint.textContent = ext==='mp3'
+    var megabytes=Math.round(blob.size/(1024*1024));
+    var sizeNote=megabytes>=25 ? ' This file is about '+megabytes+' MB, so it may take a while to download.' : '';
+    joinedHint.textContent = (ext==='mp3'
       ? 'One MP3 file, joined from every part, named after your PDF.'
-      : 'One WAV file, joined from every part. A WAV is bigger than an MP3, but it plays anywhere.';
+      : 'One WAV file, joined from every part. A WAV is bigger than an MP3, but it plays anywhere.')+sizeNote;
   }
 
   makeButton.addEventListener('click',async function(){

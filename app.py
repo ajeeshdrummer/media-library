@@ -275,7 +275,7 @@ SARVAM_TTS_URL = (os.environ.get("SARVAM_TTS_URL") or "https://api.sarvam.ai/tex
 SARVAM_CLONE_URL = (os.environ.get("SARVAM_CLONE_URL") or "https://api.sarvam.ai/voices/clone").strip()
 SARVAM_CHUNK = 1000
 SARVAM_TEXT_LIMIT = 4000
-SARVAM_MODEL = (os.environ.get("SARVAM_MODEL") or "bulbul:v2").strip()
+SARVAM_MODEL = (os.environ.get("SARVAM_MODEL") or "bulbul:v3").strip()
 ADMIN_PASSWORD = clean_secret(os.environ.get("ADMIN_PASSWORD"))
 
 
@@ -13788,7 +13788,9 @@ def _sarvam_audio(chunk, lang_code, trace, deadline):
     """The mp3 for one chunk, from whichever of Sarvam's two shapes answers."""
     sample_rate = 22050 if lang_code.startswith("ml") else 24000
     attempts = (
-        (SARVAM_TTS_URL, {"text": chunk, "target_language_code": lang_code,
+        # Sarvam's own docs: language_code (not target_language_code), model bulbul:v3 or
+        # bulbul:v4-flash, speaker must belong to the chosen model.
+        (SARVAM_TTS_URL, {"text": chunk, "language_code": lang_code,
                           "speaker": SARVAM_VOICE_ID, "model": SARVAM_MODEL,
                           "speech_sample_rate": sample_rate, "output_audio_codec": "mp3",
                           "enable_preprocessing": True}, "sarvam:tts"),
@@ -13818,7 +13820,8 @@ def _sarvam_audio(chunk, lang_code, trace, deadline):
 
 def _sarvam_reason(trace):
     """Plain words for whatever Sarvam said, so the page can tell him what happened."""
-    codes = [row.get("status") for row in trace if str(row.get("try", "")).startswith("sarvam:")]
+    rows = [row for row in trace if str(row.get("try", "")).startswith("sarvam:")]
+    codes = [row.get("status") for row in rows]
     code = codes[-1] if codes else 0
     if code in (401, 403):
         return "His own voice refused the key just now"
@@ -13830,6 +13833,22 @@ def _sarvam_reason(trace):
         return "His own voice could not be reached just now"
     if code == 200:
         return "His own voice sent nothing back just now"
+    detail = ""
+    for row in reversed(rows):
+        body = str(row.get("body") or "").strip()
+        if body:
+            detail = body
+            break
+    if detail:
+        try:
+            parsed = json.loads(detail)
+            message = parsed.get("error", {}).get("message") or parsed.get("message") or ""
+            if message:
+                detail = str(message)
+        except Exception:                        # noqa: BLE001 - not JSON, keep the text as it came
+            pass
+        detail = re.sub(r"\s+", " ", detail)[:160]
+        return "His own voice answered %s just now (%s)" % (code, detail)
     return "His own voice answered %s just now" % code
 
 

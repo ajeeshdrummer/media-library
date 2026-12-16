@@ -9091,6 +9091,7 @@ NAV_SECTIONS = [
     ]),
     ("tools", "Tools", "/tools", [
         ("tools", "/tools", "All tools"),
+        ("currency", "/tools/currency", "Currency identifier"),
         ("sos", "/sos", "SOS"),
         ("download", "/download", "Download"),
     ]),
@@ -9102,7 +9103,8 @@ SECTION_LABEL = dict((key, label) for key, label, _href, _pages in NAV_SECTIONS)
 PAGE_SHORT = {"ai": "AI", "tracks": "Music", "music": "Tracks", "songs": "Songs", "radio": "Radio",
               "tones": "Tones", "rhythm": "Rhythm", "books": "Book", "kids": "Kids", "news": "News",
               "pdfbooks": "PDF", "cv": "CV", "quiz": "Quiz", "tools": "All tools", "download": "Download",
-              "help": "Help", "pdfaudio": "PDF to audio", "voicetext": "Voice", "sos": "SOS"}
+              "help": "Help", "pdfaudio": "PDF to audio", "voicetext": "Voice", "sos": "SOS",
+              "currency": "Money"}
 
 # Which section, and which page inside it, each page key belongs to. A key that is not here
 # (admin, about, feedback, developer, projects) sits outside the sections, so no tab is marked
@@ -20366,7 +20368,7 @@ SITEMAP_PAGES = [
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
     '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
-    '/tools/contrast', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
+    '/tools/contrast', '/tools/currency', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]
 if PDF_TOOLS_ON:
     SITEMAP_PAGES.insert(SITEMAP_PAGES.index('/tools/images') + 1, '/tools/pdf')
@@ -21114,6 +21116,34 @@ CURRENCY_ONE_WORD = {
     200: "a two hundred rupee", 500: "a five hundred rupee", 2000: "a two thousand rupee",
 }
 
+# What is said aloud, in Malayalam, when the phone has a Malayalam voice. The page text stays
+# English; only the spoken sentence changes.
+CURRENCY_ML_WORDS = {
+    1: "\u0d12\u0d30\u0d41 \u0d30\u0d42\u0d2a",
+    2: "\u0d30\u0d23\u0d4d\u0d1f\u0d4d \u0d30\u0d42\u0d2a",
+    5: "\u0d05\u0d1e\u0d4d\u0d1a\u0d4d \u0d30\u0d42\u0d2a",
+    10: "\u0d2a\u0d24\u0d4d\u0d24\u0d4d \u0d30\u0d42\u0d2a",
+    20: "\u0d07\u0d30\u0d41\u0d2a\u0d24\u0d4d \u0d30\u0d42\u0d2a",
+    50: "\u0d05\u0d2e\u0d4d\u0d2a\u0d24\u0d4d \u0d30\u0d42\u0d2a",
+    100: "\u0d28\u0d42\u0d31\u0d4d \u0d30\u0d42\u0d2a",
+    200: "\u0d07\u0d30\u0d41\u0d28\u0d4d\u0d28\u0d42\u0d31\u0d4d \u0d30\u0d42\u0d2a",
+    500: "\u0d05\u0d1e\u0d4d\u0d1e\u0d42\u0d31\u0d4d \u0d30\u0d42\u0d2a",
+    2000: "\u0d30\u0d23\u0d4d\u0d1f\u0d3e\u0d2f\u0d3f\u0d30\u0d02 \u0d30\u0d42\u0d2a",
+}
+CURRENCY_ML_NOTE = "\u0d28\u0d4b\u0d1f\u0d4d\u0d1f\u0d4d"
+CURRENCY_ML_COIN = "\u0d28\u0d3e\u0d23\u0d2f\u0d02"
+CURRENCY_ML_IS = "\u0d06\u0d23\u0d4d"
+CURRENCY_ML_CANNOT_TELL = ("\u0d07\u0d24\u0d4d \u0d0f\u0d24\u0d4d \u0d28\u0d4b\u0d1f\u0d4d\u0d1f\u0d4b "
+                           "\u0d28\u0d3e\u0d23\u0d2f\u0d2e\u0d4b \u0d0e\u0d28\u0d4d\u0d28\u0d4d "
+                           "\u0d0e\u0d28\u0d3f\u0d15\u0d4d\u0d15\u0d4d "
+                           "\u0d2a\u0d31\u0d2f\u0d3e\u0d28\u0d3e\u0d15\u0d41\u0d28\u0d4d\u0d28\u0d3f\u0d32\u0d4d\u0d32. "
+                           "\u0d1e\u0d3e\u0d7b \u0d0a\u0d39\u0d3f\u0d15\u0d4d\u0d15\u0d3f\u0d32\u0d4d\u0d32. "
+                           "\u0d28\u0d32\u0d4d\u0d32 "
+                           "\u0d35\u0d46\u0d33\u0d3f\u0d1a\u0d4d\u0d1a\u0d24\u0d4d\u0d24\u0d3f\u0d7d "
+                           "\u0d35\u0d40\u0d23\u0d4d\u0d1f\u0d41\u0d02 "
+                           "\u0d36\u0d4d\u0d30\u0d2e\u0d3f\u0d15\u0d4d\u0d15\u0d41\u0d15.")
+
+
 CURRENCY_PROMPT = """You are identifying Indian currency from ONE photo taken with a blind person's phone camera.
 
 Reply with JSON only, no other text:
@@ -21220,13 +21250,18 @@ def api_currency():
         answers = list(pool.map(lambda raw: _currency_read_one(raw, trace), photos))
     decided = _currency_decide(answers)
     if decided is None:
-        return _json({"ok": False, "message": CURRENCY_CANNOT_TELL}, 200)
+        return _json({"ok": False, "message": CURRENCY_CANNOT_TELL,
+                      "spoken_ml": CURRENCY_ML_CANNOT_TELL}, 200)
     kind, value = decided
     words = CURRENCY_WORDS[value]
     noun = "coin" if kind == "coin" else "note"
     one = CURRENCY_ONE_WORD[value]
+    spoken_ml = ("\u0d07\u0d24\u0d4d " + CURRENCY_ML_WORDS[value] + " "
+                 + (CURRENCY_ML_COIN if kind == "coin" else CURRENCY_ML_NOTE) + " "
+                 + CURRENCY_ML_IS + ".")
     return _json({"ok": True, "kind": kind, "value": value, "words": words,
-                  "message": "That is " + one + " " + noun + ". It is worth " + words.lower() + "."}, 200)
+                  "message": "That is " + one + " " + noun + ". It is worth " + words.lower() + ".",
+                  "spoken_ml": spoken_ml}, 200)
 
 
 CURRENCY_JS = r"""
@@ -21241,19 +21276,31 @@ CURRENCY_JS = r"""
   var again=document.getElementById('cur-again');
   var fresh=document.getElementById('cur-new');
   if(!go||!file||!status){ return; }
-  var shots=[], busy=false, lastWords='';
+  var shots=[], busy=false, lastSaid={en:'',ml:''};
   function say(text){ status.textContent=''; window.setTimeout(function(){ status.textContent=text; },40); }
-  function speak(text){
+  function voiceFor(lang){
+    try{
+      var list=window.speechSynthesis.getVoices()||[];
+      for(var i=0;i<list.length;i++){
+        if(list[i].lang && list[i].lang.toLowerCase().indexOf(lang)===0){ return list[i]; }
+      }
+    }catch(e){}
+    return null;
+  }
+  function speak(english, malayalam){
     try{
       if(!window.speechSynthesis){ return; }
       window.speechSynthesis.cancel();
-      var utter=new SpeechSynthesisUtterance(text);
-      utter.lang='en-IN'; utter.rate=0.95;
+      var mlVoice=malayalam?voiceFor('ml'):null;
+      var utter=new SpeechSynthesisUtterance(mlVoice?malayalam:english);
+      if(mlVoice){ utter.voice=mlVoice; utter.lang=mlVoice.lang; }
+      else{ utter.lang='en-IN'; }
+      utter.rate=0.95;
       window.speechSynthesis.speak(utter);
     }catch(e){}
   }
   function reset(){
-    shots=[]; busy=false; lastWords='';
+    shots=[]; busy=false; lastSaid={en:'',ml:''};
     answer.hidden=true; valueEl.textContent=''; detail.textContent='';
     go.hidden=false; cancel.hidden=true;
     go.textContent='Take photo 1 of 3';
@@ -21292,15 +21339,15 @@ CURRENCY_JS = r"""
         if(out && out.ok){
           valueEl.textContent='\u20B9'+out.value;
           detail.textContent=out.message;
-          lastWords=out.message;
+          lastSaid={en:out.message, ml:out.spoken_ml||''};
           say(out.message);
-          speak(out.message);
+          speak(lastSaid.en, lastSaid.ml);
         }else{
           valueEl.textContent='Cannot tell';
           detail.textContent=(out&&out.message)||'I could not check those photos. Please try again.';
-          lastWords='';
+          lastSaid={en:detail.textContent, ml:(out&&out.spoken_ml)||''};
           say(detail.textContent);
-          speak(detail.textContent);
+          speak(lastSaid.en, lastSaid.ml);
         }
       })
       .catch(function(){
@@ -21322,7 +21369,7 @@ CURRENCY_JS = r"""
     });
   });
   again.addEventListener('click', function(){
-    if(lastWords){ speak(lastWords); say(lastWords); }
+    if(lastSaid.en){ speak(lastSaid.en, lastSaid.ml); say(lastSaid.en); }
   });
   fresh.addEventListener('click', function(){ reset(); say('Ready. Take photo 1 of 3.'); });
   cancel.addEventListener('click', function(){ reset(); say('Starting again. Take photo 1 of 3.'); });

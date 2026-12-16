@@ -20498,26 +20498,6 @@ def voice_reference_old():
     return redirect(url_for("voice_reference"))
 
 
-@app.route("/api/dev-voice-check", methods=["POST"])
-def api_dev_voice_check():
-    """Proves the free second copy of his voice on its own, without touching Sarvam.
-
-    Nothing on the site links here. It costs one of the free sentences, so it is a check
-    for the developer, not a page for visitors.
-    """
-    if not INDICF5_REF_URL:
-        return _json({"ok": False, "message": "The free voice is not set up."}, 503)
-    trace = []
-    started = time.time()
-    audio, reason, was_slow = _indicf5_audio(INDICF5_REF_SENTENCE, trace, INDICF5_TIMEOUT)
-    if not audio:
-        return _json({"ok": False, "message": reason or "The free voice did not answer.",
-                      "slow": was_slow, "trace": trace,
-                      "took": round(time.time() - started, 1)}, 502)
-    return _json({"ok": True, "bytes": len(audio), "mime": "audio/wav",
-                  "took": round(time.time() - started, 1), "trace": trace})
-
-
 @app.route("/api/speak", methods=["POST"])
 def api_speak():
     settings = load_settings()

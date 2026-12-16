@@ -8385,6 +8385,16 @@ main label:has(> input[type=checkbox]),main label:has(> input[type=radio]){min-h
 .aj-news-sum{color:var(--text);font-size:.98rem;margin:6px 0 0;overflow-wrap:anywhere}
 @media(max-width:350px){.aj-news-top .aj-btn{min-width:62px;font-size:.85rem;padding:8px 8px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.aj-braille{font-family:"Segoe UI Symbol","Apple Symbols","Noto Sans Symbols 2","DejaVu Sans",monospace;font-size:1.9rem;line-height:1.9;letter-spacing:.12em;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface-2);border:2px solid var(--line-strong);border-radius:var(--radius);padding:14px;margin:0;min-height:76px}
+.aj-braille-text{font-family:inherit;font-size:1.15rem;line-height:1.6;letter-spacing:0;color:var(--text)}
+.aj-chart{width:100%;border-collapse:collapse;margin:6px 0 18px}
+.aj-chart th,.aj-chart td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:middle}
+.aj-chart thead th{color:var(--text-muted);font-size:.9rem;font-weight:600}
+.aj-chart tbody th{font-size:1.15rem;font-weight:600}
+.aj-chart .aj-bcell{font-family:"Segoe UI Symbol","Apple Symbols","Noto Sans Symbols 2","DejaVu Sans",monospace;font-size:1.5rem;letter-spacing:.1em;white-space:nowrap}
+.aj-chart .aj-bdots{color:var(--text-muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.aj-braille-rules{margin:0;padding-left:22px}
+.aj-braille-rules li{margin:0 0 10px}
 """
 
 PUBLIC_JS = """
@@ -8735,7 +8745,7 @@ PAGE_PATHS = {
     'recorder': '/tools/recorder', 'timer': '/tools/timer', 'words': '/tools/words',
     'password': '/tools/password', 'qr': '/tools/qr', 'convert': '/tools/converter', 'images': '/tools/images',
     'audiocut': '/tools/audio-cut', 'denoise': '/tools/noise',
-    'contrast': '/tools/contrast', 'dictate': '/tools/speech',
+    'contrast': '/tools/contrast', 'dictate': '/tools/speech', 'braille': '/tools/braille',
 }
 PAGE_META = {
     'home': 'Text to speech, Internet Archive music and songs, radio, books, children\'s stories and a set of '
@@ -8790,6 +8800,8 @@ PAGE_META = {
     'pdfaudio': 'Turn a PDF into speech: check the text, then hear it and download the audio.',
     'help': ('Government routes to assistive devices for persons with disabilities in Kerala: free devices, '
              'the ADIP subsidy, the Social Justice Department scheme and the panchayat route.'),
+    'braille': 'Turn Malayalam or English text into Braille, and paste Braille to read it back as text. '
+               'Uses the Bharati Braille chart for Malayalam, and makes an A4 page you can print.',
 }
 OG_IMAGE = SITE_URL + '/avatar.jpg'
 
@@ -9124,7 +9136,8 @@ PAGE_IN_SECTION = {
     "sos": ("tools", "sos"), "currency": ("tools", "tools"),
 }
 for _tool_key in ("metronome", "tone", "tuner", "tap", "decibel", "recorder", "timer", "words",
-                  "password", "qr", "convert", "contrast", "dictate", "pdf", "images", "audiocut"):
+                  "password", "qr", "convert", "contrast", "dictate", "pdf", "images", "audiocut",
+                  "braille"):
     PAGE_IN_SECTION[_tool_key] = ("tools", "tools")
 
 
@@ -9545,6 +9558,9 @@ HOME_FEATURES = (
      'Shows the contrast ratio between a text colour and a background colour.'),
     ('Speech to text',
      'Uses the speech engine built into your browser to turn your speech into text you can copy.'),
+    ('Braille converter',
+     'Type or paste Malayalam or English and see it in Braille, or paste Braille and read it back as '
+     'text. The Braille can be printed on an A4 page at the standard size.'),
     ('My Projects',
      'The other projects I have made, with a link to open each one.'),
 )
@@ -14069,6 +14085,7 @@ TOOLS_INDEX = [
     ('dictate', '/voice-to-text', 'Speech to text'),
     ('tempmail', '/tools/temp-mail', 'Temp mail'),
     ('currency', '/tools/currency', 'Currency identifier'),
+    ('braille', '/tools/braille', 'Braille converter'),
     ('sos', '/sos', 'SOS'),
 ]
 
@@ -14108,6 +14125,7 @@ TOOL_BLURBS = {
     'tuner': 'Listens to your instrument and shows the note and how far off it is.',
     'sos': 'Saves up to three people you can call with one button, and shows where you are.',
     'currency': 'Photograph an Indian note or coin and hear what it is worth.',
+    'braille': 'Turns Malayalam or English text into Braille, and Braille back into text.',
 }
 
 
@@ -20368,7 +20386,7 @@ SITEMAP_PAGES = [
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
     '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
-    '/tools/contrast', '/tools/currency', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
+    '/tools/contrast', '/tools/currency', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]
 if PDF_TOOLS_ON:
     SITEMAP_PAGES.insert(SITEMAP_PAGES.index('/tools/images') + 1, '/tools/pdf')
@@ -21416,6 +21434,700 @@ def currency_page(settings):
 @app.route("/tools/currency")
 def currency_tool():
     return view_page(currency_page)
+
+
+
+# ---------------------------------------------------------------- braille converter
+# Malayalam Braille is Bharati Braille, the one Indian standard, and it is not English
+# Braille with Malayalam sounds written on it. The cells below are the ones printed in
+# the Government of India charts: the "Revised Bharati Braille Malayalam Alphabet Chart"
+# in the Manual of Bharati Braille (NIEPVD, Dehradun, November 2024, pages 99 to 101)
+# and the "Bharati Braille Codes" table (NIEPVD, January 2025, pages 37 to 41).
+# The Braille Council of India's Malayalam table in liblouis (tables/malayalam.cti)
+# uses the same cells, and it is what Indian screen readers use, so the two agree.
+BRAILLE_VOWELS = [
+    ('അ', '1'), ('ആ', '345'), ('ഇ', '24'), ('ഈ', '35'), ('ഉ', '136'), ('ഊ', '1256'),
+    ('ഋ', '5-1235'), ('ൠ', '6-1235'), ('ഌ', '5-123'), ('ൡ', '6-123'),
+    ('എ', '26'), ('ഏ', '15'), ('ഐ', '34'), ('ഒ', '1346'), ('ഓ', '135'), ('ഔ', '246'),
+]
+BRAILLE_CONSONANTS = [
+    ('ക', '13'), ('ഖ', '46'), ('ഗ', '1245'), ('ഘ', '126'), ('ങ', '346'),
+    ('ച', '14'), ('ഛ', '16'), ('ജ', '245'), ('ഝ', '356'), ('ഞ', '25'),
+    ('ട', '23456'), ('ഠ', '2456'), ('ഡ', '1246'), ('ഢ', '123456'), ('ണ', '3456'),
+    ('ത', '2345'), ('ഥ', '1456'), ('ദ', '145'), ('ധ', '2346'), ('ന', '1345'),
+    ('പ', '1234'), ('ഫ', '124'), ('ബ', '12'), ('ഭ', '45'), ('മ', '134'),
+    ('യ', '13456'), ('ര', '1235'), ('റ', '12456'), ('ല', '123'), ('ള', '456'),
+    ('ഴ', '12356'), ('വ', '1236'), ('ശ', '146'), ('ഷ', '12346'), ('സ', '234'), ('ഹ', '125'),
+]
+BRAILLE_VOWEL_SIGNS = [
+    ('ാ', '345'), ('ി', '24'), ('ീ', '35'), ('ു', '136'), ('ൂ', '1256'), ('ൃ', '5-1235'),
+    ('ൄ', '6-1235'), ('െ', '26'), ('േ', '15'), ('ൈ', '34'), ('ൊ', '1346'), ('ോ', '135'),
+    ('ൌ', '246'), ('ൗ', '246'),
+]
+BRAILLE_SIGNS = [('ം', '56'), ('ഃ', '6'), ('ഁ', '3'), ('ഽ', '2')]
+# A chillu letter is a consonant with no vowel of its own, so it is written with the
+# virama (dot 4) in front of the consonant, exactly as the chart does.
+BRAILLE_CHILLU = [('ൺ', 'ണ'), ('ൻ', 'ന'), ('ർ', 'റ'), ('ൽ', 'ല'), ('ൾ', 'ള'), ('ൿ', 'ക')]
+# Conjuncts that the chart gives a cell of their own.
+BRAILLE_CONJUNCTS = [
+    (('ക', '്', 'ഷ'), '12345', 'ക്ഷ'),
+    (('ജ', '്', 'ഞ'), '4-245-25', 'ജ്ഞ'),
+    (('ങ', '്', 'ക'), '4-346-13', 'ങ്ക'),
+    (('ത', '്', 'ര'), '4-2345-1235', 'ത്ര'),
+    (('മ', '്', 'പ'), '4-134-1234', 'മ്പ'),
+    (('റ', '്', 'റ'), '4-12456-12456', 'റ്റ'),
+]
+BRAILLE_DIGITS = [
+    ('൧', '1'), ('൨', '12'), ('൩', '14'), ('൪', '145'), ('൫', '15'),
+    ('൬', '124'), ('൭', '1245'), ('൮', '125'), ('൯', '24'), ('൦', '245'),
+]
+BRAILLE_ENGLISH = [
+    ('a', '1'), ('b', '12'), ('c', '14'), ('d', '145'), ('e', '15'), ('f', '124'),
+    ('g', '1245'), ('h', '125'), ('i', '24'), ('j', '245'), ('k', '13'), ('l', '123'),
+    ('m', '134'), ('n', '1345'), ('o', '135'), ('p', '1234'), ('q', '12345'),
+    ('r', '1235'), ('s', '234'), ('t', '2345'), ('u', '136'), ('v', '1236'),
+    ('w', '2456'), ('x', '1346'), ('y', '13456'), ('z', '1356'),
+]
+BRAILLE_PUNCT = [
+    ('.', '256'), (',', '2'), ('?', '236'), ('!', '235'), (';', '23'), (':', '25'),
+    ("'", '3'), ('-', '36'), ('(', '2356'), (')', '2356'), ('/', '34'), ('*', '35-35'),
+    ('_', '456'), ('&', '4-12346'), ('@', '4-1'), ('%', '4-25-1234'), ('$', '4-256'),
+    ('+', '4-346'), ('=', '46-13'), ('#', '456-1456'),
+]
+
+
+def braille_cell(dots):
+    """One cell, written as the Unicode braille character, from a dot pattern like '13'."""
+    value = 0
+    for digit in dots:
+        value |= 1 << (int(digit) - 1)
+    return chr(0x2800 + value)
+
+
+def braille_cells(dots):
+    """A letter that needs more than one cell, like the virama and a consonant ('4-13')."""
+    return ''.join(braille_cell(part) for part in str(dots).split('-'))
+
+
+def braille_data():
+    """Everything the page's script needs, as one object."""
+    digits = dict(BRAILLE_DIGITS)
+    digits.update(dict((str(number), dots) for number, dots in enumerate(
+        ['245', '1', '12', '14', '145', '15', '124', '1245', '125', '24'])))
+    return {
+        'vowels': dict(BRAILLE_VOWELS),
+        'consonants': dict(BRAILLE_CONSONANTS),
+        'vowelSigns': dict(BRAILLE_VOWEL_SIGNS),
+        'signs': dict(BRAILLE_SIGNS),
+        'chillu': dict(BRAILLE_CHILLU),
+        'conjuncts': [{'chars': list(chars), 'dots': dots} for chars, dots, _print in BRAILLE_CONJUNCTS],
+        'digits': digits,
+        'en': dict(BRAILLE_ENGLISH),
+        'punct': dict(BRAILLE_PUNCT),
+    }
+
+
+def _braille_chart(title, rows):
+    """One table of the chart: the letter, the cells, and the dots by number."""
+    body = ''.join(
+        '<tr><th scope="row">' + esc(printed) + '</th>'
+        '<td class="aj-bcell">' + esc(braille_cells(dots)) + '</td>'
+        '<td class="aj-bdots">' + esc(dots.replace('-', ' ')) + '</td></tr>'
+        for printed, dots in rows)
+    return ('<h3>' + esc(title) + '</h3><table class="aj-chart">'
+            '<thead><tr><th scope="col">Print</th><th scope="col">Braille</th>'
+            '<th scope="col">Dots</th></tr></thead><tbody>' + body + '</tbody></table>')
+
+
+def braille_chart_html():
+    parts = [
+        _braille_chart('Independent vowels', BRAILLE_VOWELS),
+        _braille_chart('Consonants', BRAILLE_CONSONANTS),
+        _braille_chart('Vowel signs', BRAILLE_VOWEL_SIGNS),
+        _braille_chart('Other signs', BRAILLE_SIGNS),
+        _braille_chart('Chillu letters', [(ch, '4-' + dict(BRAILLE_CONSONANTS)[base])
+                                          for ch, base in BRAILLE_CHILLU]),
+        _braille_chart('Conjuncts with their own cell', [(printed, dots)
+                                                         for _chars, dots, printed in BRAILLE_CONJUNCTS]),
+        _braille_chart('Numbers (a number sign first)', [(printed, '3456-' + dots)
+                                                         for printed, dots in BRAILLE_DIGITS]),
+        _braille_chart('English letters', BRAILLE_ENGLISH),
+    ]
+    return ''.join(parts)
+
+
+BRAILLE_JS = r"""
+(function(){
+  var DATA=__DATA__;
+  var MAX_CHARS=6000, PER_LINE=30, LINES_PER_PAGE=26;
+  var LINE_H=10, CELL_W=6, DOT_GAP=2.5, DOT_R=0.75, MARGIN=15, PAGE_H=297;
+  var DOT_POS=[[0,0],[0,1],[0,2],[1,0],[1,1],[1,2]];
+  var DIGIT_CELLS={'245':'0','1':'1','12':'2','14':'3','145':'4','15':'5','124':'6','1245':'7','125':'8','24':'9'};
+
+  var CONSONANT_DOTS={}, VOWEL_PAIR={}, CHILLU_BY_DOTS={}, SIGN_BY_DOTS={}, EN_BY_DOTS={}, PUNCT_BY_DOTS={};
+  var CONJUNCT_BY_DOTS={'12345':'\u0D15\u0D4D\u0D37'};
+  var key;
+  for(key in DATA.consonants){ if(DATA.consonants.hasOwnProperty(key)){ CONSONANT_DOTS[DATA.consonants[key]]=key; } }
+  for(key in DATA.vowels){ if(DATA.vowels.hasOwnProperty(key)){ VOWEL_PAIR[DATA.vowels[key]]=[key, null]; } }
+  for(key in DATA.vowelSigns){ if(DATA.vowelSigns.hasOwnProperty(key)){
+      if(VOWEL_PAIR[DATA.vowelSigns[key]]){ VOWEL_PAIR[DATA.vowelSigns[key]][1]=key; }
+      else { VOWEL_PAIR[DATA.vowelSigns[key]]=[null, key]; }
+  } }
+  for(key in DATA.chillu){ if(DATA.chillu.hasOwnProperty(key)){ CHILLU_BY_DOTS[DATA.consonants[DATA.chillu[key]]]=key; } }
+  for(key in DATA.signs){ if(DATA.signs.hasOwnProperty(key)){ SIGN_BY_DOTS[DATA.signs[key]]=key; } }
+  for(key in DATA.en){ if(DATA.en.hasOwnProperty(key)){ EN_BY_DOTS[DATA.en[key]]=key; } }
+  for(key in DATA.punct){ if(DATA.punct.hasOwnProperty(key)){ PUNCT_BY_DOTS[DATA.punct[key]]=key; } }
+
+  function cell(dots){
+    var n=0, i;
+    for(i=0;i<dots.length;i++){ n|=1<<(Number(dots.charAt(i))-1); }
+    return String.fromCharCode(0x2800+n);
+  }
+  function cells(dots){
+    var parts=String(dots).split('-'), out='';
+    for(var i=0;i<parts.length;i++){ out+=cell(parts[i]); }
+    return out;
+  }
+  function dotsOfChar(ch){
+    var n=ch.codePointAt(0);
+    if(n<0x2800||n>0x28FF){ return null; }
+    var value=n-0x2800, out='', bit, digit;
+    for(digit=1;digit<=6;digit++){ bit=1<<(digit-1); if(value&bit){ out+=String(digit); } }
+    return out===''?'0':out;
+  }
+  function status(text){
+    var node=document.getElementById('br-status');
+    if(node){ node.textContent=text; }
+  }
+  function isSpace(ch){ return ch===' '||ch==='\t'||ch==='\n'||ch==='\r'; }
+  function isPunct(ch){ return DATA.punct.hasOwnProperty(ch); }
+
+  // ---------------------------------------------------------------- text to braille
+  function matchSeq(s, i, chars){
+    if(i+chars.length>s.length){ return false; }
+    for(var j=0;j<chars.length;j++){ if(s[i+j]!==chars[j]){ return false; } }
+    return true;
+  }
+
+  function textToBraille(text){
+    var s=Array.from(text), out=[], gaps={}, i=0, numMode=false, quoteOpen=false, k, ch, nx, done;
+    function push(dots){ out.push({c:cells(dots), d:dots}); }
+    function at(j){ return s[j]; }
+    function wordEndsAfter(j){
+      var n=at(j+1);
+      if(n===undefined){ return true; }
+      if(n==='\u200D'||n==='\u200C'){ return wordEndsAfter(j+1); }
+      return isSpace(n)||isPunct(n);
+    }
+    while(i<s.length){
+      ch=s[i];
+      if(ch==='\n'||ch==='\r'){ out.push({c:'\n', d:null}); numMode=false; i++; continue; }
+      if(ch===' '||ch==='\t'){ out.push({c:' ', d:null}); numMode=false; i++; continue; }
+      if(ch==='\u200D'||ch==='\u200C'){ i++; continue; }
+      if(DATA.digits.hasOwnProperty(ch)){
+        if(!numMode){ out.push({c:cell('3456'), d:'3456'}); numMode=true; }
+        push(DATA.digits[ch]); i++; continue;
+      }
+      if(/[A-Za-z]/.test(ch)){
+        numMode=false;
+        if(ch!==ch.toLowerCase()){ out.push({c:cell('6'), d:'6'}); }
+        push(DATA.en[ch.toLowerCase()]); i++; continue;
+      }
+      if(ch==='"'){
+        numMode=false; push(quoteOpen?'236':'356'); quoteOpen=!quoteOpen; i++; continue;
+      }
+      if(DATA.punct.hasOwnProperty(ch)){ numMode=false; push(DATA.punct[ch]); i++; continue; }
+      done=false;
+      for(k=0;k<DATA.conjuncts.length;k++){
+        if(matchSeq(s, i, DATA.conjuncts[k].chars)){
+          if(at(i+DATA.conjuncts[k].chars.length)==='\u0D4D'){ break; }
+          push(DATA.conjuncts[k].dots); i+=DATA.conjuncts[k].chars.length; done=true; break;
+        }
+      }
+      if(done){ continue; }
+      if(DATA.consonants.hasOwnProperty(ch)){
+        numMode=false; nx=at(i+1);
+        if(nx==='\u0D4D'){
+          if(wordEndsAfter(i+1)){ push(DATA.consonants[ch]); out.push({c:cell('3'), d:'3'}); }
+          else { out.push({c:cell('4'), d:'4'}); push(DATA.consonants[ch]); }
+          i+=2; continue;
+        }
+        if(nx!==undefined && DATA.vowelSigns.hasOwnProperty(nx)){ push(DATA.consonants[ch]); i++; continue; }
+        if(nx!==undefined && DATA.vowels.hasOwnProperty(nx)){
+          push(DATA.consonants[ch]); out.push({c:cell('1'), d:'1'}); i++; continue;
+        }
+        push(DATA.consonants[ch]); i++; continue;
+      }
+      if(DATA.vowelSigns.hasOwnProperty(ch)){ numMode=false; push(DATA.vowelSigns[ch]); i++; continue; }
+      if(DATA.vowels.hasOwnProperty(ch)){ numMode=false; push(DATA.vowels[ch]); i++; continue; }
+      if(DATA.chillu.hasOwnProperty(ch)){
+        numMode=false; out.push({c:cell('4'), d:'4'}); push(DATA.consonants[DATA.chillu[ch]]); i++; continue;
+      }
+      if(ch==='\u0D4D'){
+        numMode=false;
+        if(wordEndsAfter(i)){ out.push({c:cell('3'), d:'3'}); }
+        else { out.push({c:cell('4'), d:'4'}); }
+        i++; continue;
+      }
+      if(DATA.signs.hasOwnProperty(ch)){ numMode=false; push(DATA.signs[ch]); i++; continue; }
+      if(ch==='\u0D3C'){ numMode=false; out.push({c:cell('5'), d:'5'}); i++; continue; }
+      gaps[ch]=(gaps[ch]||0)+1; i++;
+    }
+    return {tokens:out, gaps:gaps};
+  }
+
+  // ---------------------------------------------------------------- braille to text
+  function endsWord(s, j){
+    if(j>=s.length){ return true; }
+    if(s[j]===' '||s[j]==='\n'){ return true; }
+    var d=dotsOfChar(s[j]);
+    if(d===null){ return true; }
+    return !CONSONANT_DOTS[d] && !VOWEL_PAIR[d] && d!=='4';
+  }
+
+  function readMalayalam(text){
+    var s=Array.from(text), out='', gaps={}, i=0, num=false, prevCons=false, wordStart=true;
+    function d(j){ return s[j]===undefined?null:dotsOfChar(s[j]); }
+    while(i<s.length){
+      var ch=s[i], dd=d(i), n1, pair, base, nd;
+      if(ch==='\n'){ out+='\n'; num=false; prevCons=false; wordStart=true; i++; continue; }
+      if(ch===' '||ch==='\t'){ out+=' '; num=false; prevCons=false; wordStart=true; i++; continue; }
+      if(dd===null){ gaps[ch]=(gaps[ch]||0)+1; i++; continue; }
+      if(num){
+        if(DIGIT_CELLS[dd]!==undefined){ out+=DIGIT_CELLS[dd]; i++; continue; }
+        num=false;
+      }
+      if(dd==='3456'){
+        nd=d(i+1);
+        if(wordStart && nd!==null && DIGIT_CELLS[nd]!==undefined){ num=true; i++; continue; }
+        out+='\u0D23'; prevCons=true; wordStart=false; i++; continue;
+      }
+      n1=d(i+1);
+      pair=(n1===null)?'':dd+'-'+n1;
+      if(pair==='5-1235'){ out+=prevCons?'\u0D43':'\u0D0B'; prevCons=false; wordStart=false; i+=2; continue; }
+      if(pair==='6-1235'){ out+=prevCons?'\u0D44':'\u0D60'; prevCons=false; wordStart=false; i+=2; continue; }
+      if(pair==='5-123'){ out+='\u0D0C'; prevCons=false; wordStart=false; i+=2; continue; }
+      if(pair==='6-123'){ out+='\u0D61'; prevCons=false; wordStart=false; i+=2; continue; }
+      if(dd==='4'){
+        if(n1==='12456' && d(i+2)==='12456'){ out+='\u0D31\u0D4D\u0D31'; prevCons=true; wordStart=false; i+=3; continue; }
+        if(n1!==null && CONSONANT_DOTS[n1]!==undefined){
+          base=CONSONANT_DOTS[n1];
+          if(n1==='12456'){ out+='\u0D7C'; }
+          else if(endsWord(s, i+2) && CHILLU_BY_DOTS[n1]!==undefined){ out+=CHILLU_BY_DOTS[n1]; }
+          else { out+=base+'\u0D4D'; }
+          prevCons=true; wordStart=false; i+=2; continue;
+        }
+        i++; continue;
+      }
+      if(dd==='3'){
+        if(prevCons){ out+='\u0D4D'; prevCons=false; }
+        else { out+="'"; prevCons=false; wordStart=false; }
+        i++; continue;
+      }
+      if(dd==='5'){ i++; continue; }
+      if(dd==='6'){ out+='\u0D03'; prevCons=false; wordStart=false; i++; continue; }
+      if(CONJUNCT_BY_DOTS[dd]!==undefined){ out+=CONJUNCT_BY_DOTS[dd]; prevCons=true; wordStart=false; i++; continue; }
+      if(CONSONANT_DOTS[dd]!==undefined){ out+=CONSONANT_DOTS[dd]; prevCons=true; wordStart=false; i++; continue; }
+      if(VOWEL_PAIR[dd]){
+        if(prevCons && VOWEL_PAIR[dd][1]){ out+=VOWEL_PAIR[dd][1]; }
+        else if(VOWEL_PAIR[dd][0]){ out+=VOWEL_PAIR[dd][0]; }
+        else { out+=VOWEL_PAIR[dd][1]; }
+        prevCons=false; wordStart=false; i++; continue;
+      }
+      if(SIGN_BY_DOTS[dd]!==undefined){ out+=SIGN_BY_DOTS[dd]; prevCons=false; wordStart=false; i++; continue; }
+      if(PUNCT_BY_DOTS[dd]!==undefined){ out+=PUNCT_BY_DOTS[dd]; prevCons=false; wordStart=false; i++; continue; }
+      gaps[ch]=(gaps[ch]||0)+1; i++;
+    }
+    return {text:out, gaps:gaps};
+  }
+
+  function readEnglish(text){
+    var s=Array.from(text), out='', gaps={}, i=0, num=false, capital=false;
+    var multi={'4-12346':'&','4-1':'@','4-25-1234':'%','4-256':'$','4-346':'+','46-13':'=','456-1456':'#','35-35':'*','2356':'(','236':'"','256':'.','2':',','235':'!','23':';','25':':','3':"'",'36':'-','34':'/'};
+    while(i<s.length){
+      var ch=s[i], dd=dotsOfChar(ch);
+      if(ch==='\n'){ out+='\n'; num=false; i++; continue; }
+      if(ch===' '||ch==='\t'){ out+=' '; num=false; i++; continue; }
+      if(dd===null){ gaps[ch]=(gaps[ch]||0)+1; i++; continue; }
+      if(num && DIGIT_CELLS[dd]!==undefined){ out+=DIGIT_CELLS[dd]; i++; continue; }
+      if(dd==='3456'){ num=true; i++; continue; }
+      num=false;
+      if(dd==='6'){ capital=true; i++; continue; }
+      if(dd==='46'){ out+='.'; i++; continue; }
+      if(EN_BY_DOTS[dd]!==undefined){
+        out+=capital?EN_BY_DOTS[dd].toUpperCase():EN_BY_DOTS[dd]; capital=false; i++; continue;
+      }
+      var n1=s[i+1]===undefined?null:dotsOfChar(s[i+1]);
+      var pair=(n1===null)?'':dd+'-'+n1;
+      if(multi[pair]){ out+=multi[pair]; i+=2; capital=false; continue; }
+      if(multi[dd]){ out+=multi[dd]; i++; capital=false; continue; }
+      gaps[ch]=(gaps[ch]||0)+1; i++;
+    }
+    return {text:out, gaps:gaps};
+  }
+
+  // ---------------------------------------------------------------- the page
+  var textBox=document.getElementById('br-text');
+  var brailleBox=document.getElementById('br-braille');
+  var outBox=document.getElementById('br-out');
+  var countBox=document.getElementById('br-count');
+  var gapBox=document.getElementById('br-gaps');
+  var backBox=document.getElementById('br-back-out');
+  var backCount=document.getElementById('br-back-count');
+  if(!textBox||!outBox){ return; }
+  var last={tokens:[], gaps:{}};
+
+  function gapText(gaps){
+    var names=[], key, count;
+    for(key in gaps){ if(gaps.hasOwnProperty(key)){
+      count=gaps[key];
+      names.push('\u201C'+key+'\u201D ('+count+(count===1?' time':' times')+')');
+    } }
+    return names;
+  }
+
+  function showGaps(gaps){
+    var names=gapText(gaps);
+    if(!names.length){
+      gapBox.textContent='Nothing. Every character had a cell in the chart.';
+      return;
+    }
+    gapBox.textContent='Left out, because the chart has no cell for them: '+names.join(', ')+'.';
+  }
+
+  function render(){
+    var text=textBox.value;
+    if(text.length>MAX_CHARS){
+      status('That is longer than '+MAX_CHARS+' characters. Convert a part of it at a time.');
+      return;
+    }
+    if(!text.trim()){
+      last={tokens:[], gaps:{}};
+      outBox.textContent='';
+      countBox.textContent='Nothing has been converted yet.';
+      showGaps({});
+      status('Type or paste some text first, then press Show the Braille.');
+      return;
+    }
+    last=textToBraille(text);
+    var braille='', words=0, inWord=false;
+    last.tokens.forEach(function(t){
+      braille+=t.c;
+      if(t.c===' '||t.c==='\n'){ inWord=false; }
+      else if(!inWord){ inWord=true; words++; }
+    });
+    outBox.textContent=braille;
+    var count=last.tokens.filter(function(t){ return t.d; }).length;
+    countBox.textContent=count+' Braille cells for '+words+(words===1?' word':' words')+'.';
+    showGaps(last.gaps);
+    var names=gapText(last.gaps);
+    status('Braille ready. '+count+(count===1?' cell':' cells')+' for '+words+(words===1?' word':' words')+'.'
+           +(names.length?' Left out: '+names.join(', ')+'.':''));
+  }
+
+  // ---------------------------------------------------------------- printing
+  function packLines(tokens){
+    var words=[], word=[], i, j, lines=[], line=[], need, k;
+    for(i=0;i<tokens.length;i++){
+      if(tokens[i].c===' '||tokens[i].c==='\n'){
+        if(word.length){ words.push(word); word=[]; }
+        if(tokens[i].c==='\n'){ words.push(null); }
+      } else { word.push(tokens[i]); }
+    }
+    if(word.length){ words.push(word); }
+    for(i=0;i<words.length;i++){
+      if(words[i]===null){ lines.push(line); line=[]; continue; }
+      need=(line.length?1:0)+words[i].length;
+      if(line.length && line.length+need>PER_LINE){ lines.push(line); line=[]; need=words[i].length; }
+      if(words[i].length>PER_LINE){
+        if(line.length){ lines.push(line); line=[]; }
+        for(j=0;j<words[i].length;j+=PER_LINE){ lines.push(words[i].slice(j, j+PER_LINE)); }
+        continue;
+      }
+      if(line.length){ line.push(null); }
+      for(k=0;k<words[i].length;k++){ line.push(words[i][k]); }
+    }
+    if(line.length){ lines.push(line); }
+    return lines;
+  }
+
+  function svgPage(pageLines){
+    var parts=['<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="297mm" viewBox="0 0 210 297">',
+               '<rect x="0" y="0" width="210" height="297" fill="#ffffff"/>'];
+    pageLines.forEach(function(line, li){
+      var y0=MARGIN+li*LINE_H;
+      line.forEach(function(t, ci){
+        if(!t){ return; }
+        var x0=MARGIN+ci*CELL_W, k, n, p;
+        for(k=0;k<t.d.length;k++){
+          n=Number(t.d.charAt(k));
+          if(n<1||n>6){ continue; }
+          p=DOT_POS[n-1];
+          parts.push('<circle cx="'+(x0+p[0]*DOT_GAP).toFixed(2)+'" cy="'+(y0+p[1]*DOT_GAP).toFixed(2)+'" r="'+DOT_R+'" fill="#000000"/>');
+        }
+      });
+    });
+    parts.push('</svg>');
+    return parts.join('');
+  }
+
+  function pages(){
+    var lines=packLines(last.tokens), out=[], i;
+    if(!lines.length){ return out; }
+    for(i=0;i<lines.length;i+=LINES_PER_PAGE){ out.push(lines.slice(i, i+LINES_PER_PAGE)); }
+    return out;
+  }
+
+  function printDocument(autoPrint){
+    var list=pages(), body='';
+    list.forEach(function(page){ body+=svgPage(page); });
+    return '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Braille</title>'
+      + '<style>@page{size:A4;margin:0}html,body{margin:0;padding:0;background:#fff}'
+      + 'svg{display:block;page-break-after:always;break-after:page}'
+      + 'svg:last-of-type{page-break-after:auto;break-after:auto}</style></head><body>' + body
+      + (autoPrint?'<script>window.onload=function(){window.print();}<\/script>':'')
+      + '</body></html>';
+  }
+
+  function saveBlob(text, name, mime){
+    var blob=new Blob([text], {type:mime});
+    var url=URL.createObjectURL(blob);
+    var a=document.createElement('a');
+    a.href=url; a.download=name;
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(url); }, 1500);
+  }
+
+  function needBraille(){
+    if(!last.tokens.length){
+      status('Convert some text first, then this button works.');
+      return false;
+    }
+    return true;
+  }
+
+  // ---------------------------------------------------------------- speech
+  function voiceFor(prefix){
+    var voices=window.speechSynthesis?window.speechSynthesis.getVoices():[], i;
+    for(i=0;i<voices.length;i++){ if((voices[i].lang||'').toLowerCase().indexOf(prefix)===0){ return voices[i]; } }
+    return null;
+  }
+  function speak(text, prefix, missing){
+    if(!('speechSynthesis' in window)){ status('This browser cannot speak text aloud.'); return; }
+    var voice=voiceFor(prefix);
+    if(!voice){ status(missing); return; }
+    window.speechSynthesis.cancel();
+    var u=new SpeechSynthesisUtterance(text);
+    u.voice=voice; u.lang=voice.lang; u.rate=0.9;
+    window.speechSynthesis.speak(u);
+  }
+
+  var NAMES={'1':'one','2':'two','3':'three','4':'four','5':'five','6':'six'};
+
+  // ---------------------------------------------------------------- the buttons
+  var make=document.getElementById('br-make');
+  make.addEventListener('click', render);
+
+  document.getElementById('br-example').addEventListener('click', function(){
+    textBox.value='\u0D0E\u0D28\u0D4D\u0D31\u0D46 \u0D2A\u0D47\u0D30\u0D4D \u0D05\u0D1C\u0D40\u0D37\u0D4D.';
+    render();
+  });
+
+  document.getElementById('br-clear').addEventListener('click', function(){
+    textBox.value='';
+    last={tokens:[], gaps:{}};
+    outBox.textContent='';
+    countBox.textContent='Nothing has been converted yet.';
+    showGaps({});
+    status('The text box is empty.');
+    textBox.focus();
+  });
+
+  document.getElementById('br-hear-cells').addEventListener('click', function(){
+    if(!needBraille()){ return; }
+    var parts=[], i, t, j, names;
+    for(i=0;i<last.tokens.length && parts.length<120;i++){
+      t=last.tokens[i];
+      if(!t.d){ continue; }
+      names=[];
+      for(j=0;j<t.d.length;j++){ names.push(NAMES[t.d.charAt(j)]||t.d.charAt(j)); }
+      parts.push('dots '+names.join(' '));
+    }
+    var text=parts.join(', ');
+    if(last.tokens.length>120){ text+'. The rest is not read out. Use the Braille on screen.'; }
+    speak(text, 'en', 'This phone has no English voice, so the cells cannot be read out here.');
+    status('Reading the cells as dot numbers.');
+  });
+
+  document.getElementById('br-print').addEventListener('click', function(){
+    if(!needBraille()){ return; }
+    var win=window.open('', '_blank');
+    if(!win){
+      status('The browser blocked the new window. Use Download the print page instead.');
+      return;
+    }
+    win.document.open();
+    win.document.write(printDocument(true));
+    win.document.close();
+    status('The print page is open. Use your printer dialog to print it.');
+  });
+
+  document.getElementById('br-save-page').addEventListener('click', function(){
+    if(!needBraille()){ return; }
+    saveBlob(printDocument(false), 'braille-print.html', 'text/html');
+    status('The print page was saved as braille-print.html. Open it and print it on A4 paper.');
+  });
+
+  document.getElementById('br-save-text').addEventListener('click', function(){
+    if(!needBraille()){ return; }
+    var text=last.tokens.map(function(t){ return t.c; }).join('');
+    saveBlob(text, 'braille.txt', 'text/plain;charset=utf-8');
+    status('The Braille was saved as braille.txt.');
+  });
+
+  var lastBack={text:'', gaps:{}};
+  document.getElementById('br-back').addEventListener('click', function(){
+    var raw=brailleBox.value;
+    if(!raw.trim()){
+      status('Paste some Braille first.');
+      return;
+    }
+    var mode='ml', inputs=document.getElementsByName('br-mode'), i;
+    for(i=0;i<inputs.length;i++){ if(inputs[i].checked){ mode=inputs[i].value; } }
+    lastBack = mode==='en' ? readEnglish(raw) : readMalayalam(raw);
+    backBox.textContent=lastBack.text;
+    var letters=Array.from(lastBack.text.replace(/\s+/g, '')).length;
+    backCount.textContent=letters+' characters read.';
+    showGaps(lastBack.gaps);
+    var names=gapText(lastBack.gaps);
+    status('Read. '+letters+(letters===1?' character':' characters')+' of text.'
+           +(names.length?' Not read: '+names.join(', ')+'.':''));
+  });
+
+  document.getElementById('br-speak').addEventListener('click', function(){
+    if(!lastBack.text){ status('Read some Braille first, then this button works.'); return; }
+    var malayalam=/[\u0D00-\u0D7F]/.test(lastBack.text);
+    speak(lastBack.text, malayalam?'ml':'en',
+          malayalam ? 'This phone has no Malayalam voice, so the text cannot be read out here. It is on screen to read with your own reader.'
+                    : 'This phone has no English voice, so the text cannot be read out here.');
+    status('Reading the text aloud.');
+  });
+
+  document.getElementById('br-copy').addEventListener('click', function(){
+    if(!lastBack.text){ status('Read some Braille first, then this button works.'); return; }
+    function done(){ status('The text was copied.'); }
+    function fallback(){
+      backBox.focus();
+      try{
+        var range=document.createRange(); range.selectNodeContents(backBox);
+        var sel=window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+        document.execCommand('copy'); done();
+      }catch(e){ status('Could not copy. Select the text and copy it yourself.'); }
+    }
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(lastBack.text).then(done, fallback);
+    } else { fallback(); }
+  });
+
+  showGaps({});
+})();
+"""
+
+
+def braille_page(settings):
+    data = json.dumps(braille_data(), ensure_ascii=False, separators=(',', ':'))
+    body = [
+        '<h2>Braille converter</h2>',
+        tool_tabs(settings, 'braille'),
+        '<p class="aj-lead">Type or paste Malayalam or English and see it in Braille. Paste Braille and it '
+        'comes back as text.</p>',
+        _status('br-status'),
+        '<section class="aj-card"><h2 class="aj-sec">Text to Braille</h2>',
+        '<p class="aj-note">Malayalam and English can be mixed in one box. The conversion happens in your '
+        'own browser, so nothing you type is sent anywhere.</p>',
+        '<div class="aj-field"><label for="br-text">Your text</label>'
+        '<textarea id="br-text" rows="6" placeholder="Type or paste text here."></textarea></div>',
+        '<p><button class="aj-btn aj-play" type="button" id="br-make">Show the Braille</button></p>',
+        '<p><button class="aj-btn" type="button" id="br-example">Put in an example</button></p>',
+        '<p><button class="aj-btn" type="button" id="br-clear">Clear the text</button></p>',
+        '</section>',
+        '<section class="aj-card"><h2 class="aj-sec">The Braille</h2>',
+        '<p class="aj-note" id="br-count">Nothing has been converted yet.</p>',
+        '<div class="aj-braille" id="br-out" role="group" aria-label="Braille result" tabindex="0"></div>',
+        '<p><button class="aj-btn" type="button" id="br-hear-cells">Hear the cells as dot numbers</button></p>',
+        '<p><button class="aj-btn aj-play" type="button" id="br-print">Print the Braille page</button></p>',
+        '<p><button class="aj-btn" type="button" id="br-save-page">Download the print page</button></p>',
+        '<p><button class="aj-btn" type="button" id="br-save-text">Download the Braille as text</button></p>',
+        '<p class="aj-note">The print page is A4 with the standard dot spacing: dots 2.5 mm apart, cells '
+        '6 mm apart, 10 mm between lines, and every cell is the usual six dots. That is the size a braille '
+        'embosser or a printout is read at.</p>',
+        '</section>',
+        '<section class="aj-card"><h2 class="aj-sec">Braille to text</h2>',
+        '<fieldset class="aj-field"><legend>Which Braille are you pasting?</legend>'
+        '<label><input type="radio" name="br-mode" value="ml" checked> Malayalam Braille</label>'
+        '<label><input type="radio" name="br-mode" value="en"> English Braille</label></fieldset>',
+        '<div class="aj-field"><label for="br-braille">The Braille</label>'
+        '<textarea id="br-braille" rows="6" placeholder="Paste Braille here."></textarea></div>',
+        '<p><button class="aj-btn aj-play" type="button" id="br-back">Read the Braille</button></p>',
+        '<p class="aj-note" id="br-back-count">Nothing has been read yet.</p>',
+        '<div class="aj-braille aj-braille-text" id="br-back-out" role="group" '
+        'aria-label="Text read from the Braille" tabindex="0"></div>',
+        '<p><button class="aj-btn" type="button" id="br-speak">Read the text aloud</button></p>',
+        '<p><button class="aj-btn" type="button" id="br-copy">Copy the text</button></p>',
+        '</section>',
+        '<section class="aj-card"><h2 class="aj-sec">Characters this page cannot write</h2>',
+        '<p class="aj-note" id="br-gaps">Nothing yet. Anything the chart has no cell for is listed here, '
+        'instead of being given a cell that would be wrong.</p>',
+        '</section>',
+        '<section class="aj-card"><h2 class="aj-sec">How this page writes Malayalam in Braille</h2>',
+        '<ul class="aj-braille-rules">'
+        '<li>A consonant on its own already says its short a, so ക is one cell and nothing else is written.</li>'
+        '<li>A consonant with no vowel after it takes the virama. In the middle of a word the virama is dot 4 '
+        'in front of the consonant: ക്ക is dot 4, then ക, then ക.</li>'
+        '<li>At the end of a word the virama is dot 3 after the consonant: ക്ക് is dot 4, ക, ക, dot 3.</li>'
+        '<li>Vowels are written as full letters after the consonant, never as marks: കി is ക then ഇ. When a '
+        'consonant is followed by a vowel letter on its own, an extra dot 1 keeps the two apart: കഇ is ക, '
+        'dot 1, ഇ.</li>'
+        '<li>A chillu letter is the virama and the consonant: ൻ is dot 4 then ന.</li>'
+        '<li>Numbers start with the number sign, dots 3456, then a to j for 1 to 9 and 0.</li>'
+        '<li>A few marks share a cell with a Malayalam letter: the colon with ഞ, the slash with ഐ, the '
+        'underscore with ള, and the comma with ഽ. When Braille comes back as text those cells are read as the '
+        'letter, because in Malayalam text that is what they almost always are.</li>'
+        '<li>A capital letter in English takes dot 6 in front of it.</li>'
+        '</ul>',
+        '<p class="aj-note">This is Grade 1, letter for letter. It does not use the contractions of English '
+        'Grade 2 Braille, because those would change Malayalam words.</p>',
+        '</section>',
+        '<section class="aj-card"><h2 class="aj-sec">The Malayalam Braille chart</h2>',
+        '<p class="aj-note">Every cell on this page comes from these charts. Nothing here is worked out from '
+        'English Braille.</p>',
+        braille_chart_html(),
+        '</section>',
+        '<section class="aj-card"><h2 class="aj-sec">Where the chart comes from</h2>',
+        '<p class="aj-note">The chart is Bharati Braille for Malayalam, the one Indian standard, from the '
+        'National Institute for the Empowerment of Persons with Visual Disabilities (NIEPVD), Dehradun, '
+        'which is part of the Ministry of Social Justice and Empowerment.</p>',
+        '<ul class="aj-braille-rules">'
+        '<li>The Revised Bharati Braille Malayalam Alphabet Chart, in the Manual of Bharati Braille, '
+        'November 2024, pages 99 to 101.</li>'
+        '<li>The Malayalam table in Bharati Braille Codes, January 2025, pages 37 to 41.</li>'
+        '<li>The Braille Council of India Malayalam table used by liblouis, the braille translator that '
+        'Indian screen readers use. Its letter cells match the two charts above.</li>'
+        '</ul>',
+        '<p class="aj-note">One difference worth knowing: the NIEPVD alphabet chart and the January 2025 '
+        'codes give ഫ as dots 124, and one older NIEPVD codes list and some published charts give it as dots '
+        '235. This page uses dots 124, which is what the alphabet chart, the newer codes and the screen '
+        'reader table all say.</p>',
+        '</section>',
+    ]
+    script = BRAILLE_JS.replace('__DATA__', data)
+    return (start_page(settings, 'braille', 'Braille converter') + ''.join(body)
+            + finish_page(script))
+
+
+@app.route("/tools/braille")
+def braille_tool():
+    return view_page(braille_page)
 
 
 if __name__ == "__main__":

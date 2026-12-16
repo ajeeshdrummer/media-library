@@ -1346,6 +1346,25 @@ main h1[tabindex="-1"]:focus,main h1[tabindex="-1"]:focus-visible{outline:none!i
 .aj-admin-home{min-height:var(--tap);display:inline-flex;align-items:center;font-size:var(--font-sm)}
 .aj-admin-logout{margin:0}
 .aj-admin-logout .aj-btn{width:auto;min-width:110px;margin:0}
+.aj-help-card h3{font-size:1.02rem;margin:14px 0 6px;color:var(--accent)}
+.aj-help-card ul{margin:0 0 12px;padding-left:22px}
+.aj-help-card li{margin:0 0 6px}
+.aj-help-card li a{display:inline-flex;align-items:center;min-height:var(--tap);padding:2px 0}
+.aj-help-start{border-color:var(--accent)}
+.aj-help-note{background:var(--surface-2)}
+.aj-help-printrow{margin:14px 0 0}
+.aj-help-printrow .aj-btn{width:auto;min-width:190px}
+.aj-help-note p a{display:inline-flex;align-items:center;min-height:var(--tap)}
+@media print{
+  body[data-print-card]{background:#fff!important;color:#000!important}
+  body[data-print-card] .aj-top,body[data-print-card] .aj-skip,body[data-print-card] .aj-head,
+  body[data-print-card] .aj-footer,body[data-print-card] .aj-help-printrow{display:none!important}
+  body[data-print-card] .aj-wrap{max-width:none;padding:0}
+  body[data-print-card] .aj-card{background:#fff!important;border:0;color:#000!important;padding:0}
+  body[data-print-card] .aj-help-card:not([data-print-target]){display:none!important}
+  body[data-print-card] a{color:#000!important}
+  body[data-print-card] h1,body[data-print-card] h2,body[data-print-card] h3{color:#000!important}
+}
 .aj-time-btn{margin:0;min-height:var(--tap);padding:0 2px;font-family:inherit;font-size:.8rem;font-weight:600;border:0;background:none;color:var(--link);text-decoration:underline;white-space:nowrap;text-underline-offset:2px;cursor:pointer}
 .aj-time-btn:hover{color:var(--link-hover);text-decoration-thickness:2px}
 .aj-save-status{margin:0;padding:0}
@@ -1946,7 +1965,7 @@ def project_url(value):
 PAGE_PATHS = {
     'home': '/', 'speech': '/tts', 'tracks': '/tracks', 'music': '/music', 'songs': '/songs', 'artist': '/artist',
     'radio': '/radio', 'news': '/news', 'books': '/books', 'pdfbooks': '/pdf-books', 'kids': '/kids', 'download': '/download',
-    'tools': '/tools',
+    'tools': '/tools', 'help': '/government-help',
     'metronome': '/metronome', 'tone': '/tone', 'about': '/about', 'developer': '/developer',
     'projects': '/projects', 'feedback': '/feedback', 'admin': '/admin',
     'tuner': '/tools/tuner', 'tap': '/tools/tap', 'decibel': '/tools/decibel',
@@ -2005,6 +2024,8 @@ PAGE_META = {
     'developer': 'Who makes AJ Library, how the site is built, and the admin login for the person who runs it.',
     'projects': 'Small side projects by Ajeesh, including an image describer that runs on Telegram.',
     'feedback': 'Suggest a feature or report a problem with AJ Library. Every message is read.',
+    'help': ('Government routes to assistive devices for persons with disabilities in Kerala: free devices, '
+             'the ADIP subsidy, the Social Justice Department scheme and the panchayat route.'),
 }
 OG_IMAGE = SITE_URL + '/avatar.jpg'
 
@@ -2304,6 +2325,7 @@ NAV_SECTIONS = [
     ]),
     ("tools", "Tools", "/tools", [
         ("tools", "/tools", "All tools"),
+        ("help", "/government-help", "Government help"),
         ("download", "/download", "Download (soon)"),
     ]),
 ]
@@ -2313,7 +2335,8 @@ SECTION_LABEL = dict((key, label) for key, label, _href, _pages in NAV_SECTIONS)
 # still part of its full name. A screen reader hears the full name from the aria-label.
 PAGE_SHORT = {"ai": "AI", "tracks": "Music", "music": "Tracks", "songs": "Songs", "radio": "Radio",
               "tones": "Tones", "rhythm": "Rhythm", "books": "Book", "kids": "Kids", "news": "News",
-              "pdfbooks": "PDF", "cv": "CV", "quiz": "Quiz", "tools": "All tools", "download": "Download"}
+              "pdfbooks": "PDF", "cv": "CV", "quiz": "Quiz", "tools": "All tools", "download": "Download",
+              "help": "Help"}
 
 # Which section, and which page inside it, each page key belongs to. A key that is not here
 # (admin, about, feedback, developer, projects) sits outside the sections, so no tab is marked
@@ -2328,7 +2351,7 @@ PAGE_IN_SECTION = {
     "books": ("read", "books"), "pdfbooks": ("read", "pdfbooks"),
     "kids": ("read", "kids"), "news": ("read", "news"),
     "cv": ("create", "cv"), "quiz": ("create", "quiz"),
-    "tools": ("tools", "tools"), "download": ("tools", "download"),
+    "tools": ("tools", "tools"), "download": ("tools", "download"), "help": ("tools", "help"),
 }
 for _tool_key in ("metronome", "tone", "tuner", "tap", "decibel", "recorder", "timer", "words",
                   "password", "qr", "convert", "contrast", "dictate", "pdf", "images", "audiocut"):
@@ -7238,6 +7261,7 @@ TOOLS_INDEX = [
     ('contrast', '/tools/contrast', 'Colour contrast checker'),
     ('dictate', '/tools/speech', 'Speech to text'),
     ('tempmail', '/tools/temp-mail', 'Temp mail'),
+    ('help', '/government-help', 'Government help'),
 ]
 
 if PDF_TOOLS_ON:
@@ -7270,6 +7294,7 @@ TOOL_BLURBS = {
     'contrast': 'Checks whether text and its background are easy enough to read.',
     'dictate': 'Types what you say, using the phone speech recognition.',
     'tempmail': 'Makes a throwaway email address you can use instead of your own.',
+    'help': 'Where to apply for a free or subsidised laptop, smart cane or braille display in Kerala.',
     'metronome': 'A steady click to play along with, at any speed.',
     'tone': 'Plays a steady tone you can tune an instrument to.',
     'tuner': 'Listens to your instrument and shows the note and how far off it is.',
@@ -11788,6 +11813,165 @@ def noise_page(settings):
     return start_page(settings, 'denoise', 'Noise removal') + ''.join(body) + finish_page(DENOISE_JS)
 
 
+# ---------------------------------------------------------------- government help
+HELP_JS = """
+(function(){
+  var buttons=[].slice.call(document.querySelectorAll('[data-print]'));
+  if(!buttons.length){ return; }
+  function clear(){
+    document.body.removeAttribute('data-print-card');
+    [].slice.call(document.querySelectorAll('.aj-help-card')).forEach(function(card){
+      card.removeAttribute('data-print-target');
+    });
+  }
+  buttons.forEach(function(button){
+    button.addEventListener('click', function(){
+      var id=button.getAttribute('data-print');
+      var card=document.getElementById(id);
+      if(!card){ return; }
+      clear();
+      card.setAttribute('data-print-target','1');
+      document.body.setAttribute('data-print-card', id);
+      window.print();
+      window.setTimeout(clear, 800);
+    });
+  });
+})();
+"""
+
+
+def help_card(card_id, title, body, print_name):
+    """One route: a heading, its facts, and a button that prints only this card."""
+    return ('<section class="aj-card aj-help-card" id="' + card_id + '">'
+            '<h2>' + esc(title) + '</h2>'
+            + body
+            + '<p class="aj-help-printrow"><button class="aj-btn aj-contact" type="button" data-print="'
+            + card_id + '" aria-label="Print this card: ' + esc(print_name) + '">Print this card</button></p>'
+            '</section>')
+
+
+def government_help_page(settings):
+    """Government routes to assistive devices in Kerala. Facts checked against the official pages."""
+    parts = [start_page(settings, 'help', 'Government help'),
+             '<h2>Government help for assistive devices in Kerala</h2>',
+             '<section class="aj-card aj-help-start">',
+             '<h2>Before you start</h2>',
+             '<p>Every route on this page needs a medical board disability certificate of 40 percent or more. '
+             'Most of them also need a UDID card.</p>',
+             '<p><a href="https://swavlambancard.gov.in/">Get the UDID card at swavlambancard.gov.in</a></p>',
+             '</section>']
+
+    parts.append(help_card(
+        "route-corporation",
+        "Free devices from the Kerala State Handicapped Persons Welfare Corporation",
+        '<p>This is the practical one. The corporation distributes about 120 devices free of cost.</p>'
+        '<h3>Devices on the approved list</h3>'
+        '<ul><li>Laptop (item 136)</li><li>Smart Phone (137)</li><li>Smart Cane (138)</li>'
+        '<li>Refreshable Braille Display (133)</li><li>DAISY Player (142)</li><li>White Cane (132)</li>'
+        '<li>Wheelchair (131)</li></ul>'
+        '<h3>Who can apply</h3>'
+        '<ul><li>A disability certificate of 40 percent or more.</li>'
+        '<li>The device is given for the disability on the certificate.</li>'
+        '<li>Once in 3 years.</li>'
+        '<li>Annual family income under Rs 1 lakh for the priority and general subsidy categories.</li></ul>'
+        '<h3>Documents to take</h3>'
+        '<ul><li>Copy of the medical board certificate.</li>'
+        '<li>Copy of pages 1 and 2 of the ration card.</li>'
+        '<li>Copy of Aadhaar.</li>'
+        '<li>Two passport photographs.</li></ul>'
+        '<p>Bring the original ration card and two photographs when you collect the device.</p>'
+        '<p>The application form is free, and applications are accepted all year.</p>'
+        '<h3>Offices</h3>'
+        '<ul>'
+        '<li>Head Office, Poojappura, Thiruvananthapuram 695012. Phone 0471 2347768.</li>'
+        '<li>Regional Office, Fort Kochi, Ernakulam 682001. Phone 0484 2211669.</li>'
+        '<li>Regional Office, Civil Station, Kozhikode 673020. Phone 0495 2370463.</li>'
+        '<li>District Office, District Panchayat Building, Kasaragod 671123. Phone 04994 291086.</li>'
+        '<li>District Office, District Panchayath Office, Painav, Idukki 685603. Phone 0486 2295398.</li>'
+        '<li>District Office, Revenue Tower, Mattannur, Kannur 670702. Phone 0490 2477800.</li>'
+        '</ul>'
+        '<h3>Official pages</h3>'
+        '<ul>'
+        '<li><a href="https://hpwc.kerala.gov.in/assistive-devices-for-pwds/">Assistive devices for persons '
+        'with disabilities</a></li>'
+        '<li><a href="https://hpwc.kerala.gov.in/storage/2025/04/Application_for_Assistive_Devices.pdf">'
+        'Application form (PDF)</a></li>'
+        '<li><a href="https://hpwc.kerala.gov.in/">Kerala State Handicapped Persons Welfare Corporation</a></li>'
+        '</ul>',
+        "free devices from the corporation"))
+
+    parts.append(help_card(
+        "route-adip",
+        "ADIP: a subsidy towards a laptop for students",
+        '<p>For a laptop, a Braille note taker or a brailler, for school-going students with disability in '
+        'class 10 and above. Once in 10 years.</p>'
+        '<p><strong>This is a subsidy of up to Rs 15,000, not a free laptop.</strong></p>'
+        '<h3>How much is paid</h3>'
+        '<ul><li>100 percent of the cost if the monthly income is up to Rs 22,500.</li>'
+        '<li>50 percent of the cost if the monthly income is Rs 22,501 to Rs 30,000.</li></ul>'
+        '<h3>Where to apply</h3>'
+        '<p>Apply at an implementing agency. In Kerala these are NISH, Poojappura, Thiruvananthapuram; the '
+        'Kerala State Handicapped Persons Welfare Corporation; and the Tropical Health Foundation of India, '
+        'Thrissur. You can also apply online through the ARJUN portal.</p>'
+        '<h3>Official pages</h3>'
+        '<ul>'
+        '<li><a href="https://depwd.gov.in/en/adip-scheme/">The ADIP scheme</a></li>'
+        '<li><a href="https://adip.depwd.gov.in/">ARJUN portal</a></li>'
+        '<li><a href="https://adip.depwd.gov.in/files/ADIP_English.pdf">ADIP guidelines (PDF)</a></li>'
+        '</ul>',
+        "the ADIP subsidy"))
+
+    parts.append(help_card(
+        "route-social-justice",
+        "The Social Justice Department scheme",
+        '<p>Order G.O.(Rt) No. 301/2017/SJD dated 25 May 2017.</p>'
+        '<h3>Who can apply</h3>'
+        '<ul><li>A disability of 40 percent or more.</li>'
+        '<li>Combined annual family income not above Rs 1 lakh.</li>'
+        '<li>The person must not already have received assistive devices from a government body or an NGO.</li>'
+        '</ul>'
+        '<h3>How applications are invited</h3>'
+        '<p>The District Social Justice Officer invites applications through newspaper advertisements and '
+        'through Anganwadi centres. You can also apply online through the Suneethi portal.</p>'
+        '<h3>Official pages</h3>'
+        '<ul>'
+        '<li><a href="https://sjd.kerala.gov.in/scheme-info.php?scheme_id=MTI2">The scheme on the Social '
+        'Justice Department site</a></li>'
+        '<li><a href="https://suneethi.sjd.kerala.gov.in/">Suneethi portal</a></li>'
+        '</ul>',
+        "the Social Justice Department scheme"))
+
+    parts.append(help_card(
+        "route-panchayat",
+        "The panchayat route",
+        '<p>There is no order that obliges a panchayat to hand over a laptop on demand. What the rules do say '
+        'is that local bodies must set apart at least 5 percent of their plan funds for the welfare of persons '
+        'with disabilities, children and transgender people, and some panchayats buy devices from that money.</p>'
+        '<h3>What to do</h3>'
+        '<p>Ask your grama panchayat whether this year\'s annual plan has an item for assistive devices. If it '
+        'does, apply there with the disability certificate and the ration card.</p>'
+        '<h3>Source</h3>'
+        '<ul><li><a href="https://spb.kerala.gov.in/economic-review/ER2025/83.php?pid=83">Kerala Economic '
+        'Review 2025, the chapter on local bodies and welfare</a></li></ul>',
+        "the panchayat route"))
+
+    parts.append('<section class="aj-card aj-help-note">'
+                 '<h2>A related order that is not for the public</h2>'
+                 '<p>G.O.(Rt) No. 147/2026/ITD dated 25 July 2026 lets government departments buy Windows '
+                 'laptops for visually impaired government employees only. It is not a scheme the public can '
+                 'apply to.</p>'
+                 '<p><a href="https://keralaprisons.gov.in/userfiles/orders/GO/2026/GO147_2026_ITD.pdf">Read '
+                 'the order (PDF)</a></p>'
+                 '</section>')
+
+    return ''.join(parts) + finish_page(HELP_JS)
+
+
+@app.route("/government-help")
+def government_help():
+    return view_page(government_help_page)
+
+
 @app.route("/tools/noise")
 def noise_tool():
     return view_page(noise_page)
@@ -11907,7 +12091,7 @@ SITEMAP_PAGES = [
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
     '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
-    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/quiz', '/about', '/developer', '/projects', '/feedback',
+    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/government-help', '/create-cv', '/quiz', '/about', '/developer', '/projects', '/feedback',
 ]
 if PDF_TOOLS_ON:
     SITEMAP_PAGES.insert(SITEMAP_PAGES.index('/tools/images') + 1, '/tools/pdf')

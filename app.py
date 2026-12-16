@@ -13784,6 +13784,41 @@ def _sarvam_call(url, payload, trace, label, timeout):
         return None, 0
 
 
+def _sarvam_call_form(url, fields, trace, label, timeout):
+    """The same request as multipart form data, for endpoints that take form fields."""
+    boundary = "----AJLibrary" + secrets.token_hex(8)
+    lines = []
+    for name, value in fields.items():
+        lines.append("--" + boundary)
+        lines.append('Content-Disposition: form-data; name="' + name + '"')
+        lines.append("")
+        lines.append(str(value))
+    lines.append("--" + boundary + "--")
+    lines.append("")
+    body = "\r\n".join(lines).encode("utf-8")
+    request_obj = urllib.request.Request(
+        url, data=body, method="POST",
+        headers={"Content-Type": "multipart/form-data; boundary=" + boundary,
+                 "api-subscription-key": SARVAM_KEY},
+    )
+    try:
+        with urllib.request.urlopen(request_obj, timeout=timeout) as response:
+            raw = response.read()
+        trace.append({"try": label, "status": 200})
+        return json.loads(raw.decode("utf-8", "replace")), 200
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = exc.read(4096).decode("utf-8", "replace")
+        except Exception:                            # noqa: BLE001
+            detail = ""
+        detail = detail.replace(SARVAM_KEY, "[redacted]") if SARVAM_KEY else detail
+        trace.append({"try": label, "status": exc.code, "body": detail[:200]})
+        return None, exc.code
+    except Exception as exc:                         # noqa: BLE001
+        trace.append({"try": label, "status": 0, "body": str(getattr(exc, "reason", exc))[:200]})
+        return None, 0
+
+
 def _sarvam_audio(chunk, lang_code, trace, deadline):
     """The mp3 for one chunk, from whichever of Sarvam's two shapes answers."""
     sample_rate = 22050 if lang_code.startswith("ml") else 24000
@@ -13815,6 +13850,26 @@ def _sarvam_audio(chunk, lang_code, trace, deadline):
         audio = b"".join(pieces)
         if audio:
             return audio
+    # Last try: the same clone request as form fields, for the endpoint that reads forms.
+    left = deadline - time.time()
+    if left > 1:
+        data, _code = _sarvam_call_form(
+            SARVAM_CLONE_URL,
+            {"voice_id": SARVAM_VOICE_ID, "text": chunk, "language_code": lang_code,
+             "output_audio_codec": "mp3", "speech_sample_rate": sample_rate},
+            trace, "sarvam:clone-form", min(30, max(3, left)),
+        )
+        if data:
+            audios = data.get("audios") or ([data.get("audio")] if data.get("audio") else [])
+            pieces = []
+            for entry in audios:
+                try:
+                    pieces.append(base64.b64decode(entry))
+                except Exception:                    # noqa: BLE001
+                    continue
+            audio = b"".join(pieces)
+            if audio:
+                return audio
     return None
 
 
@@ -13841,6 +13896,22 @@ def _sarvam_reason(trace):
         if body:
             detail = body
             break
+    seen = []
+    for row in rows:
+        body = str(row.get("body") or "").strip()
+        if body:
+            try:
+                parsed = json.loads(body)
+                message = parsed.get("error", {}).get("message") or parsed.get("message") or ""
+                if message:
+                    body = str(message)
+            except Exception:                        # noqa: BLE001
+                pass
+            body = re.sub(r"\s+", " ", body)[:90]
+            if body not in seen:
+                seen.append(body)
+    if seen:
+        return "His own voice answered %s just now (%s)" % (code, " / ".join(seen[:2]))
     if detail:
         try:
             parsed = json.loads(detail)

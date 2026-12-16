@@ -150,7 +150,7 @@ DEFAULT_SETTINGS = {
     "eleven_voice": "",
     "show_projects": True,
     "show_tone": True,
-    "show_voicetext": True,
+    "show_voicetext": False,
     "projects": [
         {
             "id": "photobot",
@@ -2414,7 +2414,7 @@ def _nav(settings, here):
     rows = ['<div class="aj-tabrow" role="tablist" aria-label="Site sections">' + "".join(top) + "</div>"]
     pages = SECTION_PAGES.get(section or "", [])
     pages = [item for item in pages
-             if item[0] != "voicetext" or settings.get("show_voicetext", True)]
+             if item[0] != "voicetext" or settings.get("show_voicetext", False)]
     if section and len(pages) > 1:
         sub = []
         for key, href, label in pages:
@@ -12299,7 +12299,7 @@ def api_transcribe():
     request.max_content_length = 26 * 1024 * 1024
     if not settings.get("site_open", True):
         return _json({"ok": False, "message": MSG["closed"]}, 503)
-    if not settings.get("show_voicetext", True):
+    if not settings.get("show_voicetext", False):
         return _json({"ok": False, "message": "Voice to text is switched off just now."}, 403)
     upload = request.files.get("audio")
     if upload is None or not upload.filename:
@@ -12348,7 +12348,7 @@ def api_transcribe():
 
 @app.route("/voice-to-text")
 def voice_to_text_page():
-    if not load_settings().get("show_voicetext", True):
+    if not load_settings().get("show_voicetext", False):
         return redirect(url_for("home"))
     return view_page(voice_to_text)
 
@@ -13086,7 +13086,7 @@ def sitemap():
         hidden.add('/projects')
     if not live.get('show_tone', True):
         hidden.add('/tone')
-    if not live.get('show_voicetext', True):
+    if not live.get('show_voicetext', False):
         hidden.add('/voice-to-text')
     rows = ''.join('<url><loc>' + esc(SITE_URL + ('' if path == '/' else path)) + '</loc></url>'
                    for path in SITEMAP_PAGES if path not in hidden)

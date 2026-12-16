@@ -13825,10 +13825,12 @@ def _sarvam_reason(trace):
     code = codes[-1] if codes else 0
     if code in (401, 403):
         return "His own voice refused the key just now"
+    if code == 400:
+        pass
     if code == 429:
         return "His own voice is busy just now"
     if code in (400, 415, 422):
-        return "His own voice did not accept the request just now"
+        pass  # fall through to quote Sarvam's own words, which name the bad field
     if not code:
         return "His own voice could not be reached just now"
     if code == 200:

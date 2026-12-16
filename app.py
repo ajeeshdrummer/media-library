@@ -8151,6 +8151,8 @@ h3{font-size:1rem;margin:14px 0 0;color:var(--text-muted)}
 /* A card that is a section of the page, not the page's own name, keeps the size it had
    as an h3. The level is for the screen reader; the look stays the same. */
 .aj-card h2.aj-sec{font-size:1.05rem;margin:18px 0 8px;color:var(--accent)}
+.aj-text-actions{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 16px}
+.aj-text-actions .aj-btn{flex:1 1 45%;min-height:48px}
 .aj-nav{margin:0 0 18px}
 .aj-nav ul{list-style:none;margin:0;padding:0;display:flex;gap:12px;flex-wrap:wrap}
 .aj-nav a{display:inline-flex;align-items:center;min-height:52px;padding:10px 16px;border:2px solid var(--accent);border-radius:var(--radius);color:var(--link);text-decoration:none;font-weight:700}
@@ -14106,6 +14108,7 @@ TOOLS_INDEX = [
     ('numbers', '/tools/numbers', 'Number to words'),
     ('dates', '/tools/dates', 'Date calculator'),
     ('spell', '/tools/spell', 'Spell it out'),
+    ('text', '/tools/text', 'Text tools'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
     ('images', '/tools/images', 'Image tools'),
@@ -14145,6 +14148,7 @@ TOOL_BLURBS = {
     'numbers': 'Writes a number out in words, with Indian grouping, and can read it one digit at a time.',
     'dates': 'Works out how long it is between two dates, and the date after adding or taking away days.',
     'spell': 'Spells a word or name letter by letter on screen, and can say it aloud one letter at a time.',
+    'text': 'Changes capitals, tidies spaces, and sorts or removes lines in text you paste in.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
     'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
@@ -16483,6 +16487,161 @@ SPELL_JS = r"""
 """
 
 
+
+# ---------------------------------------------------------------- text tools
+# Tidying text is the plainest useful thing a page can do: pasted text arrives with broken
+# lines, stray spaces, doubled lines and the wrong capital letters. All of this is plain
+# string work, with no model and nothing sent anywhere but this server.
+TEXT_ACTIONS = {
+    "upper": "UPPERCASE",
+    "lower": "lowercase",
+    "title": "Title Case",
+    "sentence": "Sentence case",
+    "tidy": "Tidy the spaces",
+    "blanklines": "Remove blank lines",
+    "sort": "Sort the lines",
+    "dedupe": "Remove duplicate lines",
+    "reverse": "Reverse the line order",
+}
+
+
+def _sentence_case(text):
+    lowered = text.lower()
+    out = []
+    capitalise = True
+    for ch in lowered:
+        if capitalise and ch.isalpha():
+            out.append(ch.upper())
+            capitalise = False
+        else:
+            out.append(ch)
+        if ch in ".!?" or ch == "\n":
+            # A new line starts a new sentence too, which is how a list is written.
+            capitalise = True
+    return "".join(out)
+
+
+def text_transform(text, action):
+    """The changed text, and one plain line saying what changed."""
+    if action == "upper":
+        return text.upper(), "Changed to capitals."
+    if action == "lower":
+        return text.lower(), "Changed to small letters."
+    if action == "title":
+        return (re.sub(r"[^\W\d_]+(?:'[^\W\d_]+)?",
+                       lambda m: m.group(0)[:1].upper() + m.group(0)[1:].lower(), text),
+                "Changed to Title Case.")
+    if action == "sentence":
+        return _sentence_case(text), "Changed to sentence case."
+    if action == "tidy":
+        lines = [re.sub(r"[ \t]+", " ", line).strip() for line in text.splitlines()]
+        return "\n".join(lines), "Took out the extra spaces."
+    if action == "blanklines":
+        lines = [line for line in text.splitlines() if line.strip()]
+        return "\n".join(lines), "Took out %d blank line%s." % (
+            len(text.splitlines()) - len(lines), "" if len(text.splitlines()) - len(lines) == 1 else "s")
+    if action == "sort":
+        lines = [line for line in text.splitlines() if line.strip()]
+        lines.sort(key=lambda line: line.casefold())
+        return "\n".join(lines), "Sorted %d line%s." % (len(lines), "" if len(lines) == 1 else "s")
+    if action == "dedupe":
+        seen, kept = set(), []
+        for line in text.splitlines():
+            # Spaces and capitals do not make a line different; the words do.
+            key = re.sub(r"\s+", " ", line.strip()).casefold()
+            if key and key in seen:
+                continue
+            if key:
+                seen.add(key)
+            kept.append(line)
+        return "\n".join(kept), "Removed %d repeated line%s." % (
+            len(text.splitlines()) - len(kept), "" if len(text.splitlines()) - len(kept) == 1 else "s")
+    if action == "reverse":
+        return "\n".join(reversed(text.splitlines())), "Reversed the order of the lines."
+    raise ValueError("Choose what to do with the text.")
+
+
+@app.route("/api/text/transform", methods=["POST"])
+def api_text_transform():
+    data = request.get_json(silent=True) or {}
+    text = str(data.get("text") or "")
+    action = str(data.get("action") or "")
+    if not text.strip():
+        return _json({"ok": False, "message": "Type or paste some text first."}, 400)
+    if len(text) > 20000:
+        return _json({"ok": False, "message": "That is too much text. Use 20000 characters or fewer."}, 400)
+    if action not in TEXT_ACTIONS:
+        return _json({"ok": False, "message": "Choose what to do with the text."}, 400)
+    try:
+        changed, said = text_transform(text, action)
+    except ValueError as exc:
+        return _json({"ok": False, "message": str(exc)}, 400)
+    return _json({"ok": True, "text": changed, "message": said,
+                  "characters": len(changed), "lines": changed.count("\n") + 1})
+
+
+def text_page(settings):
+    buttons = "".join(
+        '<button class="aj-btn" type="button" data-action="' + key + '">' + esc(label) + "</button>"
+        for key, label in TEXT_ACTIONS.items())
+    body = ['<h2>Text tools</h2>', tool_tabs(settings, 'text'),
+            '<section class="aj-card">',
+            _status('tt-status'),
+            '<div class="aj-field"><label for="tt-text">Your text</label>'
+            '<textarea id="tt-text" rows="8" aria-describedby="tt-help"></textarea></div>',
+            '<p class="aj-hint" id="tt-help">Paste the text here, then choose what to do with it. '
+            'The result appears below, and the text box is left as it was until you press Use the result.</p>',
+            '<div class="aj-text-actions">' + buttons + '</div>',
+            '<div class="aj-field"><label for="tt-out">The result</label>'
+            '<textarea id="tt-out" rows="8" readonly></textarea></div>',
+            '<p class="aj-note" id="tt-count"></p>',
+            '<div class="aj-two aj-actions"><button class="aj-btn aj-play" type="button" id="tt-use">Use the result</button>'
+            '<button class="aj-btn" type="button" id="tt-copy">Copy the result</button></div>',
+            '</section>']
+    return start_page(settings, 'text', 'Text tools') + ''.join(body) + finish_page(TEXT_JS)
+
+
+TEXT_JS = r"""
+(function(){
+  var box=document.getElementById('tt-text'), out=document.getElementById('tt-out');
+  var status=document.getElementById('tt-status'), count=document.getElementById('tt-count');
+  if(!box) return;
+  function say(t){ if(status) status.textContent=t; }
+  function run(action){
+    var text=box.value||'';
+    if(!text.trim()){ say('Type or paste some text first.'); box.focus(); return; }
+    fetch('/api/text/transform',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({text:text,action:action})})
+      .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
+      .then(function(res){
+        if(!res.ok || !res.d.ok){ say((res.d && res.d.message) ? res.d.message : 'That did not work. Try again.'); return; }
+        out.value=res.d.text;
+        count.textContent=res.d.characters+' characters, '+res.d.lines+' line'+(res.d.lines===1?'':'s')+'.';
+        say(res.d.message+' The result is in the box below.');
+      })
+      .catch(function(){ say('The site could not answer just now. Check the connection and try again.'); });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-action]'),function(b){
+    b.addEventListener('click',function(){ run(b.getAttribute('data-action')); });
+  });
+  document.getElementById('tt-use').addEventListener('click',function(){
+    if(!out.value){ say('There is no result yet. Choose what to do with the text first.'); return; }
+    box.value=out.value; out.value='';
+    count.textContent='';
+    say('The result is now in your text box, ready for the next change.');
+    box.focus();
+  });
+  document.getElementById('tt-copy').addEventListener('click',function(){
+    if(!out.value){ say('There is no result to copy yet.'); return; }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(out.value).then(function(){ say('Copied the result.'); },
+        function(){ say('The browser would not copy. Select the text and copy it yourself.'); });
+    } else { say('The browser would not copy. Select the text and copy it yourself.'); }
+  });
+})();
+"""
+
+
 @app.route("/tools/words")
 def tools_words():
     return view_page(words_page)
@@ -16516,6 +16675,11 @@ def dates_tool():
 @app.route("/tools/spell")
 def spell_tool():
     return view_page(spell_page)
+
+
+@app.route("/tools/text")
+def tools_text():
+    return view_page(text_page)
 
 
 @app.route("/tools/contrast")
@@ -20802,7 +20966,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

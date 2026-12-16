@@ -1457,9 +1457,8 @@ input[type=checkbox]{width:22px;height:22px;margin:0 10px 0 0;vertical-align:mid
 .aj-nav .aj-tabnav[aria-selected=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent-ink);text-decoration:underline;text-underline-offset:4px}
 .aj-nav .aj-tabnav[aria-disabled=true]{border-style:dashed;background:transparent;color:var(--text-dim);cursor:default}
 .aj-nav .aj-tabrow-sub .aj-tabnav{min-height:var(--tap);padding:6px 12px;font-size:.9rem;border-width:1px}
-@media(max-width:520px){.aj-nav .aj-tabnav{padding:6px 8px;font-size:.86rem;min-height:var(--tap)}.aj-tabrow{gap:5px}.aj-tabrow-sub{gap:3px}.aj-nav .aj-tabrow:first-child .aj-tabnav{flex:1 1 0;min-width:0;padding:6px 4px;font-size:.86rem}.aj-nav .aj-tabrow-sub .aj-tabnav{flex:0 1 auto;min-width:0;padding:5px 4px;font-size:.72rem;min-height:var(--tap)}}
-@media(max-width:380px){.aj-nav .aj-tabrow-sub .aj-tabnav{font-size:.69rem;padding:5px 3px}}
-@media(max-width:360px){.aj-nav .aj-tabnav{padding:6px 6px;font-size:.78rem;min-height:var(--tap)}.aj-tabrow{gap:4px}.aj-nav .aj-tabrow:first-child .aj-tabnav{font-size:.78rem;padding:6px 3px}.aj-nav .aj-tabrow-sub .aj-tabnav{font-size:.68rem;padding:5px 3px}}
+@media(max-width:520px){.aj-nav .aj-tabnav{padding:6px 8px;font-size:.86rem;min-height:var(--tap)}.aj-tabrow{gap:5px}.aj-tabrow-sub{gap:3px}.aj-nav .aj-tabrow:first-child .aj-tabnav{flex:1 1 0;min-width:0;padding:6px 4px;font-size:.86rem}.aj-nav .aj-tabrow-sub .aj-tabnav{flex:1 1 0;min-width:0;padding:6px 6px;font-size:.82rem;min-height:var(--tap)}}
+@media(max-width:360px){.aj-nav .aj-tabnav{padding:6px 6px;font-size:.78rem;min-height:var(--tap)}.aj-tabrow{gap:4px}.aj-nav .aj-tabrow:first-child .aj-tabnav{font-size:.78rem;padding:6px 3px}.aj-nav .aj-tabrow-sub .aj-tabnav{font-size:.78rem;padding:6px 4px}}
 .aj-subtabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
 .aj-subtabs a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:6px 14px;border:1px solid var(--line-strong);border-radius:var(--radius-sm);color:var(--text);font-weight:600;font-size:.95rem;text-decoration:none}
 .aj-subtabs a[aria-current=page]{background:var(--surface-3);border-color:var(--accent);color:var(--text);text-decoration:underline;text-underline-offset:4px}
@@ -2286,8 +2285,6 @@ NAV_SECTIONS = [
         ("music", "/music", "Tracks"),
         ("songs", "/songs", "Songs"),
         ("radio", "/radio", "Radio"),
-        ("tones", "/instrument-tones", "Instrument tones"),
-        ("rhythm", "/rhythm-tracks", "Rhythm tracks"),
     ]),
     ("read", "Read", "/books", [
         ("books", "/books", "Book Library"),
@@ -2321,7 +2318,7 @@ PAGE_IN_SECTION = {
     "tracks": ("listen", "tracks"), "music": ("listen", "music"),
     "songs": ("listen", "songs"), "artist": ("listen", "music"),
     "radio": ("listen", "radio"),
-    "tones": ("listen", "tones"), "rhythm": ("listen", "rhythm"),
+    "tones": ("listen", "tracks"), "rhythm": ("listen", "tracks"),
     "books": ("read", "books"), "pdfbooks": ("read", "pdfbooks"),
     "kids": ("read", "kids"), "news": ("read", "news"),
     "cv": ("create", "cv"), "quiz": ("create", "quiz"),
@@ -2844,6 +2841,10 @@ def tracks_page(settings):
             + '<div class="aj-two">'
             + '<a class="aj-btn aj-play" href="/music">Tracks</a>'
             + '<a class="aj-btn aj-contact" href="/songs">Songs</a>'
+            + '</div>'
+            + '<div class="aj-two">'
+            + '<a class="aj-btn aj-contact" href="/instrument-tones">Instrument tones</a>'
+            + '<a class="aj-btn aj-contact" href="/rhythm-tracks">Rhythm tracks</a>'
             + '</div>'
             + music_tools_card(settings) + finish_page())
 

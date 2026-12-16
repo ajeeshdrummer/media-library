@@ -12257,8 +12257,7 @@ def api_pdf_text():
     capped = text[:PDF_TEXT_LIMIT]
     note = ""
     if chars > PDF_TEXT_LIMIT:
-        note = ("This PDF is long: " + str(chars) + " characters of text. Only the first "
-                + str(PDF_TEXT_LIMIT) + " characters are used here.")
+        note = "This PDF is long, so only the first 20,000 characters are used."
     return _json({"ok": True, "text": capped, "chars": chars, "used": len(capped), "note": note})
 
 
@@ -12294,6 +12293,9 @@ def pdf_to_audio(settings):
              '<button class="aj-btn aj-play" id="pdf-make" type="button">Make the audio</button>',
              '</section>',
              '<section class="aj-card" id="pdf-parts-card" hidden>',
+             '<h3>The whole PDF as one file</h3>',
+             '<p class="aj-hint" id="pdf-joined-hint">The parts are joined into one file as they are made.</p>',
+             '<div id="pdf-joined"></div>',
              '<h3>The audio, part by part</h3>',
              '<p class="aj-hint">Each part has its own player and its own download. The parts play in order '
              'when you play them in order.</p>',
@@ -12314,8 +12316,11 @@ PDF_AUDIO_JS = """
   var makeButton=document.getElementById('pdf-make');
   var partsCard=document.getElementById('pdf-parts-card');
   var partsBox=document.getElementById('pdf-parts');
+  var joinedBox=document.getElementById('pdf-joined');
+  var joinedHint=document.getElementById('pdf-joined-hint');
   if(!fileInput) return;
   var PART_LIMIT=900;
+  var sourceName='pdf';
 
   function say(text){ status.textContent=text; }
 
@@ -12335,7 +12340,7 @@ PDF_AUDIO_JS = """
   }
 
   function splitParts(text){
-    var parts=[], rest=text.replace(/\s+/g,' ').trim();
+    var parts=[], rest=text.replace(/\\s+/g,' ').trim();
     while(rest.length>PART_LIMIT){
       var slice=rest.slice(0,PART_LIMIT);
       var cut=Math.max(slice.lastIndexOf('. '),slice.lastIndexOf('? '),slice.lastIndexOf('! '));
@@ -12348,11 +12353,18 @@ PDF_AUDIO_JS = """
     return parts;
   }
 
+  function safeName(name){
+    var base=(name||'pdf').replace(/\\.pdf$/i,'');
+    base=base.replace(/[^A-Za-z0-9 _-]/g,'').trim().replace(/\\s+/g,'-');
+    return base||'pdf';
+  }
+
   fileInput.addEventListener('change',function(){
     var file=fileInput.files&&fileInput.files[0];
     if(!file){ return; }
+    sourceName=safeName(file.name);
     say('Reading '+file.name+'...');
-    textCard.hidden=true; partsCard.hidden=true; partsBox.innerHTML='';
+    textCard.hidden=true; partsCard.hidden=true; partsBox.innerHTML=''; joinedBox.innerHTML='';
     var form=new FormData();
     form.append('file', file);
     fetch('/api/pdf-text',{method:'POST',body:form}).then(function(response){
@@ -12364,7 +12376,7 @@ PDF_AUDIO_JS = """
       }
       textBox.value=data.text;
       textCard.hidden=false;
-      count.textContent=data.chars+' characters in the PDF'+(data.note?' - '+data.note:'');
+      count.textContent=data.chars+' characters in the PDF.'+(data.note?' '+data.note:'');
       say('Text found. Check it, then press Make the audio.');
       textBox.focus();
     }).catch(function(){
@@ -12393,28 +12405,166 @@ PDF_AUDIO_JS = """
     return {audio:audio, download:download, title:title};
   }
 
-  makeButton.addEventListener('click',function(){
+  function encodeWav(buffer){
+    var channels=buffer.numberOfChannels, rate=buffer.sampleRate, frames=buffer.length;
+    var bytes=44+frames*channels*2;
+    var view=new DataView(new ArrayBuffer(bytes));
+    function text(offset, value){
+      for(var i=0;i<value.length;i++){ view.setUint8(offset+i, value.charCodeAt(i)); }
+    }
+    text(0,'RIFF'); view.setUint32(4, bytes-8, true); text(8,'WAVE');
+    text(12,'fmt '); view.setUint32(16,16,true); view.setUint16(20,1,true);
+    view.setUint16(22,channels,true); view.setUint32(24,rate,true);
+    view.setUint32(28,rate*channels*2,true); view.setUint16(32,channels*2,true);
+    view.setUint16(34,16,true); text(36,'data'); view.setUint32(40, frames*channels*2, true);
+    var offset=44, data=[], c, i;
+    for(c=0;c<channels;c++){ data.push(buffer.getChannelData(c)); }
+    for(i=0;i<frames;i++){
+      for(c=0;c<channels;c++){
+        var sample=Math.max(-1,Math.min(1,data[c][i]));
+        view.setInt16(offset, sample<0?sample*0x8000:sample*0x7FFF, true);
+        offset+=2;
+      }
+    }
+    return new Blob([view],{type:'audio/wav'});
+  }
+
+  function durationOf(blob){
+    return new Promise(function(resolve){
+      var probe=document.createElement('audio');
+      var settled=false;
+      function finish(value){ if(settled){ return; } settled=true; resolve(value); }
+      probe.preload='metadata';
+      probe.addEventListener('loadedmetadata',function(){ finish(probe.duration); },{once:true});
+      probe.addEventListener('error',function(){ finish(NaN); },{once:true});
+      setTimeout(function(){ finish(NaN); },6000);
+      probe.src=URL.createObjectURL(blob);
+    });
+  }
+
+  function allMp3(mimes){
+    if(!mimes.length){ return false; }
+    for(var i=0;i<mimes.length;i++){
+      if(mimes[i]!=='audio/mpeg'){ return false; }
+    }
+    return true;
+  }
+
+  function totalDuration(durs){
+    var sum=0, known=0, i;
+    for(i=0;i<durs.length;i++){
+      if(durs[i]>0){ sum+=durs[i]; known++; }
+    }
+    return {sum:sum, known:known, all:known===durs.length};
+  }
+
+  async function joinMp3(blobs, durs){
+    var total=0, i;
+    for(i=0;i<blobs.length;i++){ total+=blobs[i].size; }
+    var all=new Uint8Array(total), offset=0;
+    for(i=0;i<blobs.length;i++){
+      var piece=new Uint8Array(await blobs[i].arrayBuffer());
+      all.set(piece, offset);
+      offset+=piece.length;
+    }
+    var joined=new Blob([all],{type:'audio/mpeg'});
+    var got=await durationOf(joined);
+    if(!(got>0)){ return null; }
+    var lengths=totalDuration(durs);
+    if(lengths.all){
+      if(Math.abs(got-lengths.sum)>Math.max(3, lengths.sum*0.02)){ return null; }
+    }else if(got<=lengths.sum+1){
+      return null;
+    }
+    return joined;
+  }
+
+  async function joinWav(blobs, durs){
+    var Ctor=window.AudioContext||window.webkitAudioContext;
+    if(!Ctor){ return null; }
+    var lengths=totalDuration(durs);
+    if(lengths.all && lengths.sum>900){ return null; }
+    var ctx=new Ctor();
+    var buffers=[], i;
+    for(i=0;i<blobs.length;i++){
+      var raw=await blobs[i].arrayBuffer();
+      var decoded=await new Promise(function(resolve,reject){
+        ctx.decodeAudioData(raw, resolve, reject);
+      });
+      buffers.push(decoded);
+    }
+    var channels=buffers[0].numberOfChannels;
+    var total=0;
+    for(i=0;i<buffers.length;i++){ total+=buffers[i].length; }
+    var joined=ctx.createBuffer(channels, total, buffers[0].sampleRate);
+    for(var c=0;c<channels;c++){
+      var target=joined.getChannelData(c), offset=0;
+      for(i=0;i<buffers.length;i++){
+        var source=buffers[i].getChannelData(Math.min(c, buffers[i].numberOfChannels-1));
+        target.set(source, offset);
+        offset+=source.length;
+      }
+    }
+    var wav=encodeWav(joined);
+    try{ ctx.close(); }catch(e){}
+    return wav;
+  }
+
+  async function joinAudio(blobs, mimes, durs){
+    if(allMp3(mimes)){
+      try{
+        var mp3=await joinMp3(blobs, durs);
+        if(mp3){ return {blob:mp3, ext:'mp3'}; }
+      }catch(e){}
+    }
+    try{
+      var wav=await joinWav(blobs, durs);
+      if(wav){ return {blob:wav, ext:'wav'}; }
+    }catch(e){}
+    return null;
+  }
+
+  function showJoined(joined){
+    var ext=joined.ext, blob=joined.blob;
+    joinedBox.innerHTML='';
+    var audio=document.createElement('audio');
+    audio.controls=true;
+    audio.src=URL.createObjectURL(blob);
+    var row=document.createElement('div');
+    row.className='aj-pdf-partrow';
+    var link=document.createElement('a');
+    link.className='aj-btn aj-play';
+    link.textContent='Download the whole PDF as one '+ext.toUpperCase()+' file';
+    link.href=audio.src;
+    link.setAttribute('download', sourceName+'-audio.'+ext);
+    row.appendChild(link);
+    joinedBox.appendChild(audio);
+    joinedBox.appendChild(row);
+    joinedHint.textContent = ext==='mp3'
+      ? 'One MP3 file, joined from every part, named after your PDF.'
+      : 'One WAV file, joined from every part. A WAV is bigger than an MP3, but it plays anywhere.';
+  }
+
+  makeButton.addEventListener('click',async function(){
     var text=textBox.value.trim();
     if(!text){ say('There is no text to read.'); return; }
     var parts=splitParts(text);
     var language=languageFor();
-    partsBox.innerHTML='';
+    partsBox.innerHTML=''; joinedBox.innerHTML='';
     partsCard.hidden=false;
     makeButton.disabled=true;
-    var made=0;
-    function next(index){
-      if(index>=parts.length){
-        say('All '+parts.length+' parts are ready.');
-        makeButton.disabled=false;
-        return;
-      }
+    var blobs=[], partMimes=[], durs=[];
+    var index;
+    for(index=0; index<parts.length; index++){
       say('Making part '+(index+1)+' of '+parts.length+'...');
       var block=partBlock(index+1, parts.length);
-      fetch('/api/speak',{
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({text:parts[index], language:language, mode:'play'})
-      }).then(function(response){ return response.json(); }).then(function(data){
+      try{
+        var response=await fetch('/api/speak',{
+          method:'POST',
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({text:parts[index], language:language, mode:'play'})
+        });
+        var data=await response.json();
         if(!data.ok){
           block.title.textContent='Part '+(index+1)+' of '+parts.length+' could not be made';
           var why=document.createElement('p');
@@ -12422,26 +12572,42 @@ PDF_AUDIO_JS = """
           why.textContent=data.message||'The audio could not be made.';
           block.audio.replaceWith(why);
           say('Part '+(index+1)+' could not be made. '+why.textContent);
-          next(index+1);
-          return;
+          continue;
         }
         var binary=atob(data.audio), bytes=new Uint8Array(binary.length), i;
         for(i=0;i<binary.length;i++){ bytes[i]=binary.charCodeAt(i); }
         var blob=new Blob([bytes],{type:data.mime||'audio/mpeg'});
+        blobs.push(blob);
+        partMimes.push(data.mime||'audio/mpeg');
         var url=URL.createObjectURL(blob);
         block.audio.src=url;
         block.download.href=url;
         block.download.setAttribute('download','aj-pdf-part-'+(index+1)+'.'+(data.mime==='audio/wav'?'wav':'mp3'));
         block.download.hidden=false;
-        made++;
+        durs.push(await durationOf(blob));
         say('Part '+(index+1)+' of '+parts.length+' is ready.');
-        next(index+1);
-      }).catch(function(){
+      }catch(e){
         say('Part '+(index+1)+' could not be made. Check the connection and try again.');
         makeButton.disabled=false;
-      });
+        return;
+      }
     }
-    next(0);
+    makeButton.disabled=false;
+    if(!blobs.length){ return; }
+    say('All '+blobs.length+' parts are ready. Joining them into one file...');
+    try{
+      var joined=await joinAudio(blobs, partMimes, durs);
+      if(joined){
+        showJoined(joined);
+        say('All '+blobs.length+' parts are ready, and the whole PDF is one '+joined.ext.toUpperCase()+' file at the top.');
+      }else{
+        joinedHint.textContent='This browser could not join the parts, so use the downloads below.';
+        say('All '+blobs.length+' parts are ready. This browser could not join them, so use the downloads below.');
+      }
+    }catch(e){
+      joinedHint.textContent='The parts could not be joined, so use the downloads below.';
+      say('All '+blobs.length+' parts are ready. The join failed, so use the downloads below.');
+    }
   });
 })();
 """

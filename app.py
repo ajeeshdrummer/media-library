@@ -21107,6 +21107,13 @@ CURRENCY_WORDS = {
     500: "Five hundred rupees", 2000: "Two thousand rupees",
 }
 
+# The same values as a phrase that fits in front of "note" or "coin".
+CURRENCY_ONE_WORD = {
+    1: "a one rupee", 2: "a two rupee", 5: "a five rupee", 10: "a ten rupee",
+    20: "a twenty rupee", 50: "a fifty rupee", 100: "a one hundred rupee",
+    200: "a two hundred rupee", 500: "a five hundred rupee", 2000: "a two thousand rupee",
+}
+
 CURRENCY_PROMPT = """You are identifying Indian currency from ONE photo taken with a blind person's phone camera.
 
 Reply with JSON only, no other text:
@@ -21217,8 +21224,9 @@ def api_currency():
     kind, value = decided
     words = CURRENCY_WORDS[value]
     noun = "coin" if kind == "coin" else "note"
+    one = CURRENCY_ONE_WORD[value]
     return _json({"ok": True, "kind": kind, "value": value, "words": words,
-                  "message": "That is a " + words.lower() + " " + noun + "."}, 200)
+                  "message": "That is " + one + " " + noun + ". It is worth " + words.lower() + "."}, 200)
 
 
 CURRENCY_JS = r"""

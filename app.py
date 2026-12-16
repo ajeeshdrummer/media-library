@@ -13816,6 +13816,23 @@ def _sarvam_audio(chunk, lang_code, trace, deadline):
     return None
 
 
+def _sarvam_reason(trace):
+    """Plain words for whatever Sarvam said, so the page can tell him what happened."""
+    codes = [row.get("status") for row in trace if str(row.get("try", "")).startswith("sarvam:")]
+    code = codes[-1] if codes else 0
+    if code in (401, 403):
+        return "His own voice refused the key just now"
+    if code == 429:
+        return "His own voice is busy just now"
+    if code in (400, 415, 422):
+        return "His own voice did not accept the request just now"
+    if not code:
+        return "His own voice could not be reached just now"
+    if code == 200:
+        return "His own voice sent nothing back just now"
+    return "His own voice answered %s just now" % code
+
+
 def sarvam_speech(text, lang_code, trace, deadline):
     """His own cloned voice. Long text is split at sentence ends and the parts are joined."""
     if not SARVAM_KEY:
@@ -13825,10 +13842,9 @@ def sarvam_speech(text, lang_code, trace, deadline):
     for index, chunk in enumerate(chunks):
         audio = _sarvam_audio(chunk, lang_code, trace, deadline)
         if not audio:
-            if index == 0:
-                reason = "His own voice did not answer just now"
-            else:
-                reason = "His own voice stopped partway through"
+            reason = _sarvam_reason(trace)
+            if index > 0:
+                reason += " after part %d of %d" % (index, len(chunks))
             return None, None, None, 0, reason
         pieces.append(audio)
     joined = b"".join(pieces)

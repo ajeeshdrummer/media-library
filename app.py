@@ -21889,16 +21889,19 @@ CURRENCY_LIVE_JS = r"""
     still:'ഞാൻ ഇപ്പോഴും നോക്കുന്നു. അനങ്ങാതെ പിടിക്കുക.',
     failed:'ക്യാമറ തുറക്കാനായില്ല. താഴെയുള്ള ഫോട്ടോ ബട്ടൺ ഉപയോഗിക്കുക.',
     busy:'സേവനം ഇപ്പോൾ തിരക്കിലാണ്. താഴെയുള്ള ഫോട്ടോ ബട്ടൺ ഉപയോഗിക്കുക.',
-    slow:'ഒരു മിനിറ്റ് നോക്കിയിട്ടും വ്യക്തമായില്ല. ഫോട്ടോ ബട്ടൺ ഉപയോഗിച്ച് മൂന്ന് ഫോട്ടോ എടുക്കുക.'
+    slow:'ഒരു മിനിറ്റ് നോക്കിയിട്ടും വ്യക്തമായില്ല. ഫോട്ടോ ബട്ടൺ ഉപയോഗിച്ച് മൂന്ന് ഫോട്ടോ എടുക്കുക.',
+    noFrames:'ക്യാമറ ഓണാണ്, പക്ഷേ ചിത്രം വന്നു കൊണ്ടിരിക്കുന്നില്ല. ഫോൺ അനങ്ങാതെ പിടിക്കുക, അല്ലെങ്കിൽ ക്യാമറ നിർത്തി വീണ്ടും തുടങ്ങുക.'
   };
-  var stream=null, timer=0, startedAt=0, lastReassure=0, lastValue=null, streak=0, busyStreak=0;
+  var stream=null, timer=0, watchdogTimer=0, startedAt=0, lastSaid=0, framesSeen=0;
+  var lastValue=null, streak=0, busyStreak=0;
   function say(text){ status.textContent=''; window.setTimeout(function(){ status.textContent=text; },40); }
   function speak(english, malayalam){
     if(window.AJCurrencySpeak){ window.AJCurrencySpeak(english, malayalam); }
   }
-  function announce(english, malayalam){ say(english); speak(english, malayalam); }
+  function announce(english, malayalam){ lastSaid=Date.now(); say(english); speak(english, malayalam); }
   function stopStream(){
     if(timer){ window.clearTimeout(timer); timer=0; }
+    if(watchdogTimer){ window.clearInterval(watchdogTimer); watchdogTimer=0; }
     if(stream){
       try{ stream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){}
       stream=null;
@@ -21927,6 +21930,24 @@ CURRENCY_LIVE_JS = r"""
     detail.textContent=english;
     announce(english, malayalam);
     if(photoBtn){ try{ photoBtn.focus(); }catch(e){} }
+  }
+  function watchdog(){
+    // A blind user must never be left guessing whether anything is happening. This speaks on a
+    // fixed timer, so it holds even when the camera sends no usable frame and no answer comes back.
+    if(!stream){ return; }
+    var now=Date.now();
+    if(now-startedAt>60000){
+      giveUp('I looked for a minute and could not be sure. Use the photo button below and take three photos.',
+             ML.slow);
+      return;
+    }
+    if(now-lastSaid<9000){ return; }
+    if(framesSeen===0 && now-startedAt>12000){
+      announce('The camera is on, but no picture is coming through yet. Hold the phone steady, or stop the camera and start it again.',
+               ML.noFrames);
+    }else{
+      announce('Still looking. Hold it still, with the money filling the middle of the picture.', ML.still);
+    }
   }
   function grab(){
     if(!video.videoWidth){ return null; }
@@ -21966,17 +21987,12 @@ CURRENCY_LIVE_JS = r"""
             timer=window.setTimeout(tick,6000); return;
           }
           busyStreak=0;
+          framesSeen++;
           if(out && out.ok && out.value){
             if(out.value===lastValue){ streak++; } else { lastValue=out.value; streak=1; }
             if(streak>=2){ show(out); return; }
           }else{
             lastValue=null; streak=0;
-          }
-          var now=Date.now();
-          if(now-lastReassure>9000){
-            lastReassure=now;
-            announce('Still looking. Hold it still, with the money filling the middle of the picture.',
-                     ML.still);
           }
           timer=window.setTimeout(tick,3000);
         })
@@ -21997,7 +22013,9 @@ CURRENCY_LIVE_JS = r"""
         var playing=video.play();
         if(playing && playing.catch){ playing.catch(function(){}); }
         wrap.hidden=false; startBtn.hidden=true; stopBtn.hidden=false;
-        startedAt=Date.now(); lastReassure=0; lastValue=null; streak=0; busyStreak=0;
+        startedAt=Date.now(); lastValue=null; streak=0; busyStreak=0; framesSeen=0;
+        if(watchdogTimer){ window.clearInterval(watchdogTimer); }
+        watchdogTimer=window.setInterval(watchdog,4000);
         answer.hidden=true; valueEl.textContent=''; detail.textContent='';
         announce('Camera on. Hold the note or coin in front of the camera and keep it still. I will tell you when I know.',
                  ML.hold);

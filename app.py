@@ -23370,6 +23370,7 @@ STORY_CANNOT_SEE = ("I cannot see enough in this photo to tell a story. Move clo
                     "about, or take the photo again where there is more light.")
 STORY_BUSY = ("The story writer is busy right now, so no story was written. Please try again in a minute.")
 STORY_FAILED = "The story could not be written just now. Please try again."
+STORY_BLOCKED = "The story writer would not write about this photo. Please try another photo."
 STORY_ML = re.compile("[\u0d00-\u0d7f]")
 
 
@@ -23386,7 +23387,7 @@ def _story_ask(raw, trace):
             {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(raw).decode("ascii")}},
         ]}],
         "generationConfig": {"temperature": 0.9, "response_mime_type": "application/json",
-                             "maxOutputTokens": 900},
+                             "maxOutputTokens": 1200},
     }
     failure = ("unknown", 0)
     for model, wait in ((STORY_VISION_MODEL, STORY_FIRST_TIMEOUT),
@@ -23403,7 +23404,11 @@ def _story_ask(raw, trace):
                 return None, None, failure, False
             continue
         try:
-            answer = json.loads(response["candidates"][0]["content"]["parts"][0]["text"])
+            candidate = response["candidates"][0]
+            if str(candidate.get("finishReason") or "").upper() in ("SAFETY", "PROHIBITED_CONTENT",
+                                                                    "BLOCKLIST", "RECITATION"):
+                return None, None, ("blocked", 0), False
+            answer = json.loads(candidate["content"]["parts"][0]["text"])
         except Exception:
             failure = ("shape", 0)
             continue
@@ -23433,7 +23438,7 @@ def _story_paragraphs(answer):
     paragraphs = [part.strip() for part in re.split(r"\n\s*\n", story) if part.strip()]
     if len(paragraphs) < 2:
         paragraphs = [part.strip() for part in re.split(r"(?<=[.!?])\s+", story) if part.strip()]
-    if len(paragraphs) < 2 or len(story.split()) < 35:
+    if len(paragraphs) < 2 or len(story.split()) < 25:
         return None
     # Two or three paragraphs, as asked. A longer answer keeps its ending rather than losing it.
     if len(paragraphs) > 3:
@@ -23467,10 +23472,12 @@ def api_story():
                       "message": STORY_CANNOT_SEE}, 200)
     kind, code = failure or ("unknown", 0)
     if kind == "http" and code in (401, 400):
-        return _json({"ok": False, "message": MSG["no_key"]}, 200)
+        return _json({"ok": False, "why": "key", "message": MSG["no_key"]}, 200)
     if kind == "http" and code in (429, 403, 500, 502, 503, 504):
-        return _json({"ok": False, "busy": True, "message": STORY_BUSY}, 200)
-    return _json({"ok": False, "message": STORY_FAILED}, 200)
+        return _json({"ok": False, "why": "busy", "busy": True, "message": STORY_BUSY}, 200)
+    if kind == "blocked":
+        return _json({"ok": False, "why": "blocked", "message": STORY_BLOCKED}, 200)
+    return _json({"ok": False, "why": kind, "message": STORY_FAILED}, 200)
 
 
 STORY_JS = r"""

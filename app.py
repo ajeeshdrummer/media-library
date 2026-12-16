@@ -300,7 +300,10 @@ HF_TOKEN = clean_secret(os.environ.get("HF_TOKEN"))
 # the admin panel could revert by itself, and two instances at once could disagree.
 AJ_GITHUB_TOKEN = clean_secret(os.environ.get("AJ_GITHUB_TOKEN"))
 AJ_REPO = (os.environ.get("AJ_SETTINGS_REPO") or "ajeeshdrummer/media-library").strip()
-AJ_BRANCH = (os.environ.get("AJ_SETTINGS_BRANCH") or "main").strip()
+# Settings and counts live on their own branch, never on the production branch: a commit
+# to production would start a deployment, and a counter write must never restart the site.
+AJ_PROD_BRANCH = (os.environ.get("AJ_PROD_BRANCH") or "main").strip()
+AJ_BRANCH = (os.environ.get("AJ_SETTINGS_BRANCH") or "site-data").strip()
 AJ_SETTINGS_FILE = "settings.json"
 AJ_USAGE_FILE = "usage.json"
 AJ_GITHUB_API = (os.environ.get("AJ_GITHUB_API") or "https://api.github.com").rstrip("/")
@@ -6964,18 +6967,49 @@ def _repo_headers():
             "User-Agent": "AJ-Library"}
 
 
+def _gh(url, method="GET", body=None, timeout=4.0):
+    """One GitHub API call. Returns (status, parsed body). Status 0 means it never answered."""
+    if not AJ_GITHUB_TOKEN:
+        return 0, None
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    try:
+        request_obj = urllib.request.Request(url, data=data, method=method, headers=_repo_headers())
+        with urllib.request.urlopen(request_obj, timeout=timeout) as response:
+            raw = response.read()
+            return response.status, (json.loads(raw.decode("utf-8", "replace")) if raw else None)
+    except urllib.error.HTTPError as exc:
+        return exc.code, None
+    except Exception:                                # noqa: BLE001 - no token, no network, bad JSON
+        return 0, None
+
+
+def _contents_url(name):
+    return AJ_GITHUB_API + "/repos/" + AJ_REPO + "/contents/" + name
+
+
 def _repo_read(name, timeout=3.0):
-    """One JSON file from the repo, with the sha it has now. (None, None) when unreadable."""
+    """One JSON file from the data branch, with the sha it has now. (None, None) when unreadable."""
     if not AJ_GITHUB_TOKEN:
         return None, None
-    url = AJ_GITHUB_API + "/repos/" + AJ_REPO + "/contents/" + name + "?ref=" + AJ_BRANCH
-    try:
-        request_obj = urllib.request.Request(url, headers=_repo_headers())
-        with urllib.request.urlopen(request_obj, timeout=timeout) as response:
-            payload = json.loads(response.read().decode("utf-8", "replace"))
-        return json.loads(base64.b64decode(payload.get("content") or b"").decode("utf-8", "replace")), payload.get("sha")
-    except Exception:                                # noqa: BLE001 - no token, no file, no network
+    status, payload = _gh(_contents_url(name) + "?ref=" + AJ_BRANCH, timeout=timeout)
+    if status != 200 or not isinstance(payload, dict):
         return None, None
+    try:
+        return json.loads(base64.b64decode(payload.get("content") or b"").decode("utf-8", "replace")), payload.get("sha")
+    except Exception:                                # noqa: BLE001
+        return None, None
+
+
+def _ensure_data_branch(timeout=6.0):
+    """Start the data branch from the production head the first time it is needed."""
+    status, head = _gh(AJ_GITHUB_API + "/repos/" + AJ_REPO + "/git/ref/heads/" + AJ_PROD_BRANCH, timeout=timeout)
+    sha = ((head or {}).get("object") or {}).get("sha") if isinstance(head, dict) else None
+    if not sha:
+        return False
+    status, answer = _gh(AJ_GITHUB_API + "/repos/" + AJ_REPO + "/git/refs", method="POST",
+                         body={"ref": "refs/heads/" + AJ_BRANCH, "sha": sha}, timeout=timeout)
+    # 422 means somebody else created it in the same second, which is just as good.
+    return status in (201, 422)
 
 
 def _repo_write(name, values, message, timeout=6.0):
@@ -6985,26 +7019,22 @@ def _repo_write(name, values, message, timeout=6.0):
     """
     if not AJ_GITHUB_TOKEN:
         return False
-    _current, sha = _repo_read(name, timeout=timeout)
+    encoded = base64.b64encode(json.dumps(values, ensure_ascii=False, indent=2).encode("utf-8")).decode("ascii")
     for attempt in (0, 1):
-        body = {"message": message, "branch": AJ_BRANCH,
-                "content": base64.b64encode(json.dumps(values, ensure_ascii=False, indent=2).encode("utf-8")).decode("ascii")}
+        _current, sha = _repo_read(name, timeout=timeout)
+        if sha is None and attempt == 0:
+            # No file, and maybe no data branch yet: make the branch before writing to it.
+            if not _ensure_data_branch(timeout=timeout):
+                return False
+        body = {"message": message, "branch": AJ_BRANCH, "content": encoded}
         if sha:
             body["sha"] = sha
-        url = AJ_GITHUB_API + "/repos/" + AJ_REPO + "/contents/" + name
-        try:
-            request_obj = urllib.request.Request(
-                url, data=json.dumps(body).encode("utf-8"), method="PUT", headers=_repo_headers())
-            with urllib.request.urlopen(request_obj, timeout=timeout) as response:
-                answer = json.loads(response.read().decode("utf-8", "replace"))
-            return bool((answer.get("content") or {}).get("sha"))
-        except urllib.error.HTTPError as exc:
-            if exc.code in (409, 422) and attempt == 0:
-                _current, sha = _repo_read(name, timeout=timeout)
-                continue
-            return False
-        except Exception:                            # noqa: BLE001 - a slow or missing GitHub
-            return False
+        status, answer = _gh(_contents_url(name), method="PUT", body=body, timeout=timeout)
+        if status in (200, 201) and isinstance(answer, dict) and (answer.get("content") or {}).get("sha"):
+            return True
+        if status in (409, 422) and attempt == 0:
+            continue                                 # the file moved: read the new sha and retry once
+        return False
     return False
 
 

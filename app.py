@@ -14110,6 +14110,7 @@ TOOLS_INDEX = [
     ('spell', '/tools/spell', 'Spell it out'),
     ('text', '/tools/text', 'Text tools'),
     ('percent', '/tools/percent', 'Percentage and GST'),
+    ('money', '/tools/money', 'Interest and loans'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
     ('images', '/tools/images', 'Image tools'),
@@ -14151,6 +14152,7 @@ TOOL_BLURBS = {
     'spell': 'Spells a word or name letter by letter on screen, and can say it aloud one letter at a time.',
     'text': 'Changes capitals, tidies spaces, and sorts or removes lines in text you paste in.',
     'percent': 'Works out a percentage of an amount, the change between two numbers, and GST added or removed.',
+    'money': 'Works out simple interest, compound interest and a monthly loan instalment.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
     'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
@@ -16805,6 +16807,119 @@ PERCENT_JS = r"""
 """
 
 
+
+# ---------------------------------------------------------------- money maths
+# Interest and a loan instalment, worked out plainly. No model, no outside service, and the
+# formulas are written out in the page so anyone can check the arithmetic.
+@app.route("/api/money/calc", methods=["POST"])
+def api_money_calc():
+    data = request.get_json(silent=True) or {}
+    mode = str(data.get("mode") or "")
+    try:
+        amount = _amount(data.get("amount"), "the amount")
+        if amount <= 0:
+            return _json({"ok": False, "message": "The amount should be more than zero."}, 400)
+        if mode == "simple":
+            rate = _amount(data.get("rate"), "the rate")
+            years = _amount(data.get("years"), "the number of years")
+            if rate < 0 or years < 0:
+                return _json({"ok": False, "message": "The rate and the years cannot be negative."}, 400)
+            interest = amount * rate * years / 100.0
+            return _json({"ok": True, "text": "Simple interest on %s at %s%% for %s year%s is %s, so the total is %s."
+                          % (_rupees(amount), _rupees(rate), _rupees(years), "" if years == 1 else "s",
+                             _rupees(interest), _rupees(amount + interest))})
+        if mode == "compound":
+            rate = _amount(data.get("rate"), "the rate")
+            years = _amount(data.get("years"), "the number of years")
+            if rate < 0 or years < 0:
+                return _json({"ok": False, "message": "The rate and the years cannot be negative."}, 400)
+            total = amount * ((1 + rate / 100.0) ** years)
+            return _json({"ok": True, "text": "%s at %s%% compound interest for %s year%s becomes %s, "
+                          "which is %s of interest."
+                          % (_rupees(amount), _rupees(rate), _rupees(years), "" if years == 1 else "s",
+                             _rupees(total), _rupees(total - amount))})
+        if mode == "emi":
+            rate = _amount(data.get("rate"), "the yearly interest rate")
+            months = _amount(data.get("months"), "the number of months")
+            if rate < 0 or months <= 0:
+                return _json({"ok": False, "message": "The months should be more than zero, and the rate cannot be negative."}, 400)
+            monthly = rate / 1200.0
+            if monthly == 0:
+                instalment = amount / months
+            else:
+                factor = (1 + monthly) ** months
+                instalment = amount * monthly * factor / (factor - 1)
+            total = instalment * months
+            return _json({"ok": True, "text": "A loan of %s at %s%% a year for %d month%s is %s a month, "
+                          "which comes to %s in all, with %s of interest."
+                          % (_rupees(amount), _rupees(rate), int(months), "" if int(months) == 1 else "s",
+                             _rupees(instalment), _rupees(total), _rupees(total - amount))})
+    except ValueError as exc:
+        return _json({"ok": False, "message": str(exc)}, 400)
+    return _json({"ok": False, "message": "Choose what to work out."}, 400)
+
+
+def money_page(settings):
+    body = ['<h2>Interest and loans</h2>', tool_tabs(settings, 'money'),
+            '<section class="aj-card">',
+            _status('mm-status'),
+            '<div class="aj-field"><label for="mm-amount">The amount in rupees</label>'
+            '<input id="mm-amount" type="text" inputmode="decimal" placeholder="100000" autocomplete="off"></div>',
+            '<div class="aj-two"><div class="aj-field"><label for="mm-rate">Rate of interest, per cent a year</label>'
+            '<input id="mm-rate" type="text" inputmode="decimal" placeholder="8" autocomplete="off"></div>'
+            '<div class="aj-field"><label for="mm-years">Years</label>'
+            '<input id="mm-years" type="text" inputmode="decimal" placeholder="5" autocomplete="off"></div></div>',
+            '<div class="aj-two aj-actions">'
+            '<button class="aj-btn aj-play" type="button" data-money="simple">Simple interest</button>'
+            '<button class="aj-btn aj-play" type="button" data-money="compound">Compound interest</button></div>',
+            '<p class="aj-tool-readout" id="mm-interest-out" aria-live="polite"></p>',
+            '<p class="aj-hint">Simple interest is the amount times the rate times the years, divided by 100. '
+            'Compound interest adds the interest back each year, so the next year earns on it too.</p>',
+            '</section>',
+            '<section class="aj-card"><h2 class="aj-sec">A loan instalment (EMI)</h2>',
+            _status('mm-emi-status'),
+            '<div class="aj-two"><div class="aj-field"><label for="mm-loan">The loan amount</label>'
+            '<input id="mm-loan" type="text" inputmode="decimal" placeholder="500000" autocomplete="off"></div>'
+            '<div class="aj-field"><label for="mm-months">Months to repay</label>'
+            '<input id="mm-months" type="text" inputmode="numeric" placeholder="60" autocomplete="off"></div></div>',
+            '<p><button class="aj-btn aj-play" type="button" id="mm-emi">Work out the instalment</button></p>',
+            '<p class="aj-tool-readout" id="mm-emi-out" aria-live="polite"></p>',
+            '<p class="aj-hint">The rate above is used for the loan too. This is the usual flat EMI formula; '
+            'a bank may add processing fees or insurance, which are not included here.</p>',
+            '</section>']
+    return start_page(settings, 'money', 'Interest and loans') + ''.join(body) + finish_page(MONEY_JS)
+
+
+MONEY_JS = r"""
+(function(){
+  var status=document.getElementById('mm-status'), emiStatus=document.getElementById('mm-emi-status');
+  function val(id){ var el=document.getElementById(id); return el?el.value:''; }
+  function ask(payload,outId,statusEl){
+    fetch('/api/money/calc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+      .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
+      .then(function(res){
+        var out=document.getElementById(outId);
+        if(!res.ok || !res.d.ok){ if(out) out.textContent='';
+          if(statusEl) statusEl.textContent=(res.d && res.d.message) ? res.d.message : 'That could not be worked out.'; return; }
+        if(out) out.textContent=res.d.text;
+        if(statusEl) statusEl.textContent=res.d.text;
+      })
+      .catch(function(){ if(statusEl) statusEl.textContent='The site could not answer just now. Check the connection and try again.'; });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-money]'),function(b){
+    b.addEventListener('click',function(){
+      ask({mode:b.getAttribute('data-money'),amount:val('mm-amount'),rate:val('mm-rate'),years:val('mm-years')},
+          'mm-interest-out',status);
+    });
+  });
+  var emi=document.getElementById('mm-emi');
+  if(emi) emi.addEventListener('click',function(){
+    ask({mode:'emi',amount:val('mm-loan'),rate:val('mm-rate'),months:val('mm-months')},'mm-emi-out',emiStatus);
+  });
+})();
+"""
+
+
 @app.route("/tools/words")
 def tools_words():
     return view_page(words_page)
@@ -16838,6 +16953,11 @@ def dates_tool():
 @app.route("/tools/spell")
 def spell_tool():
     return view_page(spell_page)
+
+
+@app.route("/tools/money")
+def tools_money():
+    return view_page(money_page)
 
 
 @app.route("/tools/percent")
@@ -21134,7 +21254,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

@@ -6682,6 +6682,7 @@ METRONOME_JS = """
   const tap=document.getElementById('metro-tap');
   const beatsSel=document.getElementById('metro-beats');
   const subSel=document.getElementById('metro-sub');
+  const noteSel=document.getElementById('metro-note');
   const accentBox=document.getElementById('metro-accent');
   const countBox=document.getElementById('metro-count');
   const volume=document.getElementById('metro-volume');
@@ -6689,12 +6690,15 @@ METRONOME_JS = """
   const beatLabel=document.getElementById('metro-beat');
   const dot=document.getElementById('metro-dot');
   const presets=document.getElementById('metro-presets');
-  const MIN=20, MAX=300, LOOKAHEAD=0.12, TICK=25;
+  const MIN=30, MAX=300, LOOKAHEAD=0.12, TICK=25;
   const reduceMotion=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const state={bpm:100, beats:4, sub:1, accent:true, count:false, volume:0.8, running:false};
+  const state={bpm:100, beats:4, note:4, sub:1, accent:true, count:false, volume:0.8, running:false};
   const log=[], pending=[];
   let ctx=null, master=null, nextTime=0, beat=0, subIndex=0, timer=null, raf=null, taps=[];
 
+  const WORDS={2:'two',3:'three',4:'four',5:'five',6:'six',7:'seven',8:'eight',9:'nine',10:'ten',
+    11:'eleven',12:'twelve'};
+  function signature(){return (WORDS[state.beats]||state.beats)+' '+(WORDS[state.note]||state.note);}
   function clamp(value){return Math.min(MAX,Math.max(MIN,Math.round(value)));}
   function setStatus(text){status.textContent=text;}
   function speak(text){
@@ -6760,7 +6764,7 @@ METRONOME_JS = """
     }catch(e){setStatus('The audio engine could not start in this browser.');return;}
     state.running=true;beat=0;subIndex=0;pending.length=0;nextTime=ctx.currentTime+0.1;
     toggle.textContent='Stop';toggle.setAttribute('aria-pressed','true');toggle.setAttribute('aria-label','Stop the metronome');
-    setStatus('Started. Tempo '+state.bpm+', '+state.beats+' beats per bar.');
+    setStatus('Metronome started at '+state.bpm+' beats per minute, '+signature()+'.');
     timer=setInterval(scheduler,TICK);
     scheduler();
     if(!raf) raf=requestAnimationFrame(paint);
@@ -6773,7 +6777,7 @@ METRONOME_JS = """
     if(raf){cancelAnimationFrame(raf);raf=null;}
     pending.length=0;
     toggle.textContent='Start';toggle.setAttribute('aria-pressed','false');toggle.setAttribute('aria-label','Start the metronome');
-    setStatus('Stopped.');
+    setStatus('Metronome stopped.');
   }
 
   function toggleRun(){state.running?stop():start();}
@@ -6817,7 +6821,12 @@ METRONOME_JS = """
   beatsSel.addEventListener('change',function(){
     state.beats=Number(beatsSel.value)||4;
     beatLabel.textContent='Beat 1 of '+state.beats;
-    setStatus(state.beats+' beats per bar.');
+    setStatus('Time signature '+signature()+'.');
+  });
+  noteSel.addEventListener('change',function(){
+    state.note=Number(noteSel.value)||4;
+    beatLabel.textContent='Beat 1 of '+state.beats;
+    setStatus('Time signature '+signature()+'.');
   });
   subSel.addEventListener('change',function(){
     state.sub=Number(subSel.value)||1;
@@ -6861,6 +6870,7 @@ METRONOME_JS = """
   state.volume=Number(volume.value)/100;
   setBpm(Number(bpmInput.value)||100,false);
   beatLabel.textContent='Beat 1 of '+state.beats;
+  if(noteSel){ state.note=Number(noteSel.value)||4; }
   window.ajMetronome={state:state,log:log,setBpm:setBpm,tap:tapTempo,start:start,stop:stop,toggle:toggleRun};
 })();
 """
@@ -6883,12 +6893,15 @@ def metronome_page(settings):
             '<label for="metro-bpm">Tempo (BPM)</label>',
             '<div class="aj-metro-bpm-row">',
             '<button class="aj-btn" id="metro-minus" type="button" aria-label="Decrease tempo by 1">-</button>',
-            '<input id="metro-bpm" type="number" inputmode="numeric" min="20" max="300" step="1" value="100">',
+            '<input id="metro-bpm" type="number" inputmode="numeric" min="30" max="300" step="1" value="100">',
             '<button class="aj-btn" id="metro-plus" type="button" aria-label="Increase tempo by 1">+</button>',
             '</div>',
             '<button class="aj-btn aj-metro-tap" id="metro-tap" type="button">Tap tempo</button>',
             '<label for="metro-beats">Beats per bar</label>',
             '<select id="metro-beats">' + beats + '</select>',
+            '<label for="metro-note">Note value</label>',
+            '<select id="metro-note"><option value="4" selected>4 (quarter notes, 4/4)</option>'
+            '<option value="8">8 (eighth notes, 7/8)</option></select>',
             '<label for="metro-sub">Subdivision</label>',
             '<select id="metro-sub">' + subs + '</select>',
             '<div class="aj-metro-switch"><input id="metro-accent" type="checkbox" checked><label for="metro-accent">Accent beat one</label></div>',

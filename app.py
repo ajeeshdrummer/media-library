@@ -21276,7 +21276,7 @@ CURRENCY_JS = r"""
   var again=document.getElementById('cur-again');
   var fresh=document.getElementById('cur-new');
   if(!go||!file||!status){ return; }
-  var shots=[], busy=false, lastSaid={en:'',ml:''};
+  var shots=[], busy=false, lastSaid={en:'',ml:''}, voicesWaited=false;
   function say(text){ status.textContent=''; window.setTimeout(function(){ status.textContent=text; },40); }
   function voiceFor(lang){
     try{
@@ -21290,6 +21290,15 @@ CURRENCY_JS = r"""
   function speak(english, malayalam){
     try{
       if(!window.speechSynthesis){ return; }
+      var known=window.speechSynthesis.getVoices()||[];
+      if(malayalam && !known.length && !voicesWaited){
+        // Some phones have the voice list empty until it loads. Wait for it once, then speak.
+        voicesWaited=true;
+        var go=function(){ speak(english, malayalam); };
+        try{ window.speechSynthesis.addEventListener('voiceschanged', go, {once:true}); }catch(e){}
+        window.setTimeout(go, 600);
+        return;
+      }
       window.speechSynthesis.cancel();
       var mlVoice=malayalam?voiceFor('ml'):null;
       var utter=new SpeechSynthesisUtterance(mlVoice?malayalam:english);

@@ -1340,6 +1340,12 @@ a:focus-visible{color:var(--link-hover)}
 .aj-switch input[type=hidden]{display:none}
 /* A heading that only received focus so a screen reader can start there needs no ring. */
 main h1[tabindex="-1"]:focus,main h1[tabindex="-1"]:focus-visible{outline:none!important;box-shadow:none!important}
+.aj-admin-head{padding-bottom:6px}
+.aj-admin-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 14px;margin:6px 0 0}
+.aj-admin-name{margin:0;font-weight:800;color:var(--accent);font-size:var(--font-body)}
+.aj-admin-home{min-height:var(--tap);display:inline-flex;align-items:center;font-size:var(--font-sm)}
+.aj-admin-logout{margin:0}
+.aj-admin-logout .aj-btn{width:auto;min-width:110px;margin:0}
 .aj-time-btn{margin:0;min-height:var(--tap);padding:0 2px;font-family:inherit;font-size:.8rem;font-weight:600;border:0;background:none;color:var(--link);text-decoration:underline;white-space:nowrap;text-underline-offset:2px;cursor:pointer}
 .aj-time-btn:hover{color:var(--link-hover);text-decoration-thickness:2px}
 .aj-save-status{margin:0;padding:0}
@@ -2472,6 +2478,25 @@ NAV_TABS_JS = """
   });
 })();
 """
+
+
+def _admin_header(logged_in=True):
+    """The admin panel's own chrome: the panel name, a quiet way back, and Log out.
+
+    No public section tabs and no page tabs, so the panel reads as its own screen.
+    """
+    parts = ['<header class="aj-head aj-admin-head">',
+             '<div class="aj-headtop">' + AVATAR_MINI_HTML
+             + '<div class="aj-brand"><p class="aj-brand-name">AJ Library</p></div>'
+             '<span class="aj-head-balance" aria-hidden="true"></span></div>',
+             '<div class="aj-admin-bar">',
+             '<p class="aj-admin-name">Admin panel</p>',
+             '<a class="aj-admin-home" href="/">Back to the site</a>']
+    if logged_in:
+        parts.append('<form method="post" action="/admin/logout" class="aj-admin-logout">'
+                     '<button class="aj-btn" type="submit">Log out</button></form>')
+    parts.append('</div></header>')
+    return ''.join(parts)
 
 
 def _header(settings, here):
@@ -8346,17 +8371,19 @@ SELECT_FIELDS = ["default_language", "default_voice"]
 ADMIN_LOGIN_INTRO = ('The owner only. Enter the admin password.',)
 
 
-def admin_login_page(error=""):
+def admin_login_page(error="", notice=""):
     """The admin login screen: the name, what the page is for, one password field, one Login button."""
     parts = [_head("Admin - " + APP_TITLE, "admin", "", noindex=True),
              '<body>\n<div class="aj-top" aria-hidden="true"></div>\n'
              '<div class="aj-sr" id="aj-announcer" role="status" aria-live="polite"></div>'
              '<a class="aj-skip" href="#aj-main">Skip to main content</a>\n<div class="aj-wrap">\n']
-    parts.append(_header(load_settings(), ""))
+    parts.append(_admin_header(logged_in=False))
     parts.append('<main id="aj-main" tabindex="-1"><div id="aj-panel">')
     parts.append('<h1 class="aj-admin-title">Developer Ajeesh</h1>')
     parts.append('<div class="aj-home-copy">'
                  + ''.join('<p>' + esc(line) + '</p>' for line in ADMIN_LOGIN_INTRO) + '</div>')
+    if notice:
+        parts.append('<div class="aj-status" id="logout-notice" role="status">' + esc(notice) + '</div>\n')
     if error:
         parts.append('<div class="aj-status" data-kind="error" id="pw-error" role="alert">' + esc(error)
                      + '</div>\n')
@@ -8539,7 +8566,7 @@ def admin_settings_page(settings, saved=False, write_ok=True, tab="site"):
              '<body>\n<div class="aj-top" aria-hidden="true"></div>\n'
              '<div class="aj-sr" id="aj-announcer" role="status" aria-live="polite"></div>'
              '<a class="aj-skip" href="#aj-settings-start">Skip to the settings</a>\n<div class="aj-wrap">\n']
-    parts.append(_header(load_settings(), "admin"))
+    parts.append(_admin_header(logged_in=True))
     parts.append('<main id="aj-main" tabindex="-1"><div id="aj-panel">'
                  '<h1 class="aj-admin-title">Admin</h1>')
     parts.append('<span id="aj-settings-start" tabindex="-1"></span>\n')
@@ -8642,15 +8669,9 @@ def admin_settings_page(settings, saved=False, write_ok=True, tab="site"):
         '<p class="aj-hint" id="aj-copy-status" role="status" aria-live="polite"></p>\n'
     )
     parts.append('<pre id="aj-settings-line">' + esc(permanent_line(settings)) + "</pre>\n")
-    parts.append("<h3>Log out</h3>\n")
-    parts.append(
-        '<form method="post" action="/admin/logout">\n'
-        '<button class="aj-btn aj-download" type="submit">Log out</button>\n'
-        "</form>\n"
-    )
     parts.append("</section>\n")
 
-    parts.append('</div></main><footer class="aj-footer"><a class="aj-footer-link" href="/feedback">Suggest a new feature</a></footer>\n')
+    parts.append('</div></main>\n')
     parts.append("</div>\n<script>" + NAV_TABS_JS + A11Y_JS + HEADER_CLOCK_JS + ADMIN_JS
                  + "</script>\n</body>\n</html>\n")
     return "".join(parts)
@@ -8660,7 +8681,7 @@ def admin_disabled_page():
              '<body>\n<div class="aj-top" aria-hidden="true"></div>\n'
              '<div class="aj-sr" id="aj-announcer" role="status" aria-live="polite"></div>'
              '<a class="aj-skip" href="#aj-main">Skip to main content</a>\n<div class="aj-wrap">\n']
-    parts.append(_header(load_settings(), "admin"))
+    parts.append(_admin_header(logged_in=False))
     parts.append('<main id="aj-main" tabindex="-1"><div id="aj-panel">'
                  '<h1 class="aj-admin-title">Admin is off</h1>' + USERS_LINE
                  + '<script>' + USERS_JS + '</script>')
@@ -12184,7 +12205,8 @@ def admin():
     if not _admin_ready():
         return Response(admin_disabled_page(), status=503, mimetype="text/html; charset=utf-8")
     if not _logged_in():
-        return Response(admin_login_page(), mimetype="text/html; charset=utf-8")
+        notice = "You are logged out." if request.args.get("loggedout") == "1" else ""
+        return Response(admin_login_page(notice=notice), mimetype="text/html; charset=utf-8")
     saved = request.args.get("saved") == "1"
     write_ok = request.args.get("stored") != "0"
     tab = (request.args.get("tab") or "site").strip()
@@ -12225,8 +12247,9 @@ def admin_login():
 
 @app.route("/admin/logout", methods=["POST"])
 def admin_logout():
-    session.pop("aj_admin", None)
-    return redirect(url_for("admin"))
+    """End the admin session on the server, then show the login screen with a short confirmation."""
+    session.clear()
+    return redirect(url_for("admin", loggedout=1))
 
 
 @app.route("/admin/save", methods=["POST"])

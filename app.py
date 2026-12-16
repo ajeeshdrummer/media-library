@@ -151,6 +151,7 @@ DEFAULT_SETTINGS = {
     "show_projects": True,
     "show_tone": True,
     "show_voicetext": False,
+    "show_sos": True,
     "projects": [
         {
             "id": "photobot",
@@ -176,6 +177,7 @@ SWITCH_GROUPS = [
             ("show_projects", "My Projects page"),
             ("show_tone", "Tone page"),
             ("show_voicetext", "Voice to text page"),
+            ("show_sos", "SOS page"),
             ("show_engine", "Engine selector"),
         ],
     ),
@@ -2336,6 +2338,7 @@ NAV_SECTIONS = [
     ]),
     ("tools", "Tools", "/tools", [
         ("tools", "/tools", "All tools"),
+        ("sos", "/sos", "SOS"),
         ("download", "/download", "Download (soon)"),
     ]),
 ]
@@ -2346,7 +2349,7 @@ SECTION_LABEL = dict((key, label) for key, label, _href, _pages in NAV_SECTIONS)
 PAGE_SHORT = {"ai": "AI", "tracks": "Music", "music": "Tracks", "songs": "Songs", "radio": "Radio",
               "tones": "Tones", "rhythm": "Rhythm", "books": "Book", "kids": "Kids", "news": "News",
               "pdfbooks": "PDF", "cv": "CV", "quiz": "Quiz", "tools": "All tools", "download": "Download",
-              "help": "Help", "pdfaudio": "PDF to audio", "voicetext": "Voice"}
+              "help": "Help", "pdfaudio": "PDF to audio", "voicetext": "Voice", "sos": "SOS"}
 
 # Which section, and which page inside it, each page key belongs to. A key that is not here
 # (admin, about, feedback, developer, projects) sits outside the sections, so no tab is marked
@@ -2363,6 +2366,7 @@ PAGE_IN_SECTION = {
     "cv": ("create", "cv"), "quiz": ("create", "quiz"), "pdfaudio": ("create", "pdfaudio"),
     "voicetext": ("create", "voicetext"),
     "tools": ("tools", "tools"), "download": ("tools", "download"),
+    "sos": ("tools", "sos"),
 }
 for _tool_key in ("metronome", "tone", "tuner", "tap", "decibel", "recorder", "timer", "words",
                   "password", "qr", "convert", "contrast", "dictate", "pdf", "images", "audiocut"):
@@ -2415,6 +2419,8 @@ def _nav(settings, here):
     pages = SECTION_PAGES.get(section or "", [])
     pages = [item for item in pages
              if item[0] != "voicetext" or settings.get("show_voicetext", False)]
+    pages = [item for item in pages
+             if item[0] != "sos" or settings.get("show_sos", True)]
     if section and len(pages) > 1:
         sub = []
         for key, href, label in pages:
@@ -7287,6 +7293,7 @@ TOOLS_INDEX = [
     ('contrast', '/tools/contrast', 'Colour contrast checker'),
     ('dictate', '/tools/speech', 'Speech to text'),
     ('tempmail', '/tools/temp-mail', 'Temp mail'),
+    ('sos', '/sos', 'SOS'),
 ]
 
 if PDF_TOOLS_ON:
@@ -7323,12 +7330,15 @@ TOOL_BLURBS = {
     'metronome': 'A steady click to play along with, at any speed.',
     'tone': 'Plays a steady tone you can tune an instrument to.',
     'tuner': 'Listens to your instrument and shows the note and how far off it is.',
+    'sos': 'Saves up to three people you can call with one button, and shows where you are.',
 }
 
 
 def _tool_items(settings):
     """The tools listed on the Tools page."""
-    return [(key, href, name) for key, href, name in TOOLS_INDEX if key not in MUSIC_TOOL_KEYS]
+    return [(key, href, name) for key, href, name in TOOLS_INDEX
+            if key not in MUSIC_TOOL_KEYS
+            and (key != 'sos' or settings.get('show_sos', True))]
 
 
 def tool_tabs(settings, here):
@@ -12267,6 +12277,198 @@ def api_pdf_text():
     return _json({"ok": True, "text": capped, "chars": chars, "used": len(capped), "note": note})
 
 
+@app.route("/sos")
+def sos_page():
+    if not load_settings().get("show_sos", True):
+        return redirect(url_for("home"))
+    return view_page(sos)
+
+
+def sos(settings):
+    rows = []
+    for number in (1, 2, 3):
+        rows.append('<label for="sos-name-' + str(number) + '">Name of contact ' + str(number) + '</label>')
+        rows.append('<input id="sos-name-' + str(number) + '" type="text" autocomplete="off" '
+                    'placeholder="For example Amma">')
+        rows.append('<label for="sos-phone-' + str(number) + '">Phone number for contact '
+                    + str(number) + '</label>')
+        rows.append('<input id="sos-phone-' + str(number) + '" type="tel" inputmode="tel" '
+                    'autocomplete="off" placeholder="For example +91 98470 12345">')
+    parts = [start_page(settings, 'sos', 'SOS'),
+             '<h2>SOS</h2>',
+             '<p class="aj-hint">This page calls a person you choose, and shows where you are so you can '
+             'read it out or send it. It does not call anyone by itself, it does not send a message, and '
+             'it does not follow you in the background. Your contacts are kept in this browser on this '
+             'device, never on the server.</p>',
+             '<section class="aj-card">',
+             '<h3>Your emergency contacts</h3>',
+             '<p class="aj-hint">Up to three people. Use a name you would say out loud, and the full '
+             'number with the country code.</p>',
+             "".join(rows),
+             '<button class="aj-btn aj-play" id="sos-save" type="button">Save the contacts</button>',
+             '<p class="aj-note aj-music-status" id="sos-status" role="status" aria-live="polite" '
+             'aria-atomic="true"></p>',
+             '</section>',
+             '<section class="aj-card" id="sos-call-card" hidden>',
+             '<h3>Call someone</h3>',
+             '<p class="aj-hint">Each button starts a normal phone call. Nothing happens until you press '
+             'it, and you can end the call the usual way.</p>',
+             '<div id="sos-calls"></div>',
+             '</section>',
+             '<section class="aj-card">',
+             '<h3>Where I am</h3>',
+             '<p class="aj-hint">Press this and the phone is asked for its location once. Nothing is '
+             'tracked, and nothing is sent anywhere.</p>',
+             '<button class="aj-btn aj-contact" id="sos-locate" type="button">Show where I am</button>',
+             '<div id="sos-place" hidden>',
+             '<p id="sos-coords" tabindex="-1"></p>',
+             '<div class="aj-pdf-partrow">',
+             '<a class="aj-btn aj-play" id="sos-map" href="#" target="_blank" rel="noopener">'
+             'Open in maps</a>',
+             '<button class="aj-btn aj-contact" id="sos-copy" type="button">Copy the location</button>',
+             '</div>',
+             '</div>',
+             '</section>',
+             '<noscript><p class="aj-note">This page needs JavaScript to remember your contacts and to '
+             'read the location.</p></noscript>']
+    return ''.join(parts) + finish_page(SOS_JS)
+
+
+SOS_JS = """
+(function(){
+  var saveButton=document.getElementById('sos-save');
+  var status=document.getElementById('sos-status');
+  var callCard=document.getElementById('sos-call-card');
+  var callBox=document.getElementById('sos-calls');
+  var locateButton=document.getElementById('sos-locate');
+  var placeBox=document.getElementById('sos-place');
+  var coords=document.getElementById('sos-coords');
+  var mapLink=document.getElementById('sos-map');
+  var copyButton=document.getElementById('sos-copy');
+  if(!saveButton) return;
+  var KEY='aj-sos-contacts-v1';
+
+  function say(text){ status.textContent=text; }
+
+  function digits(value){
+    var kept='', text=String(value||''), i, ch;
+    for(i=0;i<text.length;i++){
+      ch=text.charAt(i);
+      if(ch>='0' && ch<='9'){ kept+=ch; }
+      else if(ch==='+' && !kept){ kept='+'; }
+    }
+    return kept;
+  }
+
+  function load(){
+    try{
+      var raw=window.localStorage.getItem(KEY);
+      if(!raw){ return []; }
+      var list=JSON.parse(raw);
+      return Object.prototype.toString.call(list)==='[object Array]' ? list : [];
+    }catch(e){ return []; }
+  }
+
+  function store(list){
+    try{ window.localStorage.setItem(KEY, JSON.stringify(list)); return true; }
+    catch(e){ return false; }
+  }
+
+  function render(){
+    var list=load(), shown=0, i, item, link, name, number;
+    callBox.innerHTML='';
+    for(i=0;i<list.length;i++){
+      item=list[i]||{};
+      number=digits(item.phone);
+      if(!number){ continue; }
+      name=String(item.name||'').trim() || ('contact '+(i+1));
+      link=document.createElement('a');
+      link.className='aj-btn aj-play';
+      link.href='tel:'+number;
+      link.textContent='Call '+name;
+      link.setAttribute('aria-label','Call '+name+' on '+number);
+      callBox.appendChild(link);
+      shown++;
+    }
+    callCard.hidden=shown===0;
+    return shown;
+  }
+
+  function fill(){
+    var list=load(), i, item;
+    for(i=0;i<3;i++){
+      item=list[i]||{};
+      document.getElementById('sos-name-'+(i+1)).value=item.name||'';
+      document.getElementById('sos-phone-'+(i+1)).value=item.phone||'';
+    }
+  }
+
+  saveButton.addEventListener('click',function(){
+    var list=[], i, name, phone;
+    for(i=0;i<3;i++){
+      name=document.getElementById('sos-name-'+(i+1)).value.trim();
+      phone=digits(document.getElementById('sos-phone-'+(i+1)).value);
+      if(!phone){ continue; }
+      list.push({name:name || ('Contact '+(i+1)), phone:phone});
+    }
+    if(!list.length){
+      say('Add a name and a number first.');
+      return;
+    }
+    if(!store(list)){
+      say('This browser would not let the page save your contacts. Private browsing can block it.');
+      return;
+    }
+    var shown=render();
+    say('Saved '+shown+(shown===1?' contact':' contacts')+' on this device. Nothing was sent anywhere.');
+  });
+
+  locateButton.addEventListener('click',function(){
+    if(!navigator.geolocation){
+      say('This browser cannot give a location.');
+      return;
+    }
+    say('Asking the phone for its location...');
+    locateButton.disabled=true;
+    navigator.geolocation.getCurrentPosition(function(position){
+      locateButton.disabled=false;
+      var lat=position.coords.latitude, lon=position.coords.longitude;
+      var latText=lat.toFixed(5), lonText=lon.toFixed(5);
+      coords.textContent='Latitude '+latText+', longitude '+lonText+'.';
+      mapLink.href='https://www.google.com/maps?q='+latText+','+lonText;
+      placeBox.hidden=false;
+      say('Location found. It is shown below, and nothing was sent.');
+      coords.focus();
+    },function(error){
+      locateButton.disabled=false;
+      var reason=error && error.code===1
+        ? 'The phone did not allow the location. You can allow it in the browser settings and try again.'
+        : 'The location could not be found. Try again where the phone can see the sky.';
+      say(reason);
+    },{enableHighAccuracy:true, timeout:20000, maximumAge:0});
+  });
+
+  copyButton.addEventListener('click',function(){
+    var text=coords.textContent;
+    if(!text){ return; }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(function(){
+        say('The location is copied.');
+      }).catch(function(){
+        say('Select the location and copy it with your keyboard.');
+      });
+      return;
+    }
+    say('Select the location and copy it with your keyboard.');
+  });
+
+  fill();
+  var count=render();
+  if(count){ say(count+(count===1?' contact is':' contacts are')+' saved on this device.'); }
+})();
+"""
+
+
 VOICE_PROMPT = ("Write down exactly what the person says in this recording, in the language they speak. "
                 "Keep their words, spelling and line breaks as close as you can. Do not translate, "
                 "summarise, explain or add anything. If there is no clear speech in the recording, "
@@ -13072,7 +13274,7 @@ SITEMAP_PAGES = [
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
     '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
-    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/about', '/developer', '/projects', '/feedback',
+    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]
 if PDF_TOOLS_ON:
     SITEMAP_PAGES.insert(SITEMAP_PAGES.index('/tools/images') + 1, '/tools/pdf')
@@ -13088,6 +13290,8 @@ def sitemap():
         hidden.add('/tone')
     if not live.get('show_voicetext', False):
         hidden.add('/voice-to-text')
+    if not live.get('show_sos', True):
+        hidden.add('/sos')
     rows = ''.join('<url><loc>' + esc(SITE_URL + ('' if path == '/' else path)) + '</loc></url>'
                    for path in SITEMAP_PAGES if path not in hidden)
     body = ('<?xml version="1.0" encoding="UTF-8"?>'

@@ -150,7 +150,7 @@ DEFAULT_SETTINGS = {
     "eleven_voice": "",
     "show_projects": True,
     "show_tone": True,
-    "show_voicetext": False,
+    "show_voicetext": True,
     "show_sos": True,
     "projects": [
         {
@@ -2418,7 +2418,7 @@ def _nav(settings, here):
     rows = ['<div class="aj-tabrow" role="tablist" aria-label="Site sections">' + "".join(top) + "</div>"]
     pages = SECTION_PAGES.get(section or "", [])
     pages = [item for item in pages
-             if item[0] != "voicetext" or settings.get("show_voicetext", False)]
+             if item[0] != "voicetext" or settings.get("show_voicetext", True)]
     pages = [item for item in pages
              if item[0] != "sos" or settings.get("show_sos", True)]
     if section and len(pages) > 1:
@@ -12501,7 +12501,7 @@ def api_transcribe():
     request.max_content_length = 26 * 1024 * 1024
     if not settings.get("site_open", True):
         return _json({"ok": False, "message": MSG["closed"]}, 503)
-    if not settings.get("show_voicetext", False):
+    if not settings.get("show_voicetext", True):
         return _json({"ok": False, "message": "Voice to text is switched off just now."}, 403)
     upload = request.files.get("audio")
     if upload is None or not upload.filename:
@@ -12550,46 +12550,58 @@ def api_transcribe():
 
 @app.route("/voice-to-text")
 def voice_to_text_page():
-    if not load_settings().get("show_voicetext", False):
+    if not load_settings().get("show_voicetext", True):
         return redirect(url_for("home"))
     return view_page(voice_to_text)
 
 
 def voice_to_text(settings):
+    languages = [("en-IN", "English (India)"), ("ml-IN", "Malayalam"), ("hi-IN", "Hindi"),
+                 ("ta-IN", "Tamil"), ("te-IN", "Telugu"), ("kn-IN", "Kannada")]
+    options = ''.join('<option value="' + esc(code) + '"' + (' selected' if code == 'en-IN' else '')
+                      + '>' + esc(name) + '</option>' for code, name in languages)
     parts = [start_page(settings, 'voicetext', 'Voice to text'),
              '<h2>Voice to text</h2>',
-             '<p class="aj-hint">Record a voice note, or choose an audio file, and the words are written '
-             'out below. Nothing is kept: the recording is used once and thrown away.</p>',
+             '<p class="aj-hint">Speak and the words appear as you talk. The listening is done by your own '
+             'browser, not by this site: no recording is sent here, nothing is stored, and there is no daily '
+             'limit on how much you say.</p>',
              '<section class="aj-card">',
-             '<h3>Record a voice note</h3>',
-             '<p class="aj-hint">Press Start recording, speak, then press Stop. Keep this page open while '
-             'it writes the words.</p>',
+             '<h3>Speak</h3>',
+             '<label for="vt-lang">Language you will speak</label>',
+             '<select id="vt-lang">' + options + '</select>',
              '<div class="aj-pdf-partrow">',
-             '<button class="aj-btn aj-play" id="vt-start" type="button">Start recording</button>',
-             '<button class="aj-btn aj-contact" id="vt-stop" type="button" disabled>Stop recording</button>',
+             '<button class="aj-btn aj-play" id="vt-start" type="button">Listen</button>',
+             '<button class="aj-btn aj-contact" id="vt-stop" type="button" disabled>Stop</button>',
              '</div>',
              '<p class="aj-note aj-music-status" id="vt-status" role="status" aria-live="polite" '
              'aria-atomic="true"></p>',
              '</section>',
              '<section class="aj-card">',
-             '<h3>Or choose an audio file</h3>',
-             '<label for="vt-file">Audio file</label>',
-             '<input id="vt-file" type="file" accept="audio/*,.m4a,.webm,.mp3,.wav,.ogg">',
-             '<p class="aj-hint">A recording from your phone, a voice note sent to you, or a sound file. '
-             'Up to 24 MB.</p>',
-             '</section>',
-             '<section class="aj-card" id="vt-text-card" hidden>',
              '<h3>The words</h3>',
-             '<p class="aj-hint">You can fix anything the writing got wrong before you copy it.</p>',
+             '<p class="aj-hint">You can fix anything it got wrong, or type in this box yourself.</p>',
              '<label for="vt-text">What was said</label>',
              '<textarea id="vt-text" rows="10"></textarea>',
              '<div class="aj-pdf-partrow">',
              '<button class="aj-btn aj-contact" id="vt-copy" type="button">Copy the words</button>',
              '<a class="aj-btn aj-play" id="vt-download" href="#" download="voice-note.txt">'
              'Download as a text file</a>',
+             '<button class="aj-btn" id="vt-clear" type="button">Clear the words</button>',
              '</div>',
              '</section>',
-             '<noscript><p class="aj-note">This page needs JavaScript to record and to write out the words.</p></noscript>']
+             '<section class="aj-card" id="vt-fallback" hidden>',
+             '<h3>Record it and send it instead</h3>',
+             '<p class="aj-hint">This browser cannot listen by itself, so record a voice note and send it to be '
+             'written out. That uses a service with a daily limit, so it may answer that it is busy.</p>',
+             '<div class="aj-pdf-partrow">',
+             '<button class="aj-btn aj-play" id="vt-rec-start" type="button">Start recording</button>',
+             '<button class="aj-btn aj-contact" id="vt-rec-stop" type="button" disabled>Stop recording</button>',
+             '</div>',
+             '<label for="vt-file">Or choose an audio file</label>',
+             '<input id="vt-file" type="file" accept="audio/*,.m4a,.webm,.mp3,.wav,.ogg">',
+             '<p class="aj-hint">Up to 24 MB.</p>',
+             '</section>',
+             '<noscript><p class="aj-note">This page needs JavaScript to listen and to write out the words.</p>'
+             '</noscript>']
     return ''.join(parts) + finish_page(VOICE_TO_TEXT_JS)
 
 
@@ -12597,38 +12609,125 @@ VOICE_TO_TEXT_JS = """
 (function(){
   var startButton=document.getElementById('vt-start');
   var stopButton=document.getElementById('vt-stop');
-  var fileInput=document.getElementById('vt-file');
+  var langSelect=document.getElementById('vt-lang');
   var status=document.getElementById('vt-status');
-  var textCard=document.getElementById('vt-text-card');
   var textBox=document.getElementById('vt-text');
   var copyButton=document.getElementById('vt-copy');
   var downloadLink=document.getElementById('vt-download');
+  var clearButton=document.getElementById('vt-clear');
+  var fallback=document.getElementById('vt-fallback');
+  var recStart=document.getElementById('vt-rec-start');
+  var recStop=document.getElementById('vt-rec-stop');
+  var fileInput=document.getElementById('vt-file');
   if(!startButton) return;
+  var Engine=window.SpeechRecognition||window.webkitSpeechRecognition;
+  var rec=null, listening=false, heard='';
   var recorder=null, chunks=[], startedAt=0;
 
   function say(text){ status.textContent=text; }
 
-  function pickType(){
-    var choices=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg'];
-    if(!window.MediaRecorder || !MediaRecorder.isTypeSupported){ return ''; }
-    for(var i=0;i<choices.length;i++){
-      if(MediaRecorder.isTypeSupported(choices[i])){ return choices[i]; }
-    }
-    return '';
-  }
-
-  function showWords(words){
-    textBox.value=words;
-    textCard.hidden=false;
+  function refreshDownload(){
+    var words=textBox.value;
+    if(!words){ return; }
     var blob=new Blob([words],{type:'text/plain;charset=utf-8'});
     downloadLink.href=URL.createObjectURL(blob);
-    textBox.focus();
   }
 
-  function send(blob, name){
+  function showFallback(reason){
+    fallback.hidden=false;
+    startButton.disabled=true;
+    stopButton.disabled=true;
+    say(reason);
+  }
+
+  if(!Engine){
+    showFallback('This browser cannot listen by itself. Use the recording choice below, or open this page in Chrome.');
+  }else{
+    startButton.addEventListener('click',function(){
+      if(listening){ return; }
+      try{ rec=new Engine(); }catch(e){ showFallback('This browser could not start listening. Use the recording choice below.'); return; }
+      rec.lang=langSelect.value;
+      rec.continuous=true;
+      rec.interimResults=true;
+      heard=textBox.value?(textBox.value.replace(/\s+$/,'')+' '):'';
+      var watchdog=setTimeout(function(){
+        if(!listening){
+          startButton.disabled=false;
+          stopButton.disabled=true;
+          say('Listening did not start. Check the connection and try again.');
+        }
+      },6000);
+      rec.onstart=function(){
+        clearTimeout(watchdog);
+        listening=true;
+        startButton.disabled=true;
+        stopButton.disabled=false;
+        say('Listening now. Speak normally, and the words appear below as you go.');
+      };
+      rec.onresult=function(event){
+        var interim='', i, piece;
+        for(i=event.resultIndex;i<event.results.length;i++){
+          piece=event.results[i][0].transcript;
+          if(event.results[i].isFinal){ heard+=piece+' '; }
+          else{ interim+=piece; }
+        }
+        textBox.value=(heard+interim).replace(/\s+/g,' ').replace(/^\s+/,'');
+        refreshDownload();
+        if(interim){ say('Hearing: '+interim); }
+      };
+      rec.onerror=function(event){
+        clearTimeout(watchdog);
+        var why=event.error==='not-allowed'
+          ? 'The microphone was not allowed. Allow it in the browser and press Listen again.'
+          : (event.error==='no-speech'
+            ? 'Nothing was heard. Press Listen and speak a little louder.'
+            : (event.error==='network'
+              ? 'The browser could not reach its speech service. Check the internet connection.'
+              : (event.error==='audio-capture'
+                ? 'No microphone was found.'
+                : 'Listening stopped: '+event.error+'.')));
+        say(why);
+      };
+      rec.onend=function(){
+        clearTimeout(watchdog);
+        listening=false;
+        startButton.disabled=false;
+        stopButton.disabled=true;
+        say(textBox.value ? 'Stopped. Your words are in the box below.' : 'Stopped. Nothing was heard.');
+      };
+      try{ rec.start(); }catch(e){ say('Listening is already starting.'); }
+    });
+
+    stopButton.addEventListener('click',function(){
+      if(rec && listening){ rec.stop(); }
+    });
+  }
+
+  textBox.addEventListener('input',refreshDownload);
+
+  copyButton.addEventListener('click',function(){
+    var words=textBox.value;
+    if(!words){ say('There is nothing to copy yet.'); return; }
+    function fallbackCopy(){ textBox.select(); say('Select the words and copy them with your keyboard.'); }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(words).then(function(){ say('The words are copied.'); }, fallbackCopy);
+      return;
+    }
+    fallbackCopy();
+  });
+
+  clearButton.addEventListener('click',function(){
+    textBox.value='';
+    heard='';
+    say('Cleared.');
+    textBox.focus();
+  });
+
+  // Recording is the way in for a browser that cannot listen by itself.
+  function send(blob,name){
     var form=new FormData();
     form.append('audio', blob, name);
-    say('Writing out the words...');
+    say('Sending the recording to be written out...');
     return fetch('/api/transcribe',{method:'POST',body:form}).then(function(response){
       return response.json();
     }).then(function(data){
@@ -12636,31 +12735,35 @@ VOICE_TO_TEXT_JS = """
         say(data.message||'The words could not be written out.');
         return;
       }
-      showWords(data.text);
-      say('The words are ready below.');
+      textBox.value=data.text;
+      refreshDownload();
+      say('The words are in the box below.');
+      textBox.focus();
     }).catch(function(){
       say('The recording could not be sent. Check the connection and try again.');
     });
   }
 
-  startButton.addEventListener('click',function(){
+  recStart.addEventListener('click',function(){
     if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder){
-      say('This browser cannot record. Use the audio file choice below instead.');
+      say('This browser cannot record either. Try another browser, or type the words in the box below.');
       return;
     }
-    startButton.disabled=true;
+    recStart.disabled=true;
     say('Asking for the microphone...');
     navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
-      var type=pickType();
-      try{
-        recorder=type ? new MediaRecorder(stream,{mimeType:type}) : new MediaRecorder(stream);
-      }catch(e){
-        recorder=null;
+      var type='';
+      if(MediaRecorder.isTypeSupported){
+        if(MediaRecorder.isTypeSupported('audio/webm;codecs=opus')){ type='audio/webm;codecs=opus'; }
+        else if(MediaRecorder.isTypeSupported('audio/webm')){ type='audio/webm'; }
+        else if(MediaRecorder.isTypeSupported('audio/mp4')){ type='audio/mp4'; }
       }
+      try{ recorder=type?new MediaRecorder(stream,{mimeType:type}):new MediaRecorder(stream); }
+      catch(e){ recorder=null; }
       if(!recorder){
         stream.getTracks().forEach(function(track){ track.stop(); });
-        startButton.disabled=false;
-        say('This browser cannot record. Use the audio file choice below instead.');
+        recStart.disabled=false;
+        say('This browser cannot record. Try another browser, or type the words in the box below.');
         return;
       }
       chunks=[];
@@ -12669,53 +12772,35 @@ VOICE_TO_TEXT_JS = """
       });
       recorder.addEventListener('stop',function(){
         stream.getTracks().forEach(function(track){ track.stop(); });
-        stopButton.disabled=true;
-        startButton.disabled=false;
+        recStop.disabled=true;
+        recStart.disabled=false;
         var blob=new Blob(chunks,{type:recorder.mimeType||'audio/webm'});
         chunks=[];
         recorder=null;
-        if(!blob.size){
-          say('Nothing was recorded. Press Start recording and try again.');
-          return;
-        }
+        if(!blob.size){ say('Nothing was recorded. Press Start recording and try again.'); return; }
         var seconds=Math.round((Date.now()-startedAt)/1000);
-        say('Recorded '+seconds+' seconds. Writing out the words...');
+        say('Recorded '+seconds+' seconds. Sending it to be written out...');
         send(blob,'voice-note.webm');
       });
       recorder.start();
       startedAt=Date.now();
-      stopButton.disabled=false;
+      recStop.disabled=false;
       say('Recording now. Press Stop when you are done.');
     }).catch(function(){
-      startButton.disabled=false;
-      say('The microphone was not allowed. Allow it in the browser, or use the audio file choice below.');
+      recStart.disabled=false;
+      say('The microphone was not allowed. Allow it in the browser, or type the words in the box below.');
     });
   });
 
-  stopButton.addEventListener('click',function(){
+  recStop.addEventListener('click',function(){
     if(recorder && recorder.state!=='inactive'){ recorder.stop(); }
   });
 
   fileInput.addEventListener('change',function(){
     var file=fileInput.files&&fileInput.files[0];
     if(!file){ return; }
-    if(file.size>24*1024*1024){
-      say('That file is larger than 24 MB. Please use a shorter one.');
-      return;
-    }
+    if(file.size>24*1024*1024){ say('That file is larger than 24 MB. Please use a shorter one.'); return; }
     send(file, file.name||'voice-note');
-  });
-
-  copyButton.addEventListener('click',function(){
-    var words=textBox.value;
-    if(!words){ return; }
-    function done(){ say('The words are copied.'); }
-    if(navigator.clipboard && navigator.clipboard.writeText){
-      navigator.clipboard.writeText(words).then(done).catch(function(){ textBox.select(); say('Select the words and copy them with your keyboard.'); });
-      return;
-    }
-    textBox.select();
-    say('Select the words and copy them with your keyboard.');
   });
 })();
 """
@@ -13288,7 +13373,7 @@ def sitemap():
         hidden.add('/projects')
     if not live.get('show_tone', True):
         hidden.add('/tone')
-    if not live.get('show_voicetext', False):
+    if not live.get('show_voicetext', True):
         hidden.add('/voice-to-text')
     if not live.get('show_sos', True):
         hidden.add('/sos')

@@ -8756,14 +8756,14 @@ PAGE_META = {
             'browser tools, all free and with no account.',
     'speech': 'Turn text into speech in English, Malayalam, Hindi, Tamil, Telugu or Kannada. The phone own '
               'voice is free and unlimited; the cloud voices sound better and are limited by a daily count.',
-    'tracks': 'Music World: Tracks, openly licensed music you can download, and Songs, Christian songs from '
-              'the Internet Archive, plus the metronome, tuner and tone generator.',
+    'tracks': 'Music World: Tracks, openly licensed music you can download, and Songs, Christian, Hindu and '
+              'Muslim songs from the Internet Archive, plus the metronome, tuner and tone generator.',
     'artist': 'Pick a language and an artist, then play their songs inside this page. Hindi, Malayalam and '
               'Tamil to start with.',
     'music': 'Play free, openly licensed music from independent artists, and download a track where its licence '
              'allows it.',
-    'songs': 'Christian songs from the Internet Archive in 23 languages, including Malayalam, Tamil, Hindi and '
-             'English. Pick a language and press Play.',
+    'songs': 'Christian, Hindu and Muslim songs from the Internet Archive in many languages, including '
+             'Malayalam, Tamil, Hindi and English. Pick a language and press Play.',
     'radio': 'Live radio stations by language, played in your browser. Pick a language and press Play.',
     'news': 'Today\'s headlines in Malayalam, English, Tamil, Kannada, Telugu or Hindi, from newspapers that '
             'publish free news feeds. Listen to one headline or to all of them, read aloud in the language '
@@ -9523,7 +9523,8 @@ HOME_FEATURES = (
     ('Tracks',
      'Play free, openly licensed music and download a track where its licence allows it.'),
     ('Songs',
-     'Christian songs in 23 languages, streamed from the Internet Archive. Pick a language and press Play.'),
+     'Christian, Hindu and Muslim songs in many languages, streamed from the Internet Archive. '
+     'Pick a language and press Play.'),
     ('Metronome',
      'A steady click for practice and for playing live, with tempo, beats per bar and subdivisions.'),
     ('Tuner',
@@ -9569,7 +9570,8 @@ HOME_FEATURES = (
     ('My Projects',
      'The other projects I have made, with a link to open each one.'),
 )
-HOME_HIDDEN_FEATURES = {'Tone generator': 'show_tone', 'My Projects': 'show_projects'}
+HOME_HIDDEN_FEATURES = {'Tone generator': 'show_tone', 'My Projects': 'show_projects',
+                        'Download': 'show_download_page'}
 
 
 def home_feature_items(settings):
@@ -9598,8 +9600,8 @@ def home_request_button(settings):
             '<span class="aj-visually-hidden">' + hint + '</span></a>')
 
 
-HOME_TAGLINE_HTML = ('<p class="aj-home-tagline">Free Malayalam books, songs, radio and reading tools, '
-                     'built to work with a screen reader.</p>')
+HOME_TAGLINE_HTML = ('<p class="aj-home-tagline">Free books, songs, radio and reading tools in six '
+                     'languages, built to work with a screen reader.</p>')
 HOME_CARDS = (
     ('Text to Speech', 'Type or paste words and hear them read aloud.', '/tts'),
     ('Book Library', 'Audio books and PDF books to read or download.', '/books'),
@@ -12035,7 +12037,7 @@ PDF_JS = """
 def pdf_books_page(settings):
     # The list is fetched by the browser after the shell renders, so a slow archive.org
     # never holds up the page itself.
-    parts = [start_page(settings, 'pdfbooks', 'PDF Books'), '<h2>Book Library</h2>', library_tabs('pdfbooks'),
+    parts = [start_page(settings, 'pdfbooks', 'PDF Books'), '<h2>PDF Books</h2>', library_tabs('pdfbooks'),
              '<section class="aj-card">',
              '<div class="aj-field aj-pdf-lang"><label for="pdf-lang">Select Language</label>'
              '<select id="pdf-lang">'
@@ -12593,7 +12595,26 @@ def _song_title(value):
     title = re.sub(r'^track[\s_-]*\d{1,3}[\s_-]*', '', title, flags=re.I)
     title = title.replace('_', ' ')
     title = re.sub(r'\s+', ' ', title).strip(' -_.')
+    if title and not re.search(r'[^\W\d_]', title):
+        # Some uploads are named with a number only. A stranger should not be shown a bare
+        # "42473814" as if it were a song name, so say what the number actually is.
+        digits = re.sub(r'\D', '', title)
+        return ('Untitled song (' + digits + ')')[:200] if digits else 'Untitled song'
     return title[:200]
+
+
+def _collection_name(value):
+    """A readable name for an archive collection.
+
+    Some uploads are identified only by a slug such as "chinese-christian-church-sydney-528881".
+    That is turned into words; a real collection title is left exactly as it is.
+    """
+    text = _song_text(value)
+    if not re.fullmatch(r'[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+){2,}-\d{4,}', text):
+        return text[:160]
+    name = re.sub(r'[-_]+', ' ', text)
+    name = re.sub(r'\s+\d{4,}$', '', name)
+    return re.sub(r'\s+', ' ', name).strip().capitalize()[:160]
 
 
 def _image_size(raw):
@@ -12717,7 +12738,7 @@ def song_tracks(religion, item, deadline, language=None):
         if not title:
             continue
         found.append(((0, int(numbered.group(1)), name.casefold()) if numbered else (1, 0, name.casefold()),
-                      {'id': item['id'] + '/' + name, 'title': title, 'album': album[:160], 'art': art,
+                      {'id': item['id'] + '/' + name, 'title': title, 'album': _collection_name(album), 'art': art,
                        'url': 'https://archive.org/download/' + item['id'] + '/' + urllib.parse.quote(name)}))
     found.sort(key=lambda pair: pair[0])
     tracks = [track for _, track in found]
@@ -14119,6 +14140,7 @@ TOOL_BLURBS = {
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
     'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
+    'pdf': 'Joins several PDF files into one, or takes pages out of a PDF and saves them as a new file.',
     'audiocut': 'Cuts a piece out of a sound file and saves it on its own.',
     'denoise': 'Takes the hiss, hum and fan noise out of a voice recording.',
     'convert': 'Converts between units of length, weight, temperature and more.',
@@ -15368,8 +15390,8 @@ def _usage_block(usage):
         parts.append("</ul>\n")
     else:
         parts.append('<p class="aj-note">No speeches yet.</p>\n')
-    parts.append('<p class="aj-hint">These counts are saved to the site\'s own repository at most '
-                 'every five minutes, so the last few minutes may not be counted yet.</p>\n')
+    parts.append('<p class="aj-hint">These counts are approximate: they start again from zero when '
+                 'the site restarts.</p>\n')
     return "".join(parts)
 
 
@@ -15438,7 +15460,10 @@ def admin_settings_page(settings, saved=False, write_ok=True, tab="site"):
              '<a class="aj-skip" href="#aj-settings-start">Skip to the settings</a>\n<div class="aj-wrap">\n']
     parts.append(_admin_header(logged_in=True))
     parts.append('<main id="aj-main" tabindex="-1"><div id="aj-panel">'
-                 '<h1 class="aj-admin-title">Admin</h1>')
+                 '<h1 class="aj-admin-title">Admin</h1>'
+                 '<p class="aj-hint" id="aj-admin-note">These switches show what is on and off right now. '
+                 'A change made on this page lasts only until the site restarts. To change something for '
+                 'good, tell me and I will set it.</p>')
     parts.append('<span id="aj-settings-start" tabindex="-1"></span>\n')
 
     # The tab strip. Real buttons, so Enter and Space work the way they always do.
@@ -15451,12 +15476,10 @@ def admin_settings_page(settings, saved=False, write_ok=True, tab="site"):
     parts.append("</div>\n")
 
     if saved:
-        if write_ok == "repo":
-            message = "Saved. This applies everywhere within a minute."
-        elif write_ok == "instance":
-            message = "Saved on this server only. It will not survive a restart until the site has its token."
-        else:
-            message = "Nothing was saved. The site is still using the last settings that worked. Please try again."
+        # The truth: a change made here lives on the running server only. Nothing on this
+        # page can promise to keep it, so it must not say that it did.
+        message = ("Changed on this page only. This lasts until the site restarts. "
+                   "Tell me when you want a change made for good.")
     else:
         message = ""
     parts.append('<div class="aj-save-status" id="aj-save-status" role="status" aria-live="polite">'
@@ -16366,11 +16389,11 @@ PDFTOOLS_JS = r"""
       var span=/^(\d+)\s*-\s*(\d+)$/.exec(part);
       if(one){
         var n=parseInt(one[1],10);
-        if(n<1||n>total){ throw new Error('Page '+n+' is not in this file, which has '+total+' pages.'); }
+        if(n<1||n>total){ throw new Error('Page '+n+' is not in this file, which has '+total+(total===1?' page.':' pages.')); }
         wanted.push(n-1); parts.push([n-1]);
       }else if(span){
         var a=parseInt(span[1],10), b=parseInt(span[2],10);
-        if(a<1||b<1||a>total||b>total){ throw new Error('Pages '+a+' to '+b+' are not all in this file, which has '+total+' pages.'); }
+        if(a<1||b<1||a>total||b>total){ throw new Error('Pages '+a+' to '+b+' are not all in this file, which has '+total+(total===1?' page.':' pages.')); }
         if(b<a){ throw new Error('The range '+part+' runs backwards.'); }
         var group=[];
         for(var i=a;i<=b;i++){ wanted.push(i-1); group.push(i-1); }
@@ -16397,7 +16420,7 @@ PDFTOOLS_JS = r"""
       if(!separate){
         return window.PDFTK.pick(doc, plan.all, {}).then(function(bytes){
           save(new Blob([bytes], {type:'application/pdf'}), base+'-pages.pdf');
-          say('Saved '+plan.all.length+' pages from '+file.name+' as one file. Press the link under the buttons to save it.');
+          say('Saved '+plan.all.length+(plan.all.length===1?' page':' pages')+' from '+file.name+' as one file. Press the link under the buttons to save it.');
         });
       }
       var chain=Promise.resolve();
@@ -17933,7 +17956,7 @@ def cv_txt():
         return _json({'ok': False, 'error': 'The site is closed just now.'}, 503)
     data = request.get_json(silent=True) or {}
     body = cv_text(data)
-    return Response(body.encode('utf-8'), mimetype='text/plain; charset=utf-8',
+    return Response(body.encode('utf-8'), content_type='text/plain; charset=utf-8',
                     headers={'Content-Disposition': 'attachment; filename="my-cv.txt"'})
 
 

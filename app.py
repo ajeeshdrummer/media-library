@@ -8143,6 +8143,9 @@ h3{font-size:1rem;margin:14px 0 0;color:var(--text-muted)}
 .aj-skip:focus{left:0;outline:none;box-shadow:0 0 0 3px var(--ink),0 0 0 7px var(--ring)}
 .aj-alert{margin:16px 0 0;padding:14px 16px;border-left:8px solid #FF3B30;background:var(--surface-danger);border-radius:var(--radius);font-size:1.05rem;white-space:pre-line}
 .aj-card h2{font-size:1.2rem;margin:0 0 14px;color:var(--accent)}
+/* A card that is a section of the page, not the page's own name, keeps the size it had
+   as an h3. The level is for the screen reader; the look stays the same. */
+.aj-card h2.aj-sec{font-size:1.05rem;margin:18px 0 8px;color:var(--accent)}
 .aj-nav{margin:0 0 18px}
 .aj-nav ul{list-style:none;margin:0;padding:0;display:flex;gap:12px;flex-wrap:wrap}
 .aj-nav a{display:inline-flex;align-items:center;min-height:52px;padding:10px 16px;border:2px solid var(--accent);border-radius:var(--radius);color:var(--link);text-decoration:none;font-weight:700}
@@ -9584,12 +9587,29 @@ HOME_CARDS = (
 )
 
 
-def home_cards_html():
+def number_word(count):
+    """A small whole number in words, for sentences like "Sixteen free tools"."""
+    words = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+             "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
+             "eighteen", "nineteen")
+    if 0 <= count < len(words):
+        return words[count].capitalize()
+    return str(count)
+
+
+def home_cards_html(settings):
+    """The cards on Home. The Tools line counts the tools that are actually listed."""
+    cards = []
+    for title, line, href in HOME_CARDS:
+        if href == "/tools":
+            shown = len(_tool_items(settings))
+            line = number_word(shown) + ' free ' + ('tool' if shown == 1 else 'tools') + ' that run on your phone.'
+        cards.append((title, line, href))
     return ('<div class="aj-home-grid">' + ''.join(
-        '<section class="aj-card"><h3>' + esc(title) + '</h3>'
+        '<section class="aj-card"><h2 class="aj-sec">' + esc(title) + '</h2>'
         '<p class="aj-note">' + esc(line) + '</p>'
         '<p><a class="aj-btn" href="' + href + '">Open ' + esc(title) + '</a></p></section>'
-        for title, line, href in HOME_CARDS) + '</div>')
+        for title, line, href in cards) + '</div>')
 
 
 def landing_page(settings):
@@ -9598,7 +9618,7 @@ def landing_page(settings):
              '<p>' + esc(HOME_INTRO_INVITE) + '</p></div>')
     return (start_page(settings, 'home', 'Home')
             + '<h1 class="aj-visually-hidden">AJ Library home</h1>' + intro + home_request_button(settings)
-            + home_cards_html()
+            + home_cards_html(settings)
             + '<div class="aj-home-copy">' + built + '</div>'
             + '<ul class="aj-feature-list" role="list" aria-label="What this site has">'
             + home_feature_items(settings) + '</ul>' + finish_page())
@@ -9699,15 +9719,14 @@ def social_href(key, settings):
 
 
 def social_row(settings):
-    """The Follow on social media buttons. A button with no address is inert and says so."""
+    """The Follow on social media buttons, and nothing at all for a network with no address."""
     buttons = []
     for name, key in SOCIAL_BUTTONS:
         href = social_href(key, settings)
         if href:
             buttons.append('<a class="aj-btn aj-social-btn" href="' + esc(href) + '">' + esc(name) + '</a>')
-        else:
-            buttons.append('<span class="aj-btn aj-social-btn aj-social-off">' + esc(name)
-                           + '<span class="aj-visually-hidden">, link not set yet</span></span>')
+    if not buttons:
+        return ''
     return '<div class="aj-social">' + ''.join(buttons) + '</div>'
 
 
@@ -14006,7 +14025,7 @@ def tone_page(settings):
             '<select id="tone-wave">' + waves + '</select>',
             '<label for="tone-volume">Volume</label>',
             '<input id="tone-volume" type="range" min="0" max="100" step="1" value="20">',
-            '<h3>Scale player</h3>',
+            '<h2 class="aj-sec">Scale player</h2>',
             '<label for="tone-scale-root">Scale root</label>',
             '<select id="tone-scale-root">' + notes + '</select>',
             '<label for="tone-scale-name">Scale</label>',
@@ -14014,7 +14033,7 @@ def tone_page(settings):
             '<label for="tone-scale-tempo">Notes per minute</label>',
             '<input id="tone-scale-tempo" type="number" inputmode="numeric" min="30" max="300" step="1" value="120">',
             '<button class="aj-btn aj-tone-scale" id="tone-scale-toggle" type="button" aria-pressed="false">Play scale</button>',
-            '<h3>Hearing sweep</h3>',
+            '<h2 class="aj-sec">Hearing sweep</h2>',
             '<p class="aj-note">A slow sweep from 20 hertz up to 20,000 hertz over ten seconds.</p>',
             '<button class="aj-btn aj-tone-sweep" id="tone-sweep-start" type="button">Play hearing sweep</button>',
             '<button class="aj-btn aj-tone-sweep" id="tone-sweep-stop" type="button" disabled>Stop the sweep</button>',
@@ -14210,7 +14229,7 @@ def tools_page(settings):
     cards = []
     for key, href, name in _tool_items(settings):
         blurb = TOOL_BLURBS.get(key, '')
-        cards.append('<section class="aj-card"><h3>' + esc(name) + '</h3>'
+        cards.append('<section class="aj-card"><h2 class="aj-sec">' + esc(name) + '</h2>'
                      + ('<p class="aj-note">' + esc(blurb) + '</p>' if blurb else '')
                      + '<p><a class="aj-btn" href="' + href + '">Open ' + esc(name) + '</a></p>'
                      '</section>')
@@ -14562,13 +14581,13 @@ TIMER_JS = """
 
 def timer_page(settings):
     body = ['<h2>Stopwatch and timer</h2>', tool_tabs(settings, 'timer'),
-            '<section class="aj-card"><h3>Stopwatch</h3>', _status('sw-status'),
+            '<section class="aj-card"><h2 class="aj-sec">Stopwatch</h2>', _status('sw-status'),
             '<p class="aj-tool-readout" id="sw-time">0:00.00</p>',
             '<button class="aj-btn aj-play" id="sw-start" type="button">Start the stopwatch</button>',
             '<button class="aj-btn aj-contact" id="sw-stop" type="button">Stop</button>',
             '<button class="aj-btn" id="sw-reset" type="button">Reset</button>',
             '</section>',
-            '<section class="aj-card"><h3>Countdown</h3>', _status('cd-status'),
+            '<section class="aj-card"><h2 class="aj-sec">Countdown</h2>', _status('cd-status'),
             '<p class="aj-tool-readout" id="cd-time">0:00.00</p>',
             '<div class="aj-two"><div class="aj-field"><label for="cd-minutes">Minutes</label>'
             '<input id="cd-minutes" type="number" inputmode="numeric" min="0" max="180" value="1"></div>'
@@ -15076,6 +15095,7 @@ SPEECH_JS = """
     };
     rec.onerror=function(event){
       clearTimeout(watchdog);
+      failed=true;
       var reason=event.error==='not-allowed'?'The microphone was not allowed. Allow it in the browser and try again.'
         :(event.error==='no-speech'?'Nothing was heard. Try again and speak a little louder.'
         :(event.error==='network'?'The browser could not reach its speech service. Check the internet connection.'
@@ -15084,7 +15104,11 @@ SPEECH_JS = """
       show(reason);
     };
     rec.onend=function(){ clearTimeout(watchdog); listening=false; start.disabled=false; stop.disabled=true;
+      // The stop event always follows an error. Keep the real reason on screen instead of
+      // replacing it, so a blocked microphone never reads as "nothing was heard".
+      if(failed){ failed=false; return; }
       show('Stopped. Your words are in the box below; nothing was sent to this site.'); };
+    var failed=false;
     try{ rec.start(); }catch(e){ show('Speech to text is already starting.'); }
   });
   stop.addEventListener('click',function(){ if(rec&&listening){ rec.stop(); } });
@@ -15194,7 +15218,7 @@ def admin_login_page(error="", notice=""):
              '<a class="aj-skip" href="#aj-main">Skip to main content</a>\n<div class="aj-wrap">\n']
     parts.append(_admin_header(logged_in=False))
     parts.append('<main id="aj-main" tabindex="-1"><div id="aj-panel">')
-    parts.append('<h1 class="aj-admin-title">Developer Ajeesh</h1>')
+    parts.append('<h1 class="aj-admin-title">Admin login</h1>')
     parts.append('<div class="aj-home-copy">'
                  + ''.join('<p>' + esc(line) + '</p>' for line in ADMIN_LOGIN_INTRO) + '</div>')
     if notice:
@@ -15895,7 +15919,7 @@ def ai_page(settings):
     ]
     body = ['<h2>AI Generator</h2>']
     for title, line, label, href in cards:
-        body.append('<section class="aj-card"><h3>' + esc(title) + '</h3>'
+        body.append('<section class="aj-card"><h2 class="aj-sec">' + esc(title) + '</h2>'
                     '<p class="aj-note">' + esc(line) + '</p>'
                     '<form method="get" action="' + href + '">'
                     '<button class="aj-btn aj-play" type="submit">' + esc(label) + '</button>'
@@ -16588,7 +16612,7 @@ def pdf_page(settings):
 def images_page(settings):
     body = ['<h2>Image tools</h2>', tool_tabs(settings, 'images'),
             '<section class="aj-card">',
-            '<h3>Pictures to PDF</h3>',
+            '<h2 class="aj-sec">Pictures to PDF</h2>',
             '<p class="aj-note">Choose one or more pictures. Each becomes one page of a PDF, in the order you '
             'picked them. The pictures are turned into JPEG inside your browser.</p>',
             '<div class="aj-field"><label for="img-pdf-files">Choose pictures</label>'
@@ -16599,7 +16623,7 @@ def images_page(settings):
             '<p><button class="aj-btn aj-play" type="button" id="img-pdf-make">Make the PDF</button></p>',
             '</section>',
             '<section class="aj-card">',
-            '<h3>Compress, resize or change the format</h3>',
+            '<h2 class="aj-sec">Compress, resize or change the format</h2>',
             '<p class="aj-note">One picture at a time. Resizing to a smaller size and choosing a lower quality '
             'is what makes a file smaller; a picture that is already small may not shrink at all, and this page '
             'will say so plainly.</p>',
@@ -19277,7 +19301,7 @@ def sos(settings):
              'it does not follow you in the background. Your contacts are kept in this browser on this '
              'device, never on the server.</p>',
              '<section class="aj-card">',
-             '<h3>Your emergency contacts</h3>',
+             '<h2 class="aj-sec">Your emergency contacts</h2>',
              '<p class="aj-hint">Up to three people. Use a name you would say out loud, and the full '
              'number with the country code.</p>',
              "".join(rows),
@@ -19286,13 +19310,13 @@ def sos(settings):
              'aria-atomic="true"></p>',
              '</section>',
              '<section class="aj-card" id="sos-call-card" hidden>',
-             '<h3>Call someone</h3>',
+             '<h2 class="aj-sec">Call someone</h2>',
              '<p class="aj-hint">Each button starts a normal phone call. Nothing happens until you press '
              'it, and you can end the call the usual way.</p>',
              '<div id="sos-calls"></div>',
              '</section>',
              '<section class="aj-card">',
-             '<h3>Where I am</h3>',
+             '<h2 class="aj-sec">Where I am</h2>',
              '<p class="aj-hint">Press this and the phone is asked for its location once. Nothing is '
              'tracked, and nothing is sent anywhere.</p>',
              '<button class="aj-btn aj-contact" id="sos-locate" type="button">Show where I am</button>',
@@ -19542,7 +19566,7 @@ def voice_to_text(settings):
              'browser, not by this site: no recording is sent here, nothing is stored, and there is no daily '
              'limit on how much you say.</p>',
              '<section class="aj-card">',
-             '<h3>Speak</h3>',
+             '<h2 class="aj-sec">Speak</h2>',
              '<label for="vt-lang">Language you will speak</label>',
              '<select id="vt-lang">' + options + '</select>',
              '<div class="aj-pdf-partrow">',
@@ -19553,7 +19577,7 @@ def voice_to_text(settings):
              'aria-atomic="true"></p>',
              '</section>',
              '<section class="aj-card">',
-             '<h3>The words</h3>',
+             '<h2 class="aj-sec">The words</h2>',
              '<p class="aj-hint">You can fix anything it got wrong, or type in this box yourself.</p>',
              '<label for="vt-text">What was said</label>',
              '<textarea id="vt-text" rows="10"></textarea>',
@@ -19565,7 +19589,7 @@ def voice_to_text(settings):
              '</div>',
              '</section>',
              '<section class="aj-card" id="vt-fallback" hidden>',
-             '<h3>Record it and send it instead</h3>',
+             '<h2 class="aj-sec">Record it and send it instead</h2>',
              '<p class="aj-hint">This browser cannot listen by itself, so record a voice note and send it to be '
              'written out. That uses a service with a daily limit, so it may answer that it is busy.</p>',
              '<div class="aj-pdf-partrow">',
@@ -19651,8 +19675,10 @@ VOICE_TO_TEXT_JS = """
         refreshDownload();
         if(interim){ say('Hearing: '+interim); }
       };
+      var failed=false;
       rec.onerror=function(event){
         clearTimeout(watchdog);
+        failed=true;
         var why=event.error==='not-allowed'
           ? 'The microphone was not allowed. Allow it in the browser and press Listen again.'
           : (event.error==='no-speech'
@@ -19669,6 +19695,9 @@ VOICE_TO_TEXT_JS = """
         listening=false;
         startButton.disabled=false;
         stopButton.disabled=true;
+        // An error is always followed by this event. Keep the reason on screen, so a
+        // microphone that was not allowed is never reported as "nothing was heard".
+        if(failed){ failed=false; return; }
         say(textBox.value ? 'Stopped. Your words are in the box below.' : 'Stopped. Nothing was heard.');
       };
       try{ rec.start(); }catch(e){ say('Listening is already starting.'); }
@@ -20931,6 +20960,13 @@ def admin():
         admin_settings_page(load_settings(), saved=saved, write_ok=write_ok, tab=tab),
         mimetype="text/html; charset=utf-8",
     )
+
+
+@app.route("/admin/login", methods=["GET"])
+def admin_login_get():
+    # Opening the address directly, or refreshing after a failed attempt, must show the
+    # form again rather than a bare "405 Method Not Allowed".
+    return redirect(url_for("admin"))
 
 
 @app.route("/admin/login", methods=["POST"])

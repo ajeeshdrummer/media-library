@@ -24,6 +24,7 @@ import io
 import json
 import os
 import re
+import zlib
 import secrets
 import time
 import threading
@@ -1346,6 +1347,11 @@ main h1[tabindex="-1"]:focus,main h1[tabindex="-1"]:focus-visible{outline:none!i
 .aj-admin-home{min-height:var(--tap);display:inline-flex;align-items:center;font-size:var(--font-sm)}
 .aj-admin-logout{margin:0}
 .aj-admin-logout .aj-btn{width:auto;min-width:110px;margin:0}
+.aj-pdf-part{border-top:1px solid var(--line);padding:12px 0}
+.aj-pdf-part h4{margin:0 0 8px;font-size:1rem;color:var(--accent)}
+.aj-pdf-part audio{width:100%;margin:0 0 8px}
+.aj-pdf-partrow{display:flex;flex-wrap:wrap;gap:8px}
+.aj-pdf-partrow .aj-btn{width:auto;min-width:170px}
 .aj-help-card h3{font-size:1.02rem;margin:14px 0 6px;color:var(--accent)}
 .aj-help-card ul{margin:0 0 12px;padding-left:22px}
 .aj-help-card li{margin:0 0 6px}
@@ -1965,7 +1971,7 @@ def project_url(value):
 PAGE_PATHS = {
     'home': '/', 'speech': '/tts', 'tracks': '/tracks', 'music': '/music', 'songs': '/songs', 'artist': '/artist',
     'radio': '/radio', 'news': '/news', 'books': '/books', 'pdfbooks': '/pdf-books', 'kids': '/kids', 'download': '/download',
-    'tools': '/tools', 'help': '/government-help',
+    'tools': '/tools', 'help': '/government-help', 'pdfaudio': '/pdf-to-audio',
     'metronome': '/metronome', 'tone': '/tone', 'about': '/about', 'developer': '/developer',
     'projects': '/projects', 'feedback': '/feedback', 'admin': '/admin',
     'tuner': '/tools/tuner', 'tap': '/tools/tap', 'decibel': '/tools/decibel',
@@ -2024,6 +2030,7 @@ PAGE_META = {
     'developer': 'Who makes AJ Library, how the site is built, and the admin login for the person who runs it.',
     'projects': 'Small side projects by Ajeesh, including an image describer that runs on Telegram.',
     'feedback': 'Suggest a feature or report a problem with AJ Library. Every message is read.',
+    'pdfaudio': 'Turn a PDF into speech: check the text, then hear it and download the audio.',
     'help': ('Government routes to assistive devices for persons with disabilities in Kerala: free devices, '
              'the ADIP subsidy, the Social Justice Department scheme and the panchayat route.'),
 }
@@ -2321,6 +2328,7 @@ NAV_SECTIONS = [
     ]),
     ("create", "Create", "/create-cv", [
         ("cv", "/create-cv", "Create a CV"),
+        ("pdfaudio", "/pdf-to-audio", "PDF to audio"),
         ("quiz", "/quiz", "Quiz"),
     ]),
     ("tools", "Tools", "/tools", [
@@ -2335,7 +2343,7 @@ SECTION_LABEL = dict((key, label) for key, label, _href, _pages in NAV_SECTIONS)
 PAGE_SHORT = {"ai": "AI", "tracks": "Music", "music": "Tracks", "songs": "Songs", "radio": "Radio",
               "tones": "Tones", "rhythm": "Rhythm", "books": "Book", "kids": "Kids", "news": "News",
               "pdfbooks": "PDF", "cv": "CV", "quiz": "Quiz", "tools": "All tools", "download": "Download",
-              "help": "Help"}
+              "help": "Help", "pdfaudio": "PDF to audio"}
 
 # Which section, and which page inside it, each page key belongs to. A key that is not here
 # (admin, about, feedback, developer, projects) sits outside the sections, so no tab is marked
@@ -2349,7 +2357,7 @@ PAGE_IN_SECTION = {
     "tones": ("listen", "tracks"), "rhythm": ("listen", "tracks"),
     "books": ("read", "books"), "pdfbooks": ("read", "pdfbooks"),
     "kids": ("read", "kids"), "news": ("read", "news"),
-    "cv": ("create", "cv"), "quiz": ("create", "quiz"),
+    "cv": ("create", "cv"), "quiz": ("create", "quiz"), "pdfaudio": ("create", "pdfaudio"),
     "tools": ("tools", "tools"), "download": ("tools", "download"),
 }
 for _tool_key in ("metronome", "tone", "tuner", "tap", "decibel", "recorder", "timer", "words",
@@ -11983,6 +11991,462 @@ def government_help():
     return view_page(government_help_page)
 
 
+# ---------------------------------------------------------------- PDF to audio
+PDF_TEXT_LIMIT = 20000
+
+
+def _pdf_unescape(raw):
+    """Undo the escapes a PDF uses inside a text string."""
+    out = bytearray()
+    i = 0
+    length = len(raw)
+    simple = {ord("n"): 10, ord("r"): 13, ord("t"): 9, ord("b"): 8, ord("f"): 12,
+              ord("("): 40, ord(")"): 41, ord("\\"): 92}
+    while i < length:
+        byte = raw[i]
+        if byte == 92 and i + 1 < length:
+            nxt = raw[i + 1]
+            if nxt in simple:
+                out.append(simple[nxt])
+                i += 2
+                continue
+            if 48 <= nxt <= 55:
+                digits = raw[i + 1:i + 4]
+                keep = bytearray()
+                for d in digits:
+                    if 48 <= d <= 55:
+                        keep.append(d)
+                    else:
+                        break
+                try:
+                    out.append(int(keep.decode("ascii"), 8) & 0xFF)
+                except Exception:
+                    pass
+                i += 1 + len(keep)
+                continue
+            if nxt in (10, 13):
+                i += 2
+                continue
+            out.append(nxt)
+            i += 2
+            continue
+        out.append(byte)
+        i += 1
+    return bytes(out)
+
+
+def _pdf_objects(raw):
+    """Every numbered object in the file, so a font can be followed to its text map."""
+    found = {}
+    for match in re.finditer(rb"(\d+)\s+0\s+obj\b", raw):
+        number = int(match.group(1))
+        body_start = match.end()
+        body_end = raw.find(b"endobj", body_start)
+        if body_end < 0:
+            continue
+        found[number] = raw[body_start:body_end]
+    return found
+
+
+def _pdf_stream_of(body):
+    """The decoded stream inside an object body, or None."""
+    match = re.search(rb"stream\r?\n", body)
+    if not match:
+        return None
+    end = body.find(b"endstream", match.end())
+    if end < 0:
+        return None
+    chunk = body[match.end():end]
+    try:
+        return zlib.decompress(chunk)
+    except Exception:
+        return chunk
+
+
+def _pdf_cmap(text):
+    """Read a ToUnicode map: the table that turns a font's codes into real characters."""
+    table = {}
+    for block in re.finditer(rb"beginbfchar(.*?)endbfchar", text, re.S):
+        for pair in re.finditer(rb"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>", block.group(1)):
+            src = int(pair.group(1), 16)
+            dst = pair.group(2).decode("ascii")
+            chars = ""
+            for i in range(0, len(dst) - 1, 4):
+                chars += chr(int(dst[i:i + 4], 16))
+            table[src] = chars
+    for block in re.finditer(rb"beginbfrange(.*?)endbfrange", text, re.S):
+        body = block.group(1)
+        for span in re.finditer(rb"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>", body):
+            low = int(span.group(1), 16)
+            high = int(span.group(2), 16)
+            start_text = span.group(3).decode("ascii")
+            base = int(start_text[-4:], 16)
+            head = "".join(chr(int(start_text[i:i + 4], 16)) for i in range(0, len(start_text) - 4, 4))
+            for offset in range(0, min(high - low, 65535) + 1):
+                table[low + offset] = head + chr(base + offset)
+    return table
+
+
+def _pdf_font_maps(raw, objects):
+    """Resource name to character map, for the fonts a page actually uses."""
+    by_object = {}
+    for number, body in objects.items():
+        if b"/ToUnicode" not in body:
+            continue
+        ref = re.search(rb"/ToUnicode\s+(\d+)\s+0\s+R", body)
+        if not ref:
+            continue
+        target = objects.get(int(ref.group(1)))
+        if target is None:
+            continue
+        stream = _pdf_stream_of(target)
+        if not stream:
+            continue
+        table = _pdf_cmap(stream)
+        if table:
+            by_object[number] = table
+    maps = {}
+    for body in objects.values():
+        for resource in re.finditer(rb"/Font\s*<<(.*?)>>", body, re.S):
+            for entry in re.finditer(rb"/([A-Za-z0-9+._-]+)\s+(\d+)\s+0\s+R", resource.group(1)):
+                name = entry.group(1).decode("latin-1")
+                table = by_object.get(int(entry.group(2)))
+                if table:
+                    maps.setdefault(name, {}).update(table)
+    merged = {}
+    for table in by_object.values():
+        merged.update(table)
+    return maps, merged
+
+
+def _readable_ratio(text):
+    """How much of a string looks like real text rather than font bytes."""
+    if not text:
+        return 0.0
+    good = 0
+    for char in text:
+        if char in "\n\r\t":
+            good += 1
+        elif 32 <= ord(char) < 127:
+            good += 1
+        elif ord(char) >= 0x0900:
+            good += 1
+    return good / float(len(text))
+
+
+def _pdf_content_text(content, font_maps, merged):
+    """Read one content stream, following the font so hex codes become characters."""
+    lines = []
+    current = []
+    table = merged
+    token = re.compile(rb"/([A-Za-z0-9+._-]+)\s+[\d.]+\s+Tf|\((?:\\.|[^\\()])*\)|<([0-9A-Fa-f\s]+)>|T\*|TD|Td|ET|TJ")
+    for match in token.finditer(content):
+        piece = match.group(0)
+        if match.group(1):
+            name = match.group(1).decode("latin-1")
+            table = font_maps.get(name) or merged
+            continue
+        if piece.startswith(b"("):
+            data = _pdf_unescape(piece[1:-1])
+            current.append(_pdf_codes_to_text(data, table, two_byte=False))
+            continue
+        if match.group(2):
+            data = re.sub(rb"\s+", b"", match.group(2))
+            current.append(_pdf_codes_to_text(data, table, two_byte=True))
+            continue
+        if current:
+            lines.append("".join(current))
+            current = []
+    if current:
+        lines.append("".join(current))
+    return "\n".join(line for line in lines if line.strip())
+
+
+def _pdf_codes_to_text(data, table, two_byte):
+    out = []
+    if two_byte:
+        for i in range(0, len(data) - 3, 4):
+            try:
+                code = int(data[i:i + 4], 16)
+            except ValueError:
+                continue
+            out.append(table.get(code, ""))
+        return "".join(out)
+    if table:
+        for byte in data:
+            if byte in table:
+                out.append(table[byte])
+            elif 32 <= byte < 127:
+                out.append(chr(byte))
+        return "".join(out)
+    return data.decode("cp1252", "replace")
+
+
+def pdf_text_from_bytes(raw):
+    """Pull the text out of a PDF using only the standard library.
+
+    Follows each font's own character map, so an ordinary PDF written by Word, Google Docs,
+    LaTeX or a government office comes out readable. A PDF that is a photograph of a page
+    has no text at all, and this returns an empty string for it.
+    """
+    if not raw[:5].startswith(b"%PDF"):
+        return ""
+    objects = _pdf_objects(raw)
+    font_maps, merged = _pdf_font_maps(raw, objects)
+    show = re.compile(rb"\)\s*Tj|>\s*Tj|\]\s*TJ")
+    pieces = []
+    for match in re.finditer(rb"stream\r?\n", raw):
+        start = match.end()
+        end = raw.find(b"endstream", start)
+        if end < 0:
+            continue
+        header = raw[max(0, match.start() - 600):match.start()]
+        if b"/Image" in header or b"/FontFile" in header or b"/Metadata" in header:
+            continue
+        chunk = raw[start:end]
+        try:
+            data = zlib.decompress(chunk)
+        except Exception:
+            data = chunk if b"BT" in chunk else None
+        if not data or b"BT" not in data or not show.search(data):
+            continue
+        found = _pdf_content_text(data, font_maps, merged)
+        if found.strip() and _readable_ratio(found) >= 0.8:
+            pieces.append(found)
+    text = "\n".join(pieces)
+    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in text.splitlines()]
+    cleaned = []
+    for line in lines:
+        if not line:
+            if cleaned and cleaned[-1] != "":
+                cleaned.append("")
+            continue
+        cleaned.append(line)
+    return "\n".join(cleaned).strip()
+
+
+@app.route("/api/pdf-text", methods=["POST"])
+def api_pdf_text():
+    """Take a PDF upload and hand back the text inside it, or say why there is none."""
+    settings = load_settings()
+    # A PDF is much bigger than the small JSON bodies the rest of the site accepts, so the
+    # size limit is raised for this one route only, and the file is checked again below.
+    request.max_content_length = 13 * 1024 * 1024
+    if not settings.get("site_open", True):
+        return _json({"ok": False, "message": MSG["closed"]}, 503)
+    upload = request.files.get("file")
+    if upload is None or not upload.filename:
+        return _json({"ok": False, "message": "Choose a PDF file first."}, 400)
+    raw = upload.read()
+    if not raw:
+        return _json({"ok": False, "message": "That file is empty."}, 400)
+    if len(raw) > 12 * 1024 * 1024:
+        return _json({"ok": False, "message": "That PDF is larger than 12 MB. Please use a smaller one."}, 400)
+    if not raw[:5].startswith(b"%PDF"):
+        return _json({"ok": False, "message": "That file does not look like a PDF."}, 400)
+    text = pdf_text_from_bytes(raw)
+    if not text.strip():
+        return _json({
+            "ok": False,
+            "scanned": True,
+            "message": ("This PDF has no text in it, so it looks like a scan of photographs. "
+                        "There is nothing to read out. Use the Photo Reader on the AI Generator page "
+                        "to photograph or upload the pages instead."),
+        }, 200)
+    chars = len(text)
+    capped = text[:PDF_TEXT_LIMIT]
+    note = ""
+    if chars > PDF_TEXT_LIMIT:
+        note = ("This PDF is long: " + str(chars) + " characters of text. Only the first "
+                + str(PDF_TEXT_LIMIT) + " characters are used here.")
+    return _json({"ok": True, "text": capped, "chars": chars, "used": len(capped), "note": note})
+
+
+@app.route("/pdf-to-audio")
+def pdf_to_audio_page():
+    return view_page(pdf_to_audio)
+
+
+def pdf_to_audio(settings):
+    languages = enabled_languages(settings) or LANGUAGES
+    options = ['<option value="auto" selected>Automatic (English or Malayalam)</option>']
+    for code, name, _key in languages:
+        options.append('<option value="' + esc(code) + '">' + esc(name) + '</option>')
+    parts = [start_page(settings, 'pdfaudio', 'PDF to audio'),
+             '<h2>PDF to audio</h2>',
+             '<p class="aj-lead">Choose a PDF, check the text it contains, then hear it read out.</p>',
+             '<section class="aj-card">',
+             '<label for="pdf-file">PDF file</label>',
+             '<input id="pdf-file" type="file" accept="application/pdf,.pdf">',
+             '<label for="pdf-language">Language</label>',
+             '<select id="pdf-language">' + "".join(options) + '</select>',
+             '<p class="aj-hint">A PDF that is a scan of photographs has no text in it. This page will say '
+             'so rather than reading out silence.</p>',
+             '<p class="aj-note aj-music-status" id="pdf-status" role="status" aria-live="polite" '
+             'aria-atomic="true"></p>',
+             '</section>',
+             '<section class="aj-card" id="pdf-text-card" hidden>',
+             '<h3>Text found in the PDF</h3>',
+             '<p class="aj-hint">You can edit this before it is read out, or copy it.</p>',
+             '<label for="pdf-text">Text to read</label>',
+             '<textarea id="pdf-text" rows="10"></textarea>',
+             '<p class="aj-hint" id="pdf-count"></p>',
+             '<button class="aj-btn aj-play" id="pdf-make" type="button">Make the audio</button>',
+             '</section>',
+             '<section class="aj-card" id="pdf-parts-card" hidden>',
+             '<h3>The audio, part by part</h3>',
+             '<p class="aj-hint">Each part has its own player and its own download. The parts play in order '
+             'when you play them in order.</p>',
+             '<div id="pdf-parts"></div>',
+             '</section>',
+             '<noscript><p class="aj-note">This page needs JavaScript to read a PDF and make the audio.</p></noscript>']
+    return ''.join(parts) + finish_page(PDF_AUDIO_JS)
+
+
+PDF_AUDIO_JS = """
+(function(){
+  var fileInput=document.getElementById('pdf-file');
+  var langSelect=document.getElementById('pdf-language');
+  var status=document.getElementById('pdf-status');
+  var textCard=document.getElementById('pdf-text-card');
+  var textBox=document.getElementById('pdf-text');
+  var count=document.getElementById('pdf-count');
+  var makeButton=document.getElementById('pdf-make');
+  var partsCard=document.getElementById('pdf-parts-card');
+  var partsBox=document.getElementById('pdf-parts');
+  if(!fileInput) return;
+  var PART_LIMIT=900;
+
+  function say(text){ status.textContent=text; }
+
+  function looksMalayalam(value){
+    var count=0, i;
+    for(i=0;i<value.length;i++){
+      var code=value.charCodeAt(i);
+      if(code>=0x0D00 && code<=0x0D7F){ count++; }
+    }
+    return count>value.length*0.08;
+  }
+
+  function languageFor(){
+    var chosen=langSelect.value;
+    if(chosen && chosen!=='auto'){ return chosen; }
+    return looksMalayalam(textBox.value)?'ml-IN':'en-IN';
+  }
+
+  function splitParts(text){
+    var parts=[], rest=text.replace(/\s+/g,' ').trim();
+    while(rest.length>PART_LIMIT){
+      var slice=rest.slice(0,PART_LIMIT);
+      var cut=Math.max(slice.lastIndexOf('. '),slice.lastIndexOf('? '),slice.lastIndexOf('! '));
+      if(cut<PART_LIMIT*0.5){ cut=slice.lastIndexOf(' '); }
+      if(cut<PART_LIMIT*0.3){ cut=PART_LIMIT; }
+      parts.push(rest.slice(0,cut+1).trim());
+      rest=rest.slice(cut+1).trim();
+    }
+    if(rest){ parts.push(rest); }
+    return parts;
+  }
+
+  fileInput.addEventListener('change',function(){
+    var file=fileInput.files&&fileInput.files[0];
+    if(!file){ return; }
+    say('Reading '+file.name+'...');
+    textCard.hidden=true; partsCard.hidden=true; partsBox.innerHTML='';
+    var form=new FormData();
+    form.append('file', file);
+    fetch('/api/pdf-text',{method:'POST',body:form}).then(function(response){
+      return response.json();
+    }).then(function(data){
+      if(!data.ok){
+        say(data.message||'That PDF could not be read.');
+        return;
+      }
+      textBox.value=data.text;
+      textCard.hidden=false;
+      count.textContent=data.chars+' characters in the PDF'+(data.note?' - '+data.note:'');
+      say('Text found. Check it, then press Make the audio.');
+      textBox.focus();
+    }).catch(function(){
+      say('The PDF could not be sent. Check the connection and try again.');
+    });
+  });
+
+  function partBlock(index, total){
+    var wrap=document.createElement('div');
+    wrap.className='aj-pdf-part';
+    var title=document.createElement('h4');
+    title.textContent='Part '+index+' of '+total;
+    var audio=document.createElement('audio');
+    audio.controls=true;
+    audio.preload='none';
+    var row=document.createElement('div');
+    row.className='aj-pdf-partrow';
+    var download=document.createElement('a');
+    download.className='aj-btn aj-contact';
+    download.textContent='Download part '+index;
+    download.setAttribute('download','');
+    download.hidden=true;
+    row.appendChild(download);
+    wrap.appendChild(title); wrap.appendChild(audio); wrap.appendChild(row);
+    partsBox.appendChild(wrap);
+    return {audio:audio, download:download, title:title};
+  }
+
+  makeButton.addEventListener('click',function(){
+    var text=textBox.value.trim();
+    if(!text){ say('There is no text to read.'); return; }
+    var parts=splitParts(text);
+    var language=languageFor();
+    partsBox.innerHTML='';
+    partsCard.hidden=false;
+    makeButton.disabled=true;
+    var made=0;
+    function next(index){
+      if(index>=parts.length){
+        say('All '+parts.length+' parts are ready.');
+        makeButton.disabled=false;
+        return;
+      }
+      say('Making part '+(index+1)+' of '+parts.length+'...');
+      var block=partBlock(index+1, parts.length);
+      fetch('/api/speak',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({text:parts[index], language:language, mode:'play'})
+      }).then(function(response){ return response.json(); }).then(function(data){
+        if(!data.ok){
+          block.title.textContent='Part '+(index+1)+' of '+parts.length+' could not be made';
+          var why=document.createElement('p');
+          why.className='aj-note';
+          why.textContent=data.message||'The audio could not be made.';
+          block.audio.replaceWith(why);
+          say('Part '+(index+1)+' could not be made. '+why.textContent);
+          next(index+1);
+          return;
+        }
+        var binary=atob(data.audio), bytes=new Uint8Array(binary.length), i;
+        for(i=0;i<binary.length;i++){ bytes[i]=binary.charCodeAt(i); }
+        var blob=new Blob([bytes],{type:data.mime||'audio/mpeg'});
+        var url=URL.createObjectURL(blob);
+        block.audio.src=url;
+        block.download.href=url;
+        block.download.setAttribute('download','aj-pdf-part-'+(index+1)+'.'+(data.mime==='audio/wav'?'wav':'mp3'));
+        block.download.hidden=false;
+        made++;
+        say('Part '+(index+1)+' of '+parts.length+' is ready.');
+        next(index+1);
+      }).catch(function(){
+        say('Part '+(index+1)+' could not be made. Check the connection and try again.');
+        makeButton.disabled=false;
+      });
+    }
+    next(0);
+  });
+})();
+"""
+
+
 @app.route("/tools/noise")
 def noise_tool():
     return view_page(noise_page)
@@ -12102,7 +12566,7 @@ SITEMAP_PAGES = [
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
     '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
-    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/quiz', '/about', '/developer', '/projects', '/feedback',
+    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/quiz', '/about', '/developer', '/projects', '/feedback',
 ]
 if PDF_TOOLS_ON:
     SITEMAP_PAGES.insert(SITEMAP_PAGES.index('/tools/images') + 1, '/tools/pdf')

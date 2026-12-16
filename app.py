@@ -14101,6 +14101,9 @@ TOOLS_INDEX = [
     ('recorder', '/tools/recorder', 'Recorder'),
     ('timer', '/tools/timer', 'Stopwatch and timer'),
     ('words', '/tools/words', 'Word counter'),
+    ('numbers', '/tools/numbers', 'Number to words'),
+    ('dates', '/tools/dates', 'Date calculator'),
+    ('spell', '/tools/spell', 'Spell it out'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
     ('images', '/tools/images', 'Image tools'),
@@ -14137,6 +14140,9 @@ TOOL_BLURBS = {
     'recorder': 'Records your voice on the phone and plays it back.',
     'timer': 'A stopwatch and a countdown timer.',
     'words': 'Counts the words, characters and sentences in text you paste in.',
+    'numbers': 'Writes a number out in words, with Indian grouping, and can read it one digit at a time.',
+    'dates': 'Works out how long it is between two dates, and the date after adding or taking away days.',
+    'spell': 'Spells a word or name letter by letter on screen, and can say it aloud one letter at a time.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
     'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
@@ -16111,6 +16117,370 @@ def tools_timer():
     return view_page(timer_page)
 
 
+
+# ---------------------------------------------------------------- numbers to words
+# A number written out in words, with Indian grouping (crore, lakh, thousand), because that
+# is how amounts are read here. No model and no outside service: plain arithmetic.
+NUMBER_ONES = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+               "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+               "seventeen", "eighteen", "nineteen")
+NUMBER_TENS = ("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+
+
+def _words_below_hundred(n):
+    if n < 20:
+        return NUMBER_ONES[n]
+    tens, ones = divmod(n, 10)
+    return NUMBER_TENS[tens] + ("-" + NUMBER_ONES[ones] if ones else "")
+
+
+def _words_below_thousand(n):
+    hundreds, rest = divmod(n, 100)
+    parts = []
+    if hundreds:
+        parts.append(NUMBER_ONES[hundreds] + " hundred")
+    if rest:
+        parts.append(_words_below_hundred(rest))
+    return " ".join(parts)
+
+
+def _indian_words(number):
+    """Words for a whole number, grouped crore, lakh, thousand, hundred, as read here."""
+    if number == 0:
+        return "zero"
+    if number < 1000:
+        return _words_below_thousand(number)
+    for size, name in ((10 ** 7, "crore"), (10 ** 5, "lakh"), (1000, "thousand")):
+        if number >= size:
+            count, rest = divmod(number, size)
+            words = _indian_words(count) + " " + name
+            if rest:
+                words += " " + _indian_words(rest)
+            return words
+    return _words_below_thousand(number)
+
+
+def number_to_words(value, style="words"):
+    """The words for a number. Raises ValueError with a plain reason when it is not one."""
+    text = str(value or "").strip().replace(",", "").replace(" ", "")
+    if not text:
+        raise ValueError("Type a number first.")
+    negative = text.startswith("-")
+    text = text.lstrip("+-")
+    whole, _dot, fraction = text.partition(".")
+    if not whole.isdigit():
+        raise ValueError("That is not a number. Use digits only, like 12500.")
+    if len(whole) > 15:
+        raise ValueError("That number is too long. Use 15 digits or fewer.")
+    if fraction and not fraction.isdigit():
+        raise ValueError("After the decimal point, use digits only.")
+    if style == "digits":
+        spoken = " ".join(NUMBER_ONES[int(ch)] for ch in whole)
+        if fraction:
+            spoken += " point " + " ".join(NUMBER_ONES[int(ch)] for ch in fraction)
+        return ("minus " + spoken) if negative else spoken
+    number = int(whole)
+    words = _indian_words(number)
+    if fraction:
+        words += " point " + " ".join(NUMBER_ONES[int(ch)] for ch in fraction)
+    return ("minus " + words) if negative else words
+
+
+@app.route("/api/numbers/words", methods=["POST"])
+def api_numbers_words():
+    data = request.get_json(silent=True) or {}
+    style = "digits" if str(data.get("style") or "") == "digits" else "words"
+    try:
+        words = number_to_words(data.get("number"), style)
+    except ValueError as exc:
+        return _json({"ok": False, "message": str(exc)}, 400)
+    return _json({"ok": True, "words": words})
+
+
+def numbers_page(settings):
+    body = ['<h2>Number to words</h2>', tool_tabs(settings, 'numbers'),
+            '<section class="aj-card">',
+            _status('nw-status'),
+            '<div class="aj-field"><label for="nw-number">The number</label>'
+            '<input id="nw-number" type="text" inputmode="decimal" autocomplete="off" '
+            'placeholder="12500" aria-describedby="nw-help"></div>',
+            '<p class="aj-hint" id="nw-help">Digits only. A minus sign and a decimal point are allowed. '
+            'Indian grouping is used, so 12500 is twelve thousand five hundred and 150000 is one lakh fifty thousand.</p>',
+            '<div class="aj-field"><label for="nw-style">How to read it</label>'
+            '<select id="nw-style"><option value="words">As a number, in words</option>'
+            '<option value="digits">One digit at a time</option></select></div>',
+            '<div class="aj-two aj-actions"><button class="aj-btn aj-play" type="button" id="nw-show">Show the words</button>'
+            '<button class="aj-btn" type="button" id="nw-copy">Copy the words</button></div>',
+            '<p class="aj-tool-readout" id="nw-out" aria-live="polite"></p>',
+            '<p><button class="aj-btn" type="button" id="nw-say">Hear it</button></p>',
+            '<p class="aj-hint">Hear it uses the voice built into your phone or computer. Nothing is sent anywhere.</p>',
+            '</section>']
+    return start_page(settings, 'numbers', 'Number to words') + ''.join(body) + finish_page(NUMBER_WORDS_JS)
+
+
+NUMBER_WORDS_JS = r"""
+(function(){
+  var box=document.getElementById('nw-number'), style=document.getElementById('nw-style');
+  var showBtn=document.getElementById('nw-show'), copyBtn=document.getElementById('nw-copy');
+  var sayBtn=document.getElementById('nw-say'), out=document.getElementById('nw-out');
+  var status=document.getElementById('nw-status');
+  if(!box) return;
+  function say(t){ if(status) status.textContent=t; }
+  function run(){
+    var value=(box.value||'').trim();
+    if(!value){ out.textContent=''; say('Type a number first.'); box.focus(); return; }
+    fetch('/api/numbers/words',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({number:value,style:style.value})})
+      .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
+      .then(function(res){
+        if(!res.ok || !res.d.ok){
+          out.textContent='';
+          say((res.d && res.d.message) ? res.d.message : 'That number could not be read. Try again.');
+          return;
+        }
+        out.textContent=res.d.words;
+        say('In words: '+res.d.words);
+      })
+      .catch(function(){ out.textContent=''; say('The site could not answer just now. Check the connection and try again.'); });
+  }
+  showBtn.addEventListener('click',run);
+  box.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); run(); } });
+  copyBtn.addEventListener('click',function(){
+    var text=out.textContent||'';
+    if(!text){ say('There is nothing to copy yet. Press Show the words first.'); return; }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(function(){ say('Copied the words.'); },
+        function(){ say('The browser would not copy. Select the words and copy them yourself.'); });
+    } else { say('The browser would not copy. Select the words and copy them yourself.'); }
+  });
+  sayBtn.addEventListener('click',function(){
+    var text=out.textContent||'';
+    if(!text){ say('Press Show the words first, then hear it.'); return; }
+    if(!('speechSynthesis' in window)){ say('This browser has no voice built in. The words are on screen.'); return; }
+    try{
+      speechSynthesis.cancel();
+      var u=new SpeechSynthesisUtterance(text);
+      u.lang='en-IN';
+      speechSynthesis.speak(u);
+      say('Reading it aloud.');
+    }catch(e){ say('This browser could not read it aloud. The words are on screen.'); }
+  });
+})();
+"""
+
+
+# ---------------------------------------------------------------- date calculator
+def _date_parts(value):
+    """A date from an input[type=date] value, or None."""
+    match = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", str(value or "").strip())
+    if not match:
+        return None
+    year, month, day = (int(part) for part in match.groups())
+    if not (1900 <= year <= 2200):
+        return None
+    try:
+        calendar.monthrange(year, month)
+    except Exception:
+        return None
+    if not (1 <= day <= calendar.monthrange(year, month)[1]):
+        return None
+    return year, month, day
+
+
+def _days_between(first, second):
+    a = calendar.timegm((first[0], first[1], first[2], 12, 0, 0, 0, 1, 0))
+    b = calendar.timegm((second[0], second[1], second[2], 12, 0, 0, 0, 1, 0))
+    return (b - a) // 86400
+
+
+def _years_months_days(first, second):
+    """Calendar years, months and days from the first date to the second, both ways round."""
+    sign = 1
+    if second < first:
+        first, second = second, first
+        sign = -1
+    months = (second[0] - first[0]) * 12 + (second[1] - first[1])
+    days = second[2] - first[2]
+    if days < 0:
+        months -= 1
+        prev_month = second[1] - 1 or 12
+        prev_year = second[0] if second[1] > 1 else second[0] - 1
+        days += calendar.monthrange(prev_year, prev_month)[1]
+    years, months = divmod(months, 12)
+    return sign, years, months, days
+
+
+def _date_words(parts):
+    return "%d-%02d-%02d" % parts
+
+
+def date_span_text(first, second):
+    sign, years, months, days = _years_months_days(first, second)
+    total = abs(_days_between(first, second))
+    pieces = []
+    if years:
+        pieces.append("%d year" % years + ("" if years == 1 else "s"))
+    if months:
+        pieces.append("%d month" % months + ("" if months == 1 else "s"))
+    if days:
+        pieces.append("%d day" % days + ("" if days == 1 else "s"))
+    if not pieces:
+        pieces.append("no days")
+    wording = ", ".join(pieces)
+    if sign < 0:
+        wording = wording + " (the second date is earlier)"
+    return "%s. That is %d day%s in all." % (wording, total, "" if total == 1 else "s")
+
+
+def date_add_text(start, days):
+    stamp = calendar.timegm((start[0], start[1], start[2], 12, 0, 0, 0, 1, 0)) + days * 86400
+    moved = time.gmtime(stamp)
+    when = (moved.tm_year, moved.tm_mon, moved.tm_mday)
+    name = time.strftime("%A, %d %B %Y", moved)
+    if days == 0:
+        return "The same day: %s." % name
+    direction = "after" if days > 0 else "before"
+    return "%s is %d day%s %s %s." % (name, abs(days), "" if abs(days) == 1 else "s", direction, _date_words(start))
+
+
+@app.route("/api/dates/calc", methods=["POST"])
+def api_dates_calc():
+    data = request.get_json(silent=True) or {}
+    mode = str(data.get("mode") or "between")
+    if mode == "add":
+        start = _date_parts(data.get("start"))
+        if not start:
+            return _json({"ok": False, "message": "Choose a starting date."}, 400)
+        raw = str(data.get("days") or "0").strip()
+        if not re.fullmatch(r"-?\d{1,5}", raw):
+            return _json({"ok": False, "message": "Type a whole number of days, like 30 or -7."}, 400)
+        days = int(raw)
+        if abs(days) > 36500:
+            return _json({"ok": False, "message": "Use 36500 days or fewer."}, 400)
+        return _json({"ok": True, "text": date_add_text(start, days)})
+    first = _date_parts(data.get("start"))
+    second = _date_parts(data.get("end"))
+    if not first or not second:
+        return _json({"ok": False, "message": "Choose both dates."}, 400)
+    return _json({"ok": True, "text": date_span_text(first, second)})
+
+
+def dates_page(settings):
+    body = ['<h2>Date calculator</h2>', tool_tabs(settings, 'dates'),
+            '<section class="aj-card">',
+            _status('dc-status'),
+            '<div class="aj-field"><label for="dc-start">First date</label>'
+            '<input id="dc-start" type="date"></div>',
+            '<div class="aj-field"><label for="dc-end">Second date</label>'
+            '<input id="dc-end" type="date"></div>',
+            '<p><button class="aj-btn aj-play" type="button" id="dc-between">How long between them</button></p>',
+            '<p class="aj-tool-readout" id="dc-out" aria-live="polite"></p>',
+            '</section>',
+            '<section class="aj-card"><h2 class="aj-sec">Add or take away days</h2>',
+            '<div class="aj-two"><div class="aj-field"><label for="dc-add-date">Start from</label>'
+            '<input id="dc-add-date" type="date"></div>'
+            '<div class="aj-field"><label for="dc-add-days">Days to add, or take away</label>'
+            '<input id="dc-add-days" type="text" inputmode="numeric" value="30" autocomplete="off">'
+            '<p class="aj-hint">A minus sign takes days away, like -7.</p></div></div>',
+            '<p><button class="aj-btn aj-play" type="button" id="dc-add">Work out the date</button></p>',
+            '<p class="aj-tool-readout" id="dc-add-out" aria-live="polite"></p>',
+            '</section>']
+    return start_page(settings, 'dates', 'Date calculator') + ''.join(body) + finish_page(DATES_JS)
+
+
+DATES_JS = r"""
+(function(){
+  var status=document.getElementById('dc-status');
+  function say(t){ if(status) status.textContent=t; }
+  function ask(payload,outId){
+    fetch('/api/dates/calc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+      .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
+      .then(function(res){
+        var out=document.getElementById(outId);
+        if(!res.ok || !res.d.ok){ if(out) out.textContent='';
+          say((res.d && res.d.message) ? res.d.message : 'That could not be worked out. Try again.'); return; }
+        if(out) out.textContent=res.d.text;
+        say(res.d.text);
+      })
+      .catch(function(){ say('The site could not answer just now. Check the connection and try again.'); });
+  }
+  var between=document.getElementById('dc-between');
+  if(between) between.addEventListener('click',function(){
+    ask({mode:'between',start:document.getElementById('dc-start').value,
+         end:document.getElementById('dc-end').value},'dc-out');
+  });
+  var add=document.getElementById('dc-add');
+  if(add) add.addEventListener('click',function(){
+    ask({mode:'add',start:document.getElementById('dc-add-date').value,
+         days:document.getElementById('dc-add-days').value},'dc-add-out');
+  });
+})();
+"""
+
+
+# ---------------------------------------------------------------- spell it out
+def spell_page(settings):
+    body = ['<h2>Spell it out</h2>', tool_tabs(settings, 'spell'),
+            '<section class="aj-card">',
+            _status('sp-status'),
+            '<div class="aj-field"><label for="sp-text">The word or name to spell</label>'
+            '<input id="sp-text" type="text" autocomplete="off" placeholder="Ajeesh"></div>',
+            '<div class="aj-two aj-actions"><button class="aj-btn aj-play" type="button" id="sp-show">Show the letters</button>'
+            '<button class="aj-btn" type="button" id="sp-say">Say it letter by letter</button></div>',
+            '<p class="aj-tool-readout" id="sp-out" aria-live="polite"></p>',
+            '<p class="aj-note" id="sp-count"></p>',
+            '<p class="aj-hint">Say it uses the voice built into your phone or computer, one letter at a time, '
+            'so you can read a name out on a phone call. Nothing is sent anywhere.</p>',
+            '</section>']
+    return start_page(settings, 'spell', 'Spell it out') + ''.join(body) + finish_page(SPELL_JS)
+
+
+SPELL_JS = r"""
+(function(){
+  var box=document.getElementById('sp-text'), out=document.getElementById('sp-out');
+  var count=document.getElementById('sp-count'), status=document.getElementById('sp-status');
+  var showBtn=document.getElementById('sp-show'), sayBtn=document.getElementById('sp-say');
+  if(!box) return;
+  function say(t){ if(status) status.textContent=t; }
+  var NAMES={' ':'space','-':'dash','.':'full stop',',':'comma',"'":'apostrophe','@':'at'};
+  function letters(){
+    return Array.from((box.value||'').trim());
+  }
+  function build(){
+    var chars=letters();
+    if(!chars.length){ out.textContent=''; count.textContent=''; say('Type a word or a name first.'); box.focus(); return []; }
+    var pieces=chars.map(function(ch){
+      if(NAMES[ch]) return NAMES[ch];
+      if(ch>='0'&&ch<='9') return ch;
+      return ch.toUpperCase();
+    });
+    out.textContent=pieces.join(' - ');
+    count.textContent=chars.length+(chars.length===1?' character':' characters');
+    say('Spelt out: '+pieces.join(', '));
+    return pieces;
+  }
+  showBtn.addEventListener('click',build);
+  box.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); build(); } });
+  sayBtn.addEventListener('click',function(){
+    var pieces=build();
+    if(!pieces.length) return;
+    if(!('speechSynthesis' in window)){ say('This browser has no voice built in. The letters are on screen.'); return; }
+    try{
+      speechSynthesis.cancel();
+      pieces.forEach(function(piece){
+        var u=new SpeechSynthesisUtterance(piece);
+        u.lang=/^[0-9]$/.test(piece)?'en-IN':'en-IN';
+        u.rate=0.85;
+        speechSynthesis.speak(u);
+        speechSynthesis.speak(new SpeechSynthesisUtterance(' '));
+      });
+      say('Saying it letter by letter. The letters are on screen too.');
+    }catch(e){ say('This browser could not say it aloud. The letters are on screen.'); }
+  });
+})();
+"""
+
+
 @app.route("/tools/words")
 def tools_words():
     return view_page(words_page)
@@ -16129,6 +16499,21 @@ def tools_qr():
 @app.route("/tools/converter")
 def tools_converter():
     return view_page(converter_page)
+
+
+@app.route("/tools/numbers")
+def numbers_tool():
+    return view_page(numbers_page)
+
+
+@app.route("/tools/dates")
+def dates_tool():
+    return view_page(dates_page)
+
+
+@app.route("/tools/spell")
+def spell_tool():
+    return view_page(spell_page)
 
 
 @app.route("/tools/contrast")
@@ -20415,7 +20800,8 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell',
+    '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]
 if PDF_TOOLS_ON:

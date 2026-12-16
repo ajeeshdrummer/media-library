@@ -14111,6 +14111,7 @@ TOOLS_INDEX = [
     ('text', '/tools/text', 'Text tools'),
     ('percent', '/tools/percent', 'Percentage and GST'),
     ('money', '/tools/money', 'Interest and loans'),
+    ('notes', '/tools/notes', 'Scratch pad'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
     ('images', '/tools/images', 'Image tools'),
@@ -14153,6 +14154,7 @@ TOOL_BLURBS = {
     'text': 'Changes capitals, tidies spaces, and sorts or removes lines in text you paste in.',
     'percent': 'Works out a percentage of an amount, the change between two numbers, and GST added or removed.',
     'money': 'Works out simple interest, compound interest and a monthly loan instalment.',
+    'notes': 'A pad that keeps what you type on this phone, and can copy it or save it as a text file.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
     'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
@@ -16920,6 +16922,97 @@ MONEY_JS = r"""
 """
 
 
+
+# ---------------------------------------------------------------- scratch pad
+def notes_page(settings):
+    """A pad that keeps what is typed on this phone, in this browser, and nowhere else."""
+    body = ['<h2>Scratch pad</h2>', tool_tabs(settings, 'notes'),
+            '<section class="aj-card">',
+            _status('np-status'),
+            '<div class="aj-field"><label for="np-text">Your notes</label>'
+            '<textarea id="np-text" rows="12" aria-describedby="np-help"></textarea></div>',
+            '<p class="aj-hint" id="np-help">What you type is kept on this phone, in this browser, and '
+            'nowhere else. It is still there when you come back. Clearing the browser\'s saved data, or '
+            'using a different browser, will lose it. Nothing is sent to this site or to anyone else.</p>',
+            '<div class="aj-two aj-actions"><button class="aj-btn" type="button" id="np-copy">Copy the notes</button>'
+            '<button class="aj-btn" type="button" id="np-save">Save as a text file</button></div>',
+            '<div class="aj-two aj-actions"><button class="aj-btn" type="button" id="np-clear">Clear the pad</button>'
+            '<button class="aj-btn" type="button" id="np-undo" hidden>Put it back</button></div>',
+            '<p class="aj-note" id="np-count"></p>',
+            '</section>']
+    return start_page(settings, 'notes', 'Scratch pad') + ''.join(body) + finish_page(NOTES_JS)
+
+
+NOTES_JS = r"""
+(function(){
+  var box=document.getElementById('np-text'), status=document.getElementById('np-status');
+  var count=document.getElementById('np-count'), undoBtn=document.getElementById('np-undo');
+  if(!box) return;
+  var KEY='aj-library-scratchpad', savedTimer=null, lastCleared='';
+  function say(t){ if(status) status.textContent=t; }
+  function remember(t){ if(count) count.textContent=t; }
+  function words(text){
+    var trimmed=text.trim();
+    if(!trimmed) return 'The pad is empty.';
+    var chars=text.length, lines=text.split('\n').length;
+    return chars+' character'+(chars===1?'':'s')+', '+lines+' line'+(lines===1?'':'s')+'.';
+  }
+  function store(){
+    try{ localStorage.setItem(KEY, box.value); return true; }catch(e){ return false; }
+  }
+  // Load what was kept here before.
+  try{
+    var kept=localStorage.getItem(KEY);
+    if(kept){ box.value=kept; say('Your notes are back, saved on this phone.'); }
+  }catch(e){ say('This browser will not keep notes. You can still type, copy and save a file.'); }
+  remember(words(box.value));
+  box.addEventListener('input',function(){
+    remember(words(box.value));
+    clearTimeout(savedTimer);
+    savedTimer=setTimeout(function(){
+      if(store()){ say('Saved on this phone.'); } else { say('This browser would not save the notes.'); }
+    },900);
+  });
+  document.getElementById('np-copy').addEventListener('click',function(){
+    if(!box.value){ say('The pad is empty.'); return; }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(box.value).then(function(){ say('Copied the notes.'); },
+        function(){ say('The browser would not copy. Select the notes and copy them yourself.'); });
+    } else { say('The browser would not copy. Select the notes and copy them yourself.'); }
+  });
+  document.getElementById('np-save').addEventListener('click',function(){
+    if(!box.value){ say('The pad is empty, so there is nothing to save.'); return; }
+    var stamp=new Date().toISOString().slice(0,10);
+    var blob=new Blob([box.value],{type:'text/plain;charset=utf-8'});
+    var url=URL.createObjectURL(blob), link=document.createElement('a');
+    link.href=url; link.download='scratch-pad-'+stamp+'.txt';
+    document.body.appendChild(link); link.click(); document.body.removeChild(link);
+    setTimeout(function(){ URL.revokeObjectURL(url); },4000);
+    say('Saved as a text file on this phone.');
+  });
+  document.getElementById('np-clear').addEventListener('click',function(){
+    if(!box.value){ say('The pad is already empty.'); return; }
+    lastCleared=box.value;
+    box.value='';
+    remember(words(''));
+    store();
+    if(undoBtn){ undoBtn.hidden=false; }
+    say('The pad is empty. Press Put it back if that was a mistake.');
+    box.focus();
+  });
+  if(undoBtn) undoBtn.addEventListener('click',function(){
+    if(!lastCleared){ say('There is nothing to put back.'); return; }
+    box.value=lastCleared;
+    remember(words(box.value));
+    store();
+    undoBtn.hidden=true;
+    say('Put back.');
+    box.focus();
+  });
+})();
+"""
+
+
 @app.route("/tools/words")
 def tools_words():
     return view_page(words_page)
@@ -16953,6 +17046,11 @@ def dates_tool():
 @app.route("/tools/spell")
 def spell_tool():
     return view_page(spell_page)
+
+
+@app.route("/tools/notes")
+def tools_notes():
+    return view_page(notes_page)
 
 
 @app.route("/tools/money")
@@ -21254,7 +21352,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

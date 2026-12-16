@@ -152,6 +152,7 @@ DEFAULT_SETTINGS = {
     "show_tone": True,
     "show_voicetext": True,
     "show_sos": True,
+    "show_download_page": False,
     "projects": [
         {
             "id": "photobot",
@@ -178,6 +179,7 @@ SWITCH_GROUPS = [
             ("show_tone", "Tone page"),
             ("show_voicetext", "Voice to text page"),
             ("show_sos", "SOS page"),
+            ("show_download_page", "Download page"),
             ("show_engine", "Engine selector"),
         ],
     ),
@@ -2339,7 +2341,7 @@ NAV_SECTIONS = [
     ("tools", "Tools", "/tools", [
         ("tools", "/tools", "All tools"),
         ("sos", "/sos", "SOS"),
-        ("download", "/download", "Download (soon)"),
+        ("download", "/download", "Download"),
     ]),
 ]
 SECTION_PAGES = dict((key, pages) for key, _label, _href, pages in NAV_SECTIONS)
@@ -2421,11 +2423,13 @@ def _nav(settings, here):
              if item[0] != "voicetext" or settings.get("show_voicetext", True)]
     pages = [item for item in pages
              if item[0] != "sos" or settings.get("show_sos", True)]
+    pages = [item for item in pages
+             if item[0] != "download" or settings.get("show_download_page", False)]
     if section and len(pages) > 1:
         sub = []
         for key, href, label in pages:
             sub.append(_page_tab(key, label, href, key == page,
-                                 "0" if key == page else "-1", disabled=(key == "download")))
+                                 "0" if key == page else "-1"))
         rows.append('<div class="aj-tabrow aj-tabrow-sub" role="tablist" aria-label="'
                     + esc(SECTION_LABEL[section]) + ' pages">' + "".join(sub) + "</div>")
     return '<nav class="aj-nav" aria-label="Main">' + "".join(rows) + "</nav>"
@@ -7291,7 +7295,7 @@ TOOLS_INDEX = [
     ('denoise', '/tools/noise', 'Noise removal'),
     ('convert', '/tools/converter', 'Unit converter'),
     ('contrast', '/tools/contrast', 'Colour contrast checker'),
-    ('dictate', '/tools/speech', 'Speech to text'),
+    ('dictate', '/voice-to-text', 'Speech to text'),
     ('tempmail', '/tools/temp-mail', 'Temp mail'),
     ('sos', '/sos', 'SOS'),
 ]
@@ -7461,6 +7465,7 @@ def tools_page(settings):
                      + '<p><a class="aj-btn" href="' + href + '">Open ' + esc(name) + '</a></p>'
                      '</section>')
     return (start_page(settings, 'tools', 'Tools') + '<h2>Tools</h2>' + ''.join(cards)
+            + '<noscript><p class="aj-note">These tools need JavaScript to work.</p></noscript>'
             + finish_page())
 
 
@@ -9139,6 +9144,7 @@ def ai_page(settings):
                     '<form method="get" action="' + href + '">'
                     '<button class="aj-btn aj-play" type="submit">' + esc(label) + '</button>'
                     '</form></section>')
+    body.append('<noscript><p class="aj-note">This page needs JavaScript to make the speech.</p></noscript>')
     return start_page(settings, 'ai', 'AI Generator') + ''.join(body) + finish_page()
 
 
@@ -9300,7 +9306,8 @@ def tools_contrast():
 
 @app.route("/tools/speech")
 def tools_speech():
-    return view_page(speech_to_text_page)
+    # One speech page only: the older address keeps working by sending people to the new one.
+    return redirect("/voice-to-text", code=301)
 
 
 @app.route("/tuner")
@@ -9361,6 +9368,9 @@ def tone():
 
 @app.route("/download")
 def download():
+    # The page is a placeholder until the saving work is real, so it is closed and unlisted.
+    if not load_settings().get("show_download_page", False):
+        return redirect(url_for("home"))
     return view_page(download_page)
 
 
@@ -13359,7 +13369,7 @@ SITEMAP_PAGES = [
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
     '/tools/timer', '/tools/words', '/tools/password', '/tools/qr', '/tools/converter',
-    '/tools/contrast', '/tools/speech', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
+    '/tools/contrast', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]
 if PDF_TOOLS_ON:
     SITEMAP_PAGES.insert(SITEMAP_PAGES.index('/tools/images') + 1, '/tools/pdf')
@@ -13377,6 +13387,8 @@ def sitemap():
         hidden.add('/voice-to-text')
     if not live.get('show_sos', True):
         hidden.add('/sos')
+    if not live.get('show_download_page', False):
+        hidden.add('/download')
     rows = ''.join('<url><loc>' + esc(SITE_URL + ('' if path == '/' else path)) + '</loc></url>'
                    for path in SITEMAP_PAGES if path not in hidden)
     body = ('<?xml version="1.0" encoding="UTF-8"?>'

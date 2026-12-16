@@ -22,6 +22,7 @@ import hashlib
 import hmac
 import io
 import json
+import zipfile
 import os
 import re
 import zlib
@@ -10675,27 +10676,48 @@ CV_JS = r"""
     });
   }
 
-  // ---- the PDF
+  // ---- the download: PDF, TXT or Word, whichever is chosen in the box above the button
+  var formatBox=document.getElementById('cv-format');
+  var FORMATS={
+    pdf:{button:'Download the CV as a PDF', making:'Making your CV PDF.', ready:'Your CV PDF is ready. It is downloading now.',
+         failed:'The CV PDF could not be made just now. Nothing was downloaded. Try again.', url:'/api/cv/pdf', name:'my-cv.pdf'},
+    txt:{button:'Download the CV as a TXT file', making:'Making your CV text file.', ready:'Your CV text file is ready. It is downloading now.',
+         failed:'The CV text file could not be made just now. Nothing was downloaded. Try again.', url:'/api/cv/txt', name:'my-cv.txt'},
+    word:{button:'Download the CV as a Word file', making:'Making your CV Word file.', ready:'Your CV Word file is ready. It is downloading now.',
+          failed:'The CV Word file could not be made just now. Nothing was downloaded. Try again.', url:'/api/cv/docx', name:'my-cv.docx'}
+  };
+  function chosen(){ return FORMATS[(formatBox&&formatBox.value)||'pdf'] || FORMATS.pdf; }
+  if(formatBox){
+    formatBox.addEventListener('change', function(){
+      download.textContent=chosen().button;
+      say(chosen().button + '.');
+    });
+  }
   download.addEventListener('click', function(){
+    var format=chosen();
     download.disabled=true;
-    say('Making your CV PDF.');
-    fetch('/api/cv/pdf', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(collect())})
+    say(format.making);
+    fetch(format.url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(collect())})
       .then(function(r){
         if(!r.ok){ throw new Error('bad'); }
         return r.blob();
       })
       .then(function(blob){
         download.disabled=false;
+        if(!blob || !blob.size){
+          say(format.failed);
+          return;
+        }
         var url=URL.createObjectURL(blob);
         var a=document.createElement('a');
-        a.href=url; a.download='my-cv.pdf';
+        a.href=url; a.download=format.name;
         document.body.appendChild(a); a.click(); document.body.removeChild(a);
         setTimeout(function(){ URL.revokeObjectURL(url); }, 20000);
-        say('Your CV PDF is ready. It is downloading now.');
+        say(format.ready);
       })
       .catch(function(){
         download.disabled=false;
-        say('The CV could not be made just now. Try again.');
+        say(format.failed);
       });
   });
 })();
@@ -10776,7 +10798,7 @@ def cv_page(settings):
 
     body = ['<h2>Create a CV</h2>',
             '<section class="aj-card">',
-            '<p class="aj-note">Fill this in and download a PDF: white on black, easier for low vision. Saved '
+            '<p class="aj-note">Fill this in, then download it as a PDF, a TXT file or a Word file. Saved '
             'on this phone only; Delete wipes it.</p>',
             '<div class="cv-tabs" role="tablist" aria-label="CV sections">'
             '<button type="button" class="aj-btn cv-tab" id="cv-tab-basic" role="tab" aria-selected="true" '
@@ -10786,6 +10808,14 @@ def cv_page(settings):
             '<form id="cv-form" novalidate>']
     body += basic + advanced
     body.append('</form>')
+    body.append('<div class="aj-field"><label for="cv-format">Choose file format</label>'
+                '<select id="cv-format" aria-describedby="cv-format-hint">'
+                '<option value="pdf" selected>PDF</option>'
+                '<option value="txt">TXT</option>'
+                '<option value="word">Word</option>'
+                '</select>'
+                '<p class="aj-note" id="cv-format-hint">PDF is white on black, easier for low vision. '
+                'TXT and Word are plain text you can edit, and they keep Malayalam.</p></div>')
     body.append('<p><button type="button" class="aj-btn aj-play" id="cv-download">Download the CV as a PDF</button></p>')
     body.append('<p class="aj-note" id="cv-script-note">The PDF prints English letters only for now, so a CV '
                 'written in Malayalam or another script will not show correctly yet.</p>')
@@ -10931,6 +10961,187 @@ class _CVPDF:
         out += ('trailer\n<< /Size ' + str(len(objects) + 1) + ' /Root ' + str(catalog) + ' 0 R >>\n'
                 'startxref\n' + str(xref) + '\n%%EOF\n')
         return out.encode('latin-1', 'replace')
+
+
+def cv_blocks(data):
+    """The CV as a list of plain blocks, shared by the PDF, the text file and the Word file."""
+    blocks = []
+    name = ' '.join(str(part).strip() for part in (data.get('first', ''), data.get('second', ''))
+                    if str(part).strip())
+    blocks.append(('title', name or 'Curriculum Vitae'))
+    for key, label in (('father', 'Father'), ('address', 'Address'), ('email', 'Email'),
+                       ('phone', 'Phone'), ('dob', 'Date of birth'),
+                       ('nationality', 'Nationality'), ('marital', 'Marital status'),
+                       ('gender', 'Gender'), ('religion', 'Religion')):
+        value = str(data.get(key, '') or '').strip()
+        if value:
+            blocks.append(('line', label + ': ' + value))
+    for key, label in (('about', 'About me'), ('skills', 'Skills'), ('technical', 'Technical skills')):
+        value = str(data.get(key, '') or '').strip()
+        if value:
+            blocks.append(('heading', label))
+            blocks.append(('para', value))
+    for key, label, fields in CV_SECTIONS:
+        rows = []
+        for index in range(20):
+            values = {}
+            for fname, _ in fields:
+                values[fname] = str(data.get(key + '_' + fname + '__' + str(index), '') or '').strip()
+            if any(values.values()):
+                rows.append(values)
+        if not rows:
+            continue
+        blocks.append(('heading', label))
+        for values in rows:
+            first = ' - '.join(values[fname] for fname, _ in fields[:2] if values[fname])
+            rest = ', '.join(values[fname] for fname, _ in fields[2:] if values[fname])
+            blocks.append(('item', first, rest))
+    for key, label in (('achievements', 'Achievements'), ('certifications', 'Certifications'),
+                       ('hobbies', 'Hobbies')):
+        value = str(data.get(key, '') or '').strip()
+        if value:
+            blocks.append(('heading', label))
+            blocks.append(('para', value))
+    return blocks
+
+
+def cv_text(data):
+    """The same CV as a plain text file: line breaks kept, no styling at all."""
+    out = []
+    for block in cv_blocks(data):
+        kind = block[0]
+        if kind == 'title':
+            out.append(block[1])
+            out.append('')
+        elif kind == 'line':
+            out.append(block[1])
+        elif kind == 'heading':
+            if out and out[-1] != '':
+                out.append('')
+            out.append(block[1])
+            out.append('-' * len(block[1]))
+        elif kind == 'para':
+            out.append(block[1])
+            out.append('')
+        elif kind == 'item':
+            out.append('- ' + block[1])
+            if block[2]:
+                out.append('  ' + block[2])
+    return '\n'.join(out).strip() + '\n'
+
+
+def _xml(value):
+    return (str(value).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;'))
+
+
+def _docx_paragraph(text, style=None, bullet=False, bold=False):
+    """One Word paragraph. Newlines inside the text become line breaks, not new paragraphs."""
+    props = []
+    if style:
+        props.append('<w:pStyle w:val="' + style + '"/>')
+    if bullet:
+        props.append('<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>')
+    runs = []
+    for index, line in enumerate(str(text).split('\n')):
+        if index:
+            runs.append('<w:r><w:br/></w:r>')
+        run_props = '<w:rPr><w:b/></w:rPr>' if bold else ''
+        runs.append('<w:r>' + run_props + '<w:t xml:space="preserve">' + _xml(line) + '</w:t></w:r>')
+    return ('<w:p>' + ('<w:pPr>' + ''.join(props) + '</w:pPr>' if props else '') + ''.join(runs) + '</w:p>')
+
+
+CV_DOCX_STYLES = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                  '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                  '<w:docDefaults><w:rPrDefault><w:rPr>'
+                  '<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/>'
+                  '<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>'
+                  '<w:pPrDefault><w:pPr><w:spacing w:after="120"/></w:pPr></w:pPrDefault></w:docDefaults>'
+                  '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'
+                  '<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/>'
+                  '<w:pPr><w:spacing w:after="200"/></w:pPr><w:rPr><w:b/><w:sz w:val="40"/><w:szCs w:val="40"/></w:rPr></w:style>'
+                  '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/>'
+                  '<w:pPr><w:keepNext/><w:spacing w:before="240" w:after="80"/><w:outlineLvl w:val="0"/></w:pPr>'
+                  '<w:rPr><w:b/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style>'
+                  '<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/>'
+                  '<w:basedOn w:val="Normal"/><w:pPr><w:ind w:left="720"/></w:pPr></w:style>'
+                  '</w:styles>')
+
+CV_DOCX_NUMBERING = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                     '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                     '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/>'
+                     '<w:numFmt w:val="bullet"/><w:lvlText w:val="\u2022"/><w:lvlJc w:val="left"/>'
+                     '<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum>'
+                     '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>')
+
+
+def cv_docx(data):
+    """The same CV as a Word file: headings, paragraphs and bullets, and nothing else."""
+    body = []
+    for block in cv_blocks(data):
+        kind = block[0]
+        if kind == 'title':
+            body.append(_docx_paragraph(block[1], style='Title'))
+        elif kind == 'line':
+            body.append(_docx_paragraph(block[1]))
+        elif kind == 'heading':
+            body.append(_docx_paragraph(block[1], style='Heading1'))
+        elif kind == 'para':
+            body.append(_docx_paragraph(block[1]))
+        elif kind == 'item':
+            text = block[1] + ((' - ' + block[2]) if block[2] else '')
+            body.append(_docx_paragraph(text, style='ListParagraph', bullet=True))
+    document = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                '<w:body>' + ''.join(body) +
+                '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'
+                '<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/></w:sectPr>'
+                '</w:body></w:document>')
+    content_types = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                     '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                     '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                     '<Default Extension="xml" ContentType="application/xml"/>'
+                     '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+                     '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
+                     '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>'
+                     '</Types>')
+    root_rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                 '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                 '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+                 '</Relationships>')
+    doc_rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+                '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>'
+                '</Relationships>')
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('[Content_Types].xml', content_types)
+        archive.writestr('_rels/.rels', root_rels)
+        archive.writestr('word/document.xml', document)
+        archive.writestr('word/_rels/document.xml.rels', doc_rels)
+        archive.writestr('word/styles.xml', CV_DOCX_STYLES)
+        archive.writestr('word/numbering.xml', CV_DOCX_NUMBERING)
+    return buffer.getvalue()
+
+
+@app.route('/api/cv/txt', methods=['POST'])
+def cv_txt():
+    if not load_settings().get('site_open', True):
+        return _json({'ok': False, 'error': 'The site is closed just now.'}, 503)
+    data = request.get_json(silent=True) or {}
+    body = cv_text(data)
+    return Response(body.encode('utf-8'), mimetype='text/plain; charset=utf-8',
+                    headers={'Content-Disposition': 'attachment; filename="my-cv.txt"'})
+
+
+@app.route('/api/cv/docx', methods=['POST'])
+def cv_docx_file():
+    if not load_settings().get('site_open', True):
+        return _json({'ok': False, 'error': 'The site is closed just now.'}, 503)
+    data = request.get_json(silent=True) or {}
+    body = cv_docx(data)
+    return Response(body, mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                    headers={'Content-Disposition': 'attachment; filename="my-cv.docx"'})
 
 
 @app.route('/api/cv/pdf', methods=['POST'])

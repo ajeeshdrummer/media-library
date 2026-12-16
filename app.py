@@ -513,6 +513,7 @@ def read_usage():
         "visits_total": 0,
         "downloads": 0,
         "ips": {},
+        "today_ips": {},
     }
     try:
         with open(USAGE_PATH, "r", encoding="utf-8") as handle:
@@ -527,6 +528,9 @@ def read_usage():
     if stored.get("day") == data["day"]:
         data["count"] = int(stored.get("count") or 0)
         data["visits_today"] = int(stored.get("visits_today") or 0)
+        # Distinct visitors today, so this number and the all-time one mean the same thing.
+        if isinstance(stored.get("today_ips"), dict):
+            data["today_ips"] = dict(list(stored["today_ips"].items())[-500:])
     if isinstance(stored.get("log"), list):
         data["log"] = [row for row in stored["log"] if isinstance(row, dict)][:50]
     if isinstance(stored.get("by_lang"), dict):
@@ -554,6 +558,14 @@ def _touch(data, address, position):
     row = data["ips"].get(key) or [0, 0, 0]
     row[position] += 1
     data["ips"][key] = row
+    if position == 0:
+        today = data.get("today_ips")
+        if not isinstance(today, dict):
+            today = {}
+            data["today_ips"] = today
+        today[key] = 1
+        if len(today) > 500:
+            data["today_ips"] = dict(list(today.items())[-500:])
     return data
 
 
@@ -607,8 +619,9 @@ def summary(data):
             downloaders += 1
     return {
         "visitors_all": len(data["ips"]),
-        "visitors_today": data["visits_today"],
+        "visitors_today": len(data.get("today_ips") or {}),
         "visits_total": data["visits_total"],
+        "visits_today": data["visits_today"],
         "makers": makers,
         "downloaders": downloaders,
         "downloads": data["downloads"],
@@ -1261,7 +1274,7 @@ body{margin:0;background:var(--ink);color:var(--text);font-family:system-ui,-app
 }
 .aj-top{height:8px;background:linear-gradient(90deg,var(--action) 0%,#FF5DA2 33%,var(--accent) 66%,var(--ok) 100%)}
 .aj-wrap{max-width:760px;margin:0 auto;padding:22px 18px 60px}
-.aj-head{margin:0 0 10px;padding-bottom:4px;border-bottom:3px solid var(--accent)}
+.aj-head{margin:0 0 6px;padding-bottom:3px;border-bottom:3px solid var(--accent)}
 h1{font-size:var(--font-xl);line-height:1.2;margin:0 0 8px;color:var(--action);letter-spacing:.2px}
 .aj-lead{font-size:1.12rem;color:var(--text);margin:0}
 .aj-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-3);margin:0 0 var(--space-3)}
@@ -1437,15 +1450,16 @@ input[type=checkbox]{width:22px;height:22px;margin:0 10px 0 0;vertical-align:mid
 @media(max-width:340px){.aj-avatar{width:120px;height:120px}}
 /* Navigation tabs: one row of sections, one row for the pages inside the open section.
    Real links under the hood, so the site works without script; announced as tabs. */
-.aj-tabrow{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
-.aj-tabrow-sub{gap:6px;margin:0}
+.aj-tabrow{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 6px}
+.aj-tabrow-sub{gap:4px;margin:0}
 .aj-nav .aj-tabnav{display:inline-flex;align-items:center;justify-content:center;min-height:var(--tap);padding:8px 14px;border:2px solid var(--line-strong);border-radius:var(--radius);background:var(--surface-2);color:var(--text);font-weight:700;font-size:.95rem;line-height:1.2;text-decoration:none;text-align:center}
 .aj-nav .aj-tabnav:hover{border-color:var(--accent)}
 .aj-nav .aj-tabnav[aria-selected=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent-ink);text-decoration:underline;text-underline-offset:4px}
 .aj-nav .aj-tabnav[aria-disabled=true]{border-style:dashed;background:transparent;color:var(--text-dim);cursor:default}
 .aj-nav .aj-tabrow-sub .aj-tabnav{min-height:var(--tap);padding:6px 12px;font-size:.9rem;border-width:1px}
-@media(max-width:520px){.aj-nav .aj-tabnav{padding:6px 10px;font-size:.88rem;min-height:var(--tap)}.aj-tabrow{gap:6px}.aj-nav .aj-tabrow:first-child .aj-tabnav{flex:1 1 0;min-width:0;padding:6px 4px;font-size:.86rem}}
-@media(max-width:360px){.aj-nav .aj-tabnav{padding:6px 7px;font-size:.8rem;min-height:var(--tap)}.aj-tabrow{gap:4px}}
+@media(max-width:520px){.aj-nav .aj-tabnav{padding:6px 8px;font-size:.86rem;min-height:var(--tap)}.aj-tabrow{gap:5px}.aj-tabrow-sub{gap:3px}.aj-nav .aj-tabrow:first-child .aj-tabnav{flex:1 1 0;min-width:0;padding:6px 4px;font-size:.86rem}.aj-nav .aj-tabrow-sub .aj-tabnav{flex:0 1 auto;min-width:0;padding:5px 4px;font-size:.72rem;min-height:var(--tap)}}
+@media(max-width:380px){.aj-nav .aj-tabrow-sub .aj-tabnav{font-size:.69rem;padding:5px 3px}}
+@media(max-width:360px){.aj-nav .aj-tabnav{padding:6px 6px;font-size:.78rem;min-height:var(--tap)}.aj-tabrow{gap:4px}.aj-nav .aj-tabrow:first-child .aj-tabnav{font-size:.78rem;padding:6px 3px}.aj-nav .aj-tabrow-sub .aj-tabnav{font-size:.68rem;padding:5px 3px}}
 .aj-subtabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
 .aj-subtabs a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:6px 14px;border:1px solid var(--line-strong);border-radius:var(--radius-sm);color:var(--text);font-weight:600;font-size:.95rem;text-decoration:none}
 .aj-subtabs a[aria-current=page]{background:var(--surface-3);border-color:var(--accent);color:var(--text);text-decoration:underline;text-underline-offset:4px}
@@ -2292,6 +2306,11 @@ NAV_SECTIONS = [
 ]
 SECTION_PAGES = dict((key, pages) for key, _label, _href, pages in NAV_SECTIONS)
 SECTION_LABEL = dict((key, label) for key, label, _href, _pages in NAV_SECTIONS)
+# The page row has to stay on one line on a phone, so each page tab shows a short label that is
+# still part of its full name. A screen reader hears the full name from the aria-label.
+PAGE_SHORT = {"ai": "AI", "tracks": "Music", "music": "Tracks", "songs": "Songs", "radio": "Radio",
+              "tones": "Tones", "rhythm": "Rhythm", "books": "Book", "kids": "Kids", "news": "News",
+              "pdfbooks": "PDF", "cv": "CV", "quiz": "Quiz", "tools": "All tools", "download": "Download"}
 
 # Which section, and which page inside it, each page key belongs to. A key that is not here
 # (admin, about, feedback, developer, projects) sits outside the sections, so no tab is marked
@@ -2320,13 +2339,16 @@ def _section_tab(key, label, href, selected, tabindex):
 
 
 def _page_tab(key, label, href, selected, tabindex, disabled=False):
+    short = PAGE_SHORT.get(key, label)
+    name = ' aria-label="' + esc(label) + '"' if short != label else ""
     if disabled:
         # Not a working page yet, so it is not a tab stop and cannot be opened.
         return ('<span class="aj-tabnav" role="tab" id="navpage-' + key + '" aria-selected="false" '
-                'aria-disabled="true" tabindex="-1">' + esc(label) + "</span>")
+                'aria-disabled="true" tabindex="-1"' + name + ">" + esc(short) + "</span>")
     return ('<a class="aj-tabnav" role="tab" id="navpage-' + key + '" href="' + href + '"'
             ' aria-controls="aj-panel" aria-selected="'
-            + ("true" if selected else "false") + '" tabindex="' + tabindex + '">' + esc(label) + "</a>")
+            + ("true" if selected else "false") + '" tabindex="' + tabindex + '"' + name + ">"
+            + esc(short) + "</a>")
 
 
 def _panel_label(here):
@@ -8415,7 +8437,8 @@ def _usage_block(usage):
     parts = ['<h3>How many people</h3>\n<ul class="aj-log">\n']
     parts.append("<li>Visitors, approximate, by IP address: " + str(stats["visitors_all"]) + " all time, "
                  + str(stats["visitors_today"]) + " today</li>\n")
-    parts.append("<li>Page views: " + str(stats["visits_total"]) + "</li>\n")
+    parts.append("<li>Page views: " + str(stats["visits_total"]) + " all time, "
+                 + str(stats["visits_today"]) + " today</li>\n")
     parts.append("<li>Visitors who made a speech: " + str(stats["makers"]) + "</li>\n")
     parts.append("<li>Visitors who downloaded audio: " + str(stats["downloaders"]) + "</li>\n")
     parts.append("</ul>\n")

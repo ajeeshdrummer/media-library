@@ -8242,7 +8242,7 @@ input[type="date"],input[type="time"]{min-height:48px}
   50%{text-shadow:0 0 24px color-mix(in srgb, var(--accent) 30%, transparent)}
 }
 .aj-head h1{animation:ajRise .6s ease-out both,ajGlow 14s ease-in-out 1.2s infinite}
-.aj-head .aj-byline{animation:ajRise .6s ease-out .18s both}
+.aj-head .aj-byline{animation:none}
 @media (prefers-reduced-motion:reduce){
   .aj-head h1,.aj-head .aj-byline{animation:none}
   .aj-head h1{text-shadow:none}
@@ -10875,6 +10875,7 @@ def radio_page(settings):
     output.append(select_box('radio-language', 'Language', RADIO_LANGUAGES.items(), selected))
     output.append('<p class="aj-note aj-music-status" id="radio-status" role="status" aria-live="polite" aria-atomic="true"></p>')
     output.append('<p class="aj-note" id="radio-empty" hidden></p>')
+    output.append('<h2 class="aj-sec">Stations</h2>')
     output.append('<ul class="aj-music-list" id="radio-list" role="list" aria-label="Live radio stations"></ul>')
     output.append('<noscript><p class="aj-note">The station list needs JavaScript to load. Turn JavaScript on to listen.</p></noscript>')
     output.append('<audio id="radio-player" hidden preload="none"></audio>')
@@ -11167,6 +11168,7 @@ def news_page(settings):
     parts.append('<p class="aj-status" id="news-status" role="status" aria-live="polite" aria-atomic="true">'
                  'Loading the news.</p>')
     parts.append('<p class="aj-note" id="news-note" hidden></p>')
+    parts.append('<h2 class="aj-sec">Headlines</h2>')
     parts.append('<ul class="aj-news-list" id="news-list" role="list" aria-label="News headlines"></ul>')
     parts.append('<noscript><p class="aj-note">The headlines need JavaScript to load. Turn JavaScript on, '
                  'then open this page again.</p></noscript>')
@@ -12118,6 +12120,7 @@ def pdf_books_page(settings):
              + '</select></div>',
              '<p class="aj-note aj-music-status" id="pdf-status" role="status" aria-live="polite" '
              'aria-atomic="true"></p>',
+             '<h2 class="aj-sec">Books</h2>',
              '<ul id="pdf-list" class="aj-music-list" role="list" aria-label="PDF books"></ul>',
              '<p><button class="aj-btn" type="button" id="pdf-more" hidden>Load more</button></p>',
              '<p class="aj-note">Books come from the Internet Archive. Play reads the stored text, which is '
@@ -12428,6 +12431,7 @@ def kids_page(settings):
     # Shell first: the browser asks /api/kids/batch for rows, so the page never waits.
     page = [start_page(settings, 'kids', 'Kids'), '<h2>Kids</h2>']
     page.append('<p class="aj-note aj-music-status" id="kid-status" role="status" aria-live="polite" aria-atomic="true"></p>')
+    page.append('<h2 class="aj-sec">Stories and songs</h2>')
     page.append('<ul id="kid-list" class="aj-music-list" role="list" aria-label="Children&#39;s stories and songs"></ul>')
     page.append('<p id="kid-progress" class="aj-visually-hidden" role="status" aria-live="polite" aria-atomic="true"></p>')
     page.append('<div id="kid-next" aria-hidden="true" data-page="1"></div>')

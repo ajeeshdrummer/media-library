@@ -17637,7 +17637,8 @@ def ladder_page(settings):
             '</section>',
             '<section class="aj-card" id="pl-stage" hidden><h2 class="aj-sec">Your ladder</h2>'
             '<ol class="aj-setlist" id="pl-list"></ol>'
-            '<p class="aj-note"><a href="/metronome">Open the metronome</a> to hear each speed.</p></section>']
+            '<p class="aj-note">Hear each speed on the metronome.</p>'
+            '<p><a class="aj-btn" href="/metronome">Open the metronome</a></p></section>']
     return start_page(settings, 'ladder', 'Practice ladder') + ''.join(body) + finish_page(LADDER_JS)
 
 

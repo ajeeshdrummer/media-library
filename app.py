@@ -14186,6 +14186,7 @@ TOOLS_INDEX = [
     ('split', '/tools/split', 'Split a bill'),
     ('pick', '/tools/pick', 'Pick one'),
     ('malayalam', '/tools/malayalam', 'Malayalam in English letters'),
+    ('landing', '/tools/landing', 'What time where you land'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
     ('images', '/tools/images', 'Image tools'),
@@ -14237,6 +14238,7 @@ TOOL_BLURBS = {
     'split': 'Shares a bill between people, with a tip, and says what to round each share to.',
     'pick': 'Picks one from a list, and flips a coin or rolls a dice.',
     'malayalam': 'Shows Malayalam words in English letters, the way they sound.',
+    'landing': 'Works out the local time where you land, from the time you leave and the flight time.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
     'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
@@ -14261,7 +14263,7 @@ TOOL_BLURBS = {
 # The Tools page groups its cards under these headings, in this order. A tool that is not
 # named in any group still appears, at the end, so nothing can go missing from the page.
 TOOL_GROUPS = (
-    ('Time and dates', ('timer', 'clock', 'dates')),
+    ('Time and dates', ('timer', 'clock', 'dates', 'landing')),
     ('Words and numbers', ('words', 'numbers', 'spell', 'text', 'roman')),
     ('Money and bills', ('percent', 'money', 'price', 'split')),
     ('Everyday helpers', ('calculator', 'notes', 'password', 'pick', 'show', 'convert')),
@@ -17558,6 +17560,131 @@ ROMAN_JS = r"""
 
 
 
+LANDING_ZONES = (
+    ('Asia/Kolkata', 'India'),
+    ('Asia/Dubai', 'Dubai'),
+    ('Asia/Qatar', 'Doha'),
+    ('Asia/Riyadh', 'Riyadh'),
+    ('Asia/Kuwait', 'Kuwait'),
+    ('Asia/Muscat', 'Muscat'),
+    ('Asia/Bahrain', 'Bahrain'),
+    ('Asia/Karachi', 'Karachi'),
+    ('Asia/Colombo', 'Colombo'),
+    ('Asia/Kathmandu', 'Kathmandu'),
+    ('Asia/Dhaka', 'Dhaka'),
+    ('Asia/Singapore', 'Singapore'),
+    ('Asia/Kuala_Lumpur', 'Kuala Lumpur'),
+    ('Asia/Bangkok', 'Bangkok'),
+    ('Asia/Jakarta', 'Jakarta'),
+    ('Asia/Hong_Kong', 'Hong Kong'),
+    ('Asia/Shanghai', 'Shanghai'),
+    ('Asia/Tokyo', 'Tokyo'),
+    ('Asia/Seoul', 'Seoul'),
+    ('Asia/Manila', 'Manila'),
+    ('Asia/Istanbul', 'Istanbul'),
+    ('Europe/London', 'London'),
+    ('Europe/Dublin', 'Dublin'),
+    ('Europe/Paris', 'Paris'),
+    ('Europe/Frankfurt', 'Frankfurt'),
+    ('Europe/Amsterdam', 'Amsterdam'),
+    ('Europe/Madrid', 'Madrid'),
+    ('Europe/Rome', 'Rome'),
+    ('Europe/Zurich', 'Zurich'),
+    ('Africa/Nairobi', 'Nairobi'),
+    ('Africa/Johannesburg', 'Johannesburg'),
+    ('Africa/Cairo', 'Cairo'),
+    ('Africa/Lagos', 'Lagos'),
+    ('America/New_York', 'New York'),
+    ('America/Chicago', 'Chicago'),
+    ('America/Denver', 'Denver'),
+    ('America/Los_Angeles', 'Los Angeles'),
+    ('America/Toronto', 'Toronto'),
+    ('America/Vancouver', 'Vancouver'),
+    ('America/Sao_Paulo', 'Sao Paulo'),
+    ('Australia/Perth', 'Perth'),
+    ('Australia/Sydney', 'Sydney'),
+    ('Australia/Melbourne', 'Melbourne'),
+    ('Pacific/Auckland', 'Auckland'),
+)
+
+
+# ---------------------------------------------------------------- what time where you land
+def landing_page(settings):
+    """Work out the local time where you land, from the time you leave and how long the flight takes."""
+    opts = "".join('<option value="%s"%s>%s</option>' % (zone, " selected" if zone == 'Asia/Dubai' else "", esc(place))
+                   for zone, place in LANDING_ZONES)
+    body = ['<h2>What time where you land</h2>', tool_tabs(settings, 'landing'),
+            '<section class="aj-card">',
+            _status('ld-status'),
+            '<div class="aj-two"><div class="aj-field"><label for="ld-date">The day you leave</label>'
+            '<input id="ld-date" type="date"></div>'
+            '<div class="aj-field"><label for="ld-time">The time you leave</label>'
+            '<input id="ld-time" type="time" value="09:00"></div></div>',
+            '<div class="aj-two"><div class="aj-field"><label for="ld-hours">Hours in the air</label>'
+            '<input id="ld-hours" type="text" inputmode="numeric" value="4" autocomplete="off"></div>'
+            '<div class="aj-field"><label for="ld-mins">Extra minutes</label>'
+            '<input id="ld-mins" type="text" inputmode="numeric" value="30" autocomplete="off"></div></div>',
+            '<div class="aj-field"><label for="ld-zone">Where you land</label>'
+            '<select id="ld-zone">%s</select></div>'
+            '<p class="aj-hint" id="ld-help">It counts from the time on your ticket, which is the time where you '
+            'leave, and adds the time in the air. Long flights are in hours as the airline shows them.</p>'
+            '<p><button class="aj-btn aj-play" type="button" id="ld-go">Work out the landing time</button></p>'
+            '<p class="aj-tool-readout" id="ld-out"></p>'
+            '<p class="aj-split-note" id="ld-note"></p>'
+            '</section>' % opts]
+    return start_page(settings, 'landing', 'What time where you land') + ''.join(body) + finish_page(LANDING_JS)
+
+
+LANDING_JS = r"""
+(function(){
+  var date=document.getElementById('ld-date'), time=document.getElementById('ld-time');
+  var hours=document.getElementById('ld-hours'), mins=document.getElementById('ld-mins');
+  var zone=document.getElementById('ld-zone'), out=document.getElementById('ld-out');
+  var note=document.getElementById('ld-note'), status=document.getElementById('ld-status');
+  if(!date) return;
+  var PLACE={};
+  Array.prototype.forEach.call(zone.options,function(o){ PLACE[o.value]=o.textContent; });
+  function say(t){ if(status) status.textContent=t; }
+  function pad(n){ return (n<10?'0':'')+n; }
+  function todayISO(){
+    var d=new Date();
+    return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+  }
+  date.value=todayISO();
+  function stamp(ms, zoneId){
+    var f=new Intl.DateTimeFormat('en-GB',{timeZone:zoneId,weekday:'long',day:'numeric',month:'long',
+      hour:'numeric',minute:'2-digit',hour12:true});
+    var parts={};
+    f.formatToParts(new Date(ms)).forEach(function(p){ parts[p.type]=p.value; });
+    return {day:parts.weekday+' '+parts.day+' '+parts.month, hour:parts.hour+':'+parts.minute+' '+parts.dayPeriod};
+  }
+  function work(){
+    var day=date.value, clock=time.value;
+    var h=parseInt((hours.value||'0').replace(/[^0-9]/g,''),10)||0;
+    var m=parseInt((mins.value||'0').replace(/[^0-9]/g,''),10)||0;
+    if(!day||!clock){ say('Pick the day and the time you leave.'); out.textContent=''; note.textContent=''; return; }
+    if(h===0&&m===0){ say('Say how long the flight takes.'); out.textContent=''; note.textContent=''; hours.focus(); return; }
+    var dep=new Date(day+'T'+clock+':00');
+    if(isNaN(dep.getTime())){ say('That day and time did not read properly. Try again.'); return; }
+    var arrive=dep.getTime()+((h*60+m)*60000);
+    var where=zone.value;
+    var a=stamp(arrive,where), home=stamp(arrive,'Asia/Kolkata');
+    out.textContent=a.hour;
+    var extra='';
+    if(a.day!==stamp(dep.getTime(),where).day){ extra=' You land on '+a.day+'.'; }
+    note.textContent='That is '+a.day+' in '+PLACE[where]+'.'+extra
+      +' Back in India it is '+home.hour+' on '+home.day+'.';
+    say('You land at '+a.hour+' in '+PLACE[where]+', on '+a.day+'.');
+  }
+  document.getElementById('ld-go').addEventListener('click',work);
+  [date,time,hours,mins].forEach(function(el){
+    el.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); work(); } });
+  });
+  zone.addEventListener('change',function(){ if(out.textContent) work(); });
+})();
+"""
+
+
 # ---------------------------------------------------------------- Malayalam in English letters
 def malayalam_page(settings):
     """Read Malayalam script back in English letters, so it can be sounded out."""
@@ -17882,6 +18009,11 @@ def dates_tool():
 @app.route("/tools/spell")
 def spell_tool():
     return view_page(spell_page)
+
+
+@app.route("/tools/landing")
+def tools_landing():
+    return view_page(landing_page)
 
 
 @app.route("/tools/malayalam")
@@ -22228,7 +22360,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/landing',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

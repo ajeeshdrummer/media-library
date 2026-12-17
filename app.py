@@ -17610,7 +17610,7 @@ LANDING_ZONES = (
 
 
 # ---------------------------------------------------------------- what time where you land
-def landing_page(settings):
+def landing_time_page(settings):
     """Work out the local time where you land, from the time you leave and how long the flight takes."""
     opts = "".join('<option value="%s"%s>%s</option>' % (zone, " selected" if zone == 'Asia/Dubai' else "", esc(place))
                    for zone, place in LANDING_ZONES)
@@ -18014,7 +18014,7 @@ def spell_tool():
 
 @app.route("/tools/landing")
 def tools_landing():
-    return view_page(landing_page)
+    return view_page(landing_time_page)
 
 
 @app.route("/tools/malayalam")

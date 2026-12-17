@@ -14176,6 +14176,7 @@ TOOLS_INDEX = [
     ('calculator', '/tools/calculator', 'Calculator'),
     ('clock', '/tools/clock', 'Time in other places'),
     ('price', '/tools/price', 'Which pack is cheaper'),
+    ('roman', '/tools/roman', 'Roman numerals'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
     ('images', '/tools/images', 'Image tools'),
@@ -14222,6 +14223,7 @@ TOOL_BLURBS = {
     'calculator': 'A big keypad calculator that says every answer aloud, and works from the keyboard too.',
     'clock': 'The time now in twelve places, with how far ahead or behind you each one is.',
     'price': 'Two packs, two prices, and which one is cheaper for the same amount.',
+    'roman': 'Turns a number into Roman numerals and back, and refuses made-up ones.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
     'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
@@ -17411,6 +17413,105 @@ PRICE_JS = r"""
 """
 
 
+
+# ---------------------------------------------------------------- roman numerals
+ROMAN_TABLE = ((1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"),
+               (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"))
+ROMAN_VALUES = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100, "D": 500, "M": 1000}
+
+
+def to_roman(number):
+    if number < 1 or number > 3999:
+        raise ValueError("Roman numerals here go from 1 to 3999.")
+    out = []
+    for value, letters in ROMAN_TABLE:
+        while number >= value:
+            out.append(letters)
+            number -= value
+    return "".join(out)
+
+
+def from_roman(text):
+    letters = text.strip().upper().replace(" ", "")
+    if not letters:
+        raise ValueError("Type a Roman numeral, like XIV.")
+    if any(ch not in ROMAN_VALUES for ch in letters):
+        raise ValueError("That is not a Roman numeral. Use the letters I, V, X, L, C, D and M only.")
+    total = 0
+    for index, ch in enumerate(letters):
+        value = ROMAN_VALUES[ch]
+        if index + 1 < len(letters) and ROMAN_VALUES[letters[index + 1]] > value:
+            total -= value
+        else:
+            total += value
+    # Check it is written the proper way, so IC or VV is refused instead of guessed at.
+    if total < 1 or total > 3999 or to_roman(total) != letters:
+        raise ValueError("Those letters do not make a proper Roman numeral. Try a form like XIV or MCMXC.")
+    return total
+
+
+@app.route("/api/roman/convert", methods=["POST"])
+def api_roman_convert():
+    data = request.get_json(silent=True) or {}
+    mode = str(data.get("mode") or "to_roman")
+    try:
+        if mode == "from_roman":
+            number = from_roman(str(data.get("roman") or ""))
+            return _json({"ok": True, "text": "%s is %d." % (str(data.get("roman")).strip().upper(), number)})
+        raw = str(data.get("number") or "").strip().replace(",", "").replace(" ", "")
+        if not re.fullmatch(r"\d{1,4}", raw):
+            raise ValueError("Type a whole number from 1 to 3999.")
+        roman = to_roman(int(raw))
+        return _json({"ok": True, "text": "%d is %s." % (int(raw), roman)})
+    except ValueError as exc:
+        return _json({"ok": False, "message": str(exc)}, 400)
+
+
+def roman_page(settings):
+    body = ['<h2>Roman numerals</h2>', tool_tabs(settings, 'roman'),
+            '<section class="aj-card">',
+            _status('rn-status'),
+            '<div class="aj-field"><label for="rn-number">A number from 1 to 3999</label>'
+            '<input id="rn-number" type="text" inputmode="numeric" autocomplete="off" placeholder="2026"></div>',
+            '<p><button class="aj-btn aj-play" type="button" id="rn-to">Show it in Roman numerals</button></p>',
+            '<p class="aj-tool-readout" id="rn-out" aria-live="polite"></p>',
+            '</section>',
+            '<section class="aj-card"><h2 class="aj-sec">The other way round</h2>',
+            _status('rn-status2'),
+            '<div class="aj-field"><label for="rn-roman">A Roman numeral</label>'
+            '<input id="rn-roman" type="text" autocomplete="off" placeholder="MCMXC"></div>',
+            '<p><button class="aj-btn aj-play" type="button" id="rn-from">Show it as a number</button></p>',
+            '<p class="aj-tool-readout" id="rn-out2" aria-live="polite"></p>',
+            '<p class="aj-hint">Only the proper forms are accepted. IV is four, but IC is not a Roman numeral, '
+            'so it is refused rather than guessed at.</p>',
+            '</section>']
+    return start_page(settings, 'roman', 'Roman numerals') + ''.join(body) + finish_page(ROMAN_JS)
+
+
+ROMAN_JS = r"""
+(function(){
+  function val(id){ var el=document.getElementById(id); return el?el.value:''; }
+  function ask(payload,outId,statusId){
+    var status=document.getElementById(statusId);
+    if(status) status.textContent='Working it out.';
+    fetch('/api/roman/convert',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+      .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
+      .then(function(res){
+        var out=document.getElementById(outId);
+        if(!res.ok || !res.d.ok){ if(out) out.textContent='';
+          if(status) status.textContent=(res.d && res.d.message) ? res.d.message : 'That could not be worked out.'; return; }
+        if(out) out.textContent=res.d.text;
+        if(status) status.textContent=res.d.text;
+      })
+      .catch(function(){ if(status) status.textContent='The site could not answer just now. Check the connection and try again.'; });
+  }
+  var to=document.getElementById('rn-to'), from=document.getElementById('rn-from');
+  if(to) to.addEventListener('click',function(){ ask({mode:'to_roman',number:val('rn-number')},'rn-out','rn-status'); });
+  if(from) from.addEventListener('click',function(){ ask({mode:'from_roman',roman:val('rn-roman')},'rn-out2','rn-status2'); });
+})();
+"""
+
+
 @app.route("/tools/words")
 def tools_words():
     return view_page(words_page)
@@ -17444,6 +17545,11 @@ def dates_tool():
 @app.route("/tools/spell")
 def spell_tool():
     return view_page(spell_page)
+
+
+@app.route("/tools/roman")
+def tools_roman():
+    return view_page(roman_page)
 
 
 @app.route("/tools/price")
@@ -21765,7 +21871,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

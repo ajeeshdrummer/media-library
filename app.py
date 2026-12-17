@@ -17261,8 +17261,8 @@ CLOCK_JS = r"""
   var read=document.getElementById('clock-read');
   function say(t){ if(status) status.textContent=t; }
   function parts(zone){
-    var f=new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',
-      weekday:'long',day:'numeric',month:'long',hour12:false});
+    var f=new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'numeric',minute:'2-digit',
+      weekday:'long',day:'numeric',month:'long',hour12:true});
     var out={};
     f.formatToParts(new Date()).forEach(function(p){ out[p.type]=p.value; });
     return out;
@@ -17285,7 +17285,7 @@ CLOCK_JS = r"""
   function paint(){
     Array.prototype.forEach.call(list.querySelectorAll('[data-zone]'),function(row){
       var zone=row.getAttribute('data-zone'), p=parts(zone);
-      var time=(p.hour||'')+':'+(p.minute||'');
+      var time=(p.hour||'')+':'+(p.minute||'')+' '+((p.dayPeriod||'').toLowerCase());
       var cell=row.querySelector('.aj-clock-time'), gap=row.querySelector('.aj-clock-gap');
       if(cell) cell.textContent=time+', '+(p.weekday||'')+' '+(p.day||'')+' '+(p.month||'');
       if(gap) gap.textContent=gapWords(offsetMinutes(zone));

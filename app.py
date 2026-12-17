@@ -11714,6 +11714,7 @@ def books_page(settings):
             '<p class="aj-lead">' + esc(BOOKS_LEAD) + '</p>']
     page.append('<p id="book-source-notes" class="aj-note aj-music-empty"></p>')
     page.append('<p class="aj-note aj-music-status" id="book-status" role="status" aria-live="polite" aria-atomic="true"></p>')
+    page.append('<h2 class="aj-sec">Audiobooks</h2>')
     page.append('<ul id="book-list" class="aj-music-list" role="list" aria-label="Audiobooks"></ul>')
     page.append('<p id="book-progress" class="aj-visually-hidden" role="status" aria-live="polite" aria-atomic="true"></p>')
     page.append('<div id="book-next" aria-hidden="true" data-page="1"></div>')
@@ -13145,6 +13146,7 @@ def songs_page(settings):
                 '</div>')
     page.append('<p id="song-source-notes" class="aj-note aj-music-empty"></p>')
     page.append('<p class="aj-note aj-music-status" id="song-status" role="status" aria-live="polite" aria-atomic="true"></p>')
+    page.append('<h2 class="aj-sec">Songs</h2>')
     page.append('<ul id="song-list" class="aj-music-list" role="list" aria-label="Christian songs"></ul>')
     page.append('<p id="song-progress" class="aj-visually-hidden" role="status" aria-live="polite" aria-atomic="true"></p>')
     page.append('<div id="song-next" aria-hidden="true" data-cursor="0:0"></div>')
@@ -20925,6 +20927,7 @@ def rhythm_page(settings):
             '<div class="aj-field"><label for="rhythm-bpm">BPM</label>'
             '<select id="rhythm-bpm"></select></div>',
             '</section>',
+            '<h2 class="aj-sec">Rhythm tracks</h2>',
             '<ul class="aj-music-list" id="rhythm-list" role="list" aria-label="Rhythm tracks"></ul>',
             _status('rhythm-status'),
             '<noscript><p class="aj-note">This page needs JavaScript. Turn JavaScript on to use it.</p></noscript>']
@@ -21140,6 +21143,7 @@ def tones_page(settings):
             '<div class="aj-field"><label for="tone-category">Category</label>'
             '<select id="tone-category"></select></div>',
             '</section>',
+            '<h2 class="aj-sec">Sounds</h2>',
             '<ul class="aj-music-list" id="tone-list" role="list" aria-label="Sounds"></ul>',
             _status('tone-status'),
             '<noscript><p class="aj-note">This page needs JavaScript. Turn JavaScript on to use it.</p></noscript>']

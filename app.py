@@ -9880,6 +9880,17 @@ ABOUT_SECTIONS = (
     ('Getting in touch',
      'The link at the bottom of every page opens a short form. Problems, ideas and requests all go '
      'to the same place, and every message is read.'),
+    ('Using it with a screen reader',
+     'The first thing on every page is a "Skip to main content" link, so you do not have to hear the '
+     'navigation again on every visit. Each page has one main heading, then the sections under it, so '
+     'the heading list in the rotor gives you a map of the page: on the Tools page that is seven group '
+     'headings with the tools under them. When a tool works something out, it says the answer in a '
+     'status line that your screen reader reads out by itself, so you do not have to go looking for '
+     'it. Every button and box is a normal one with a real label, and the one you are on shows a thick '
+     'white ring. The clock in the header is hidden from the screen reader on purpose, because it '
+     'would interrupt you every second; the Read the time button next to it says the time once, in '
+     'words, when you press it. All the words are real text, never a picture of text, so your screen '
+     'reader can read them and your own text size and contrast settings work.'),
 )
 
 

@@ -14179,6 +14179,7 @@ TOOLS_INDEX = [
     ('price', '/tools/price', 'Which pack is cheaper'),
     ('roman', '/tools/roman', 'Roman numerals'),
     ('show', '/tools/show', 'Show a message'),
+    ('split', '/tools/split', 'Split a bill'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
     ('images', '/tools/images', 'Image tools'),
@@ -14227,6 +14228,7 @@ TOOL_BLURBS = {
     'price': 'Two packs, two prices, and which one is cheaper for the same amount.',
     'roman': 'Turns a number into Roman numerals and back, and refuses made-up ones.',
     'show': 'Types a message in very large letters so you can hand the phone to someone.',
+    'split': 'Shares a bill between people, with a tip, and says what to round each share to.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
     'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
@@ -17516,6 +17518,69 @@ ROMAN_JS = r"""
 
 
 
+# ---------------------------------------------------------------- split a bill
+def split_page(settings):
+    """Share a bill between people, with a tip, and say what to round each share to."""
+    body = ['<h2>Split a bill</h2>', tool_tabs(settings, 'split'),
+            '<section class="aj-card">',
+            _status('sp-status'),
+            '<div class="aj-two"><div class="aj-field"><label for="sp-total">The bill total</label>'
+            '<input id="sp-total" type="text" inputmode="decimal" placeholder="2400" autocomplete="off"></div>'
+            '<div class="aj-field"><label for="sp-people">How many people</label>'
+            '<input id="sp-people" type="text" inputmode="numeric" placeholder="4" autocomplete="off"></div></div>',
+            '<div class="aj-field"><label for="sp-tip">Tip</label>'
+            '<select id="sp-tip"><option value="0">No tip</option><option value="5">5 percent</option>'
+            '<option value="10" selected>10 percent</option><option value="15">15 percent</option>'
+            '<option value="20">20 percent</option></select></div>',
+            '<p><button class="aj-btn aj-play" type="button" id="sp-go">Work it out</button></p>',
+            '<p class="aj-tool-readout" id="sp-out" aria-live="polite"></p>',
+            '<p class="aj-hint">Works in whatever currency the bill is in. Nothing is sent anywhere.</p>',
+            '</section>']
+    return start_page(settings, 'split', 'Split a bill') + ''.join(body) + finish_page(SPLIT_JS)
+
+
+SPLIT_JS = r"""
+(function(){
+  var total=document.getElementById('sp-total'), people=document.getElementById('sp-people');
+  var tip=document.getElementById('sp-tip'), out=document.getElementById('sp-out');
+  var status=document.getElementById('sp-status');
+  if(!total) return;
+  function say(t){ if(status) status.textContent=t; }
+  function money(n){
+    var parts=n.toFixed(2).split('.');
+    var whole=parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return whole+'.'+parts[1];
+  }
+  function roundTo(n, step){ return Math.ceil(n/step-0.0000001)*step; }
+  function work(){
+    var t=parseFloat((total.value||'').replace(/[^0-9.]/g,''));
+    var p=parseInt((people.value||'').replace(/[^0-9]/g,''),10);
+    var pct=parseFloat(tip.value||'0');
+    if(!isFinite(t)||t<=0){ say('Type the bill total first.'); out.textContent=''; total.focus(); return; }
+    if(!isFinite(p)||p<1){ say('Say how many people are sharing.'); out.textContent=''; people.focus(); return; }
+    var tipAmount=t*pct/100, grand=t+tipAmount, each=grand/p;
+    var lines=[];
+    lines.push('Bill '+money(t)+(pct>0?' plus a '+pct+' percent tip of '+money(tipAmount):' with no tip')+'.');
+    lines.push('That comes to '+money(grand)+' in all.');
+    lines.push(p===1?'One person pays all of it: '+money(grand)+'.'
+                    :'Each of the '+p+' people pays '+money(each)+'.');
+    if(p>1){
+      var r10=roundTo(each,10), r100=roundTo(each,100);
+      if(r10-each>0.004) lines.push('Rounded up to the nearest 10, each pays '+money(r10)+', which leaves '+money(r10*p-grand)+' spare.');
+      if(r100-each>0.004 && Math.abs(r100-r10)>0.004) lines.push('Rounded up to the nearest 100, each pays '+money(r100)+'.');
+    }
+    out.textContent=lines.join(' ');
+    say('Done. '+(p===1?'One person pays '+money(grand)+'.':'Each person pays '+money(each)+'.'));
+  }
+  document.getElementById('sp-go').addEventListener('click',work);
+  [total,people].forEach(function(el){
+    el.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); work(); } });
+  });
+  tip.addEventListener('change',function(){ if(out.textContent) work(); });
+})();
+"""
+
+
 # ---------------------------------------------------------------- show a message
 def show_page(settings):
     """Type a message and hand the phone over: the words fill the screen in large letters."""
@@ -17628,6 +17693,11 @@ def dates_tool():
 @app.route("/tools/spell")
 def spell_tool():
     return view_page(spell_page)
+
+
+@app.route("/tools/split")
+def tools_split():
+    return view_page(split_page)
 
 
 @app.route("/tools/show")
@@ -21959,7 +22029,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

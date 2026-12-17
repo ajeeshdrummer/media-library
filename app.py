@@ -14191,6 +14191,7 @@ TOOLS_INDEX = [
     ('malayalam', '/tools/malayalam', 'Malayalam in English letters'),
     ('landing', '/tools/landing', 'What time where you land'),
     ('setlist', '/tools/setlist', 'Set list running time'),
+    ('saving', '/tools/saving', 'How long to save for it'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
     ('images', '/tools/images', 'Image tools'),
@@ -14244,6 +14245,7 @@ TOOL_BLURBS = {
     'malayalam': 'Shows Malayalam words in English letters, the way they sound.',
     'landing': 'Works out the local time where you land, from the time you leave and the flight time.',
     'setlist': 'Adds up a running order and says what time each song starts and when the set ends.',
+    'saving': 'Says how many months of putting money by it takes to reach a price, and when that lands.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
     'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
@@ -14270,7 +14272,7 @@ TOOL_BLURBS = {
 TOOL_GROUPS = (
     ('Time and dates', ('timer', 'clock', 'dates', 'landing', 'setlist')),
     ('Words and numbers', ('words', 'numbers', 'spell', 'text', 'roman')),
-    ('Money and bills', ('percent', 'money', 'price', 'split')),
+    ('Money and bills', ('percent', 'money', 'price', 'split', 'saving')),
     ('Everyday helpers', ('calculator', 'notes', 'password', 'pick', 'show', 'convert')),
     ('Photos, sound and files', ('images', 'pdf', 'qr', 'story', 'audiocut', 'denoise', 'recorder', 'decibel', 'tap')),
     ('Reading and getting around', ('braille', 'contrast', 'currency', 'dictate', 'malayalam')),
@@ -17613,6 +17615,67 @@ LANDING_ZONES = (
 )
 
 
+# ---------------------------------------------------------------- how long to save for it
+def saving_page(settings):
+    """How many months of putting money by it takes to reach a price."""
+    body = ['<h2>How long to save for it</h2>', tool_tabs(settings, 'saving'),
+            '<section class="aj-card">',
+            _status('sv-status'),
+            '<div class="aj-two"><div class="aj-field"><label for="sv-cost">What it costs</label>'
+            '<input id="sv-cost" type="text" inputmode="decimal" placeholder="24000" autocomplete="off"></div>'
+            '<div class="aj-field"><label for="sv-have">What you have saved already</label>'
+            '<input id="sv-have" type="text" inputmode="decimal" placeholder="0" autocomplete="off"></div></div>',
+            '<div class="aj-field"><label for="sv-month">What you can put by each month</label>'
+            '<input id="sv-month" type="text" inputmode="decimal" placeholder="3000" autocomplete="off"></div>',
+            '<p><button class="aj-btn aj-play" type="button" id="sv-go">Work out how long</button></p>',
+            '<p class="aj-tool-readout" id="sv-out"></p>',
+            '<p class="aj-split-note" id="sv-note"></p>',
+            '<p class="aj-hint">No interest is counted, so if the money is in an account that pays interest you will '
+            'get there a little sooner. Works in whatever currency you use. Nothing is sent anywhere.</p>',
+            '</section>']
+    return start_page(settings, 'saving', 'How long to save for it') + ''.join(body) + finish_page(SAVING_JS)
+
+
+SAVING_JS = r"""
+(function(){
+  var cost=document.getElementById('sv-cost'), have=document.getElementById('sv-have');
+  var month=document.getElementById('sv-month'), out=document.getElementById('sv-out');
+  var note=document.getElementById('sv-note'), status=document.getElementById('sv-status');
+  if(!cost) return;
+  function say(t){ if(status) status.textContent=t; }
+  function money(n){
+    var parts=n.toFixed(2).split('.');
+    var whole=parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return (parts[1]==='00')? whole : whole+'.'+parts[1];
+  }
+  function num(el){ var v=parseFloat((el.value||'').replace(/[^0-9.]/g,'')); return isFinite(v)? v : NaN; }
+  function work(){
+    var c=num(cost), h=num(have)||0, m=num(month);
+    if(!isFinite(c)||c<=0){ say('Type what it costs first.'); out.textContent=''; note.textContent=''; cost.focus(); return; }
+    if(!isFinite(m)||m<=0){ say('Type what you can put by each month.'); out.textContent=''; note.textContent=''; month.focus(); return; }
+    var left=c-h;
+    if(left<=0){
+      out.textContent='Nothing to save';
+      note.textContent='You already have '+money(h)+' saved, which covers the '+money(c)+'.';
+      say('You already have enough saved for it.');
+      return;
+    }
+    var months=Math.ceil(left/m);
+    var when=new Date();
+    when.setMonth(when.getMonth()+months);
+    var label=new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric'}).format(when);
+    out.textContent=months+(months===1?' month':' months');
+    note.textContent='You need '+money(left)+' more. At '+money(m)+' a month that is '+months
+      +(months===1?' month':' months')+', so around '+label+'. You will have put in '+money(months*m)
+      +' by then, which is '+money(months*m-left)+' over the price.';
+    say('About '+months+(months===1?' month':' months')+', around '+label+'.');
+  }
+  document.getElementById('sv-go').addEventListener('click',work);
+  [cost,have,month].forEach(function(el){ el.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); work(); } }); });
+})();
+"""
+
+
 # ---------------------------------------------------------------- set list running time
 def setlist_page(settings):
     """Work out when each song starts and when the set ends, from the running order and song lengths."""
@@ -18095,6 +18158,11 @@ def dates_tool():
 @app.route("/tools/spell")
 def spell_tool():
     return view_page(spell_page)
+
+
+@app.route("/tools/saving")
+def tools_saving():
+    return view_page(saving_page)
 
 
 @app.route("/tools/setlist")
@@ -22451,7 +22519,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/landing', '/tools/setlist',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/landing', '/tools/setlist', '/tools/saving',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

@@ -14185,6 +14185,7 @@ TOOLS_INDEX = [
     ('show', '/tools/show', 'Show a message'),
     ('split', '/tools/split', 'Split a bill'),
     ('pick', '/tools/pick', 'Pick one'),
+    ('malayalam', '/tools/malayalam', 'Malayalam in English letters'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
     ('images', '/tools/images', 'Image tools'),
@@ -14235,6 +14236,7 @@ TOOL_BLURBS = {
     'show': 'Types a message in very large letters so you can hand the phone to someone.',
     'split': 'Shares a bill between people, with a tip, and says what to round each share to.',
     'pick': 'Picks one from a list, and flips a coin or rolls a dice.',
+    'malayalam': 'Shows Malayalam words in English letters, the way they sound.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
     'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
@@ -14264,7 +14266,7 @@ TOOL_GROUPS = (
     ('Money and bills', ('percent', 'money', 'price', 'split')),
     ('Everyday helpers', ('calculator', 'notes', 'password', 'pick', 'show', 'convert')),
     ('Photos, sound and files', ('images', 'pdf', 'qr', 'story', 'audiocut', 'denoise', 'recorder', 'decibel', 'tap')),
-    ('Reading and getting around', ('braille', 'contrast', 'currency', 'dictate')),
+    ('Reading and getting around', ('braille', 'contrast', 'currency', 'dictate', 'malayalam')),
     ('Other tools', ('tempmail', 'sos')),
 )
 
@@ -17556,6 +17558,81 @@ ROMAN_JS = r"""
 
 
 
+# ---------------------------------------------------------------- Malayalam in English letters
+def malayalam_page(settings):
+    """Read Malayalam script back in English letters, so it can be sounded out."""
+    body = ['<h2>Malayalam in English letters</h2>', tool_tabs(settings, 'malayalam'),
+            '<section class="aj-card">',
+            _status('ml-status'),
+            '<div class="aj-field"><label for="ml-text">The Malayalam text</label>'
+            '<textarea id="ml-text" rows="4" aria-describedby="ml-help" placeholder="മലയാളം"></textarea></div>',
+            '<p class="aj-hint" id="ml-help">Paste or type Malayalam and it shows the same words in English letters, '
+            'the way they sound. It is a reading aid, not a translation: the words stay Malayalam. Nothing is sent '
+            'anywhere.</p>',
+            '<p><button class="aj-btn aj-play" type="button" id="ml-go">Show it in English letters</button></p>',
+            '<p class="aj-split-note" id="ml-out"></p>',
+            '</section>']
+    return start_page(settings, 'malayalam', 'Malayalam in English letters') + ''.join(body) + finish_page(MALAYALAM_JS)
+
+
+MALAYALAM_JS = r"""
+(function(){
+  var box=document.getElementById('ml-text'), out=document.getElementById('ml-out');
+  var status=document.getElementById('ml-status');
+  if(!box) return;
+  var VOWELS={'അ':'a','ആ':'aa','ഇ':'i','ഈ':'ee','ഉ':'u','ഊ':'oo','ഋ':'ru','എ':'e','ഏ':'e','ഐ':'ai','ഒ':'o','ഓ':'o','ഔ':'au'};
+  var CONS={'ക':'k','ഖ':'kh','ഗ':'g','ഘ':'gh','ങ':'ng','ച':'ch','ഛ':'chh','ജ':'j','ഝ':'jh','ഞ':'ny',
+            'ട':'t','ഠ':'th','ഡ':'d','ഢ':'dh','ണ':'n','ത':'th','ഥ':'th','ദ':'d','ധ':'dh','ന':'n',
+            'പ':'p','ഫ':'ph','ബ':'b','ഭ':'bh','മ':'m','യ':'y','ര':'r','ല':'l','വ':'v',
+            'ശ':'sh','ഷ':'sh','സ':'s','ഹ':'h','ള':'l','ഴ':'zh','റ':'r'};
+  var SIGNS={'ാ':'aa','ി':'i','ീ':'ee','ു':'u','ൂ':'oo','ൃ':'ru','െ':'e','േ':'e','ൈ':'ai','ൊ':'o','ോ':'o','ൌ':'au','ൗ':'au'};
+  var CHILLU={'ൻ':'n','ൺ':'n','ർ':'r','ൽ':'l','ൾ':'l','ൿ':'k','ൔ':'m','ൕ':'y','ൖ':'l'};
+  var OTHER={'ം':'m','ഃ':'h','ഁ':'h'};
+  var DIGITS={'൦':'0','൧':'1','൨':'2','൩':'3','൪':'4','൫':'5','൬':'6','൭':'7','൮':'8','൯':'9'};
+  function say(t){ if(status) status.textContent=t; }
+  var VOICE={'p':'b','t':'d','k':'g','ch':'j','th':'d','ph':'b'};
+  var NASAL={'ങ':1,'ഞ':1,'ണ':1,'ന':1,'മ':1,'ൻ':1,'ൺ':1};
+  function read(text){
+    var res='', i=0, ch, next, base, lastNasal=false;
+    while(i<text.length){
+      ch=text.charAt(i); next=text.charAt(i+1);
+      if(VOWELS[ch]!==undefined){ res+=VOWELS[ch]; lastNasal=false; i++; continue; }
+      if(CONS[ch]!==undefined){
+        base=CONS[ch];
+        // A p, t or k straight after a nasal is said as b, d or g: അമ്പലം is ambalam.
+        if(lastNasal && VOICE[base]!==undefined){ base=VOICE[base]; }
+        lastNasal = NASAL[ch]===1;
+        if(next==='\u0D4D'){ res+=base; i+=2; continue; }
+        if(SIGNS[next]!==undefined){ res+=base+SIGNS[next]; lastNasal=false; i+=2; continue; }
+        res+=base+'a'; lastNasal=false; i++; continue;
+      }
+      if(CHILLU[ch]!==undefined){ res+=CHILLU[ch]; lastNasal=NASAL[ch]===1; i++; continue; }
+      if(ch==='\u0D02'){
+        // The dot above the line is an "m" sound, but before a k or g it is said "ng".
+        var velar=(next==='\u0D15'||next==='\u0D16'||next==='\u0D17'||next==='\u0D18'||next==='\u0D19');
+        res+=velar?'n':'m';
+        lastNasal=true; i++; continue;
+      }
+      if(OTHER[ch]!==undefined){ res+=OTHER[ch]; lastNasal=false; i++; continue; }
+      if(DIGITS[ch]!==undefined){ res+=DIGITS[ch]; lastNasal=false; i++; continue; }
+      if(ch==='\u0D4D'){ i++; continue; }
+      res+=ch; lastNasal=false; i++;
+    }
+    return res;
+  }
+  function go(){
+    var text=box.value||'';
+    if(!text.trim()){ say('Type or paste some Malayalam first.'); out.textContent=''; box.focus(); return; }
+    var reading=read(text);
+    out.textContent=reading;
+    say('Here it is in English letters: '+reading);
+  }
+  document.getElementById('ml-go').addEventListener('click',go);
+  box.addEventListener('keydown',function(e){ if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){ e.preventDefault(); go(); } });
+})();
+"""
+
+
 # ---------------------------------------------------------------- pick one
 def pick_page(settings):
     """Pick one thing from a list, and flip a coin or roll a dice, without any fuss."""
@@ -17805,6 +17882,11 @@ def dates_tool():
 @app.route("/tools/spell")
 def spell_tool():
     return view_page(spell_page)
+
+
+@app.route("/tools/malayalam")
+def tools_malayalam():
+    return view_page(malayalam_page)
 
 
 @app.route("/tools/pick")
@@ -22146,7 +22228,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

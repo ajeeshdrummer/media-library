@@ -14175,6 +14175,7 @@ TOOLS_INDEX = [
     ('notes', '/tools/notes', 'Scratch pad'),
     ('calculator', '/tools/calculator', 'Calculator'),
     ('clock', '/tools/clock', 'Time in other places'),
+    ('price', '/tools/price', 'Which pack is cheaper'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
     ('images', '/tools/images', 'Image tools'),
@@ -14220,6 +14221,7 @@ TOOL_BLURBS = {
     'notes': 'A pad that keeps what you type on this phone, and can copy it or save it as a text file.',
     'calculator': 'A big keypad calculator that says every answer aloud, and works from the keyboard too.',
     'clock': 'The time now in twelve places, with how far ahead or behind you each one is.',
+    'price': 'Two packs, two prices, and which one is cheaper for the same amount.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
     'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
@@ -17312,6 +17314,103 @@ CLOCK_JS = r"""
 """
 
 
+
+# ---------------------------------------------------------------- which pack is cheaper
+PRICE_UNITS = (("g", "grams", 1.0), ("kg", "kilograms", 1000.0),
+               ("ml", "millilitres", 1.0), ("l", "litres", 1000.0),
+               ("piece", "pieces", 1.0))
+
+
+@app.route("/api/price/compare", methods=["POST"])
+def api_price_compare():
+    data = request.get_json(silent=True) or {}
+    try:
+        unit_key = str(data.get("unit") or "g")
+        unit = next((row for row in PRICE_UNITS if row[0] == unit_key), None)
+        if not unit:
+            return _json({"ok": False, "message": "Choose what the pack is measured in."}, 400)
+        _key, unit_name, factor = unit
+        packs = []
+        for name in ("a", "b"):
+            price = _amount(data.get(name + "_price"), "the price of pack " + name.upper())
+            size = _amount(data.get(name + "_size"), "the size of pack " + name.upper())
+            if price < 0:
+                return _json({"ok": False, "message": "A price cannot be negative."}, 400)
+            if size <= 0:
+                return _json({"ok": False, "message": "A pack size must be more than zero."}, 400)
+            packs.append((name.upper(), price, size * factor))
+        # A piece is compared one for one; everything else is compared per hundred.
+        per = 1.0 if unit_key == "piece" else 100.0
+        rates = [price / size * per for _name, price, size in packs]
+        a, b = rates
+        # The rate is always per hundred of the small unit, whatever was typed in.
+        base_name = "piece" if unit_key == "piece" else ("grams" if unit_key in ("g", "kg") else "millilitres")
+        if abs(a - b) < 1e-9:
+            same = "Both packs cost the same: %s per %s %s." % (
+                _rupees(a), "" if unit_key == "piece" else _rupees(per), base_name)
+            return _json({"ok": True, "text": same.replace("  ", " ")})
+        cheaper = "A" if a < b else "B"
+        dearer = "B" if cheaper == "A" else "A"
+        low, high = min(a, b), max(a, b)
+        share = (high - low) / high * 100.0
+        label = "per %s" % (base_name if unit_key == "piece" else _rupees(per) + " " + base_name)
+        text = ("Pack %s is cheaper: %s %s against %s %s for pack %s, which is %.1f%% more."
+                % (cheaper, _rupees(low), label, _rupees(high), label, dearer, share))
+        return _json({"ok": True, "text": text, "cheaper": cheaper})
+    except ValueError as exc:
+        return _json({"ok": False, "message": str(exc)}, 400)
+
+
+def price_page(settings):
+    units = "".join('<option value="%s"%s>%s</option>' % (key, " selected" if key == "g" else "", name)
+                    for key, name, _factor in PRICE_UNITS)
+    body = ['<h2>Which pack is cheaper</h2>', tool_tabs(settings, 'price'),
+            '<section class="aj-card">',
+            _status('pc2-status'),
+            '<div class="aj-field"><label for="pc2-unit">What the packs are measured in</label>'
+            '<select id="pc2-unit">' + units + '</select></div>',
+            '<div class="aj-two"><div class="aj-field"><label for="pc2-a-price">Pack A price in rupees</label>'
+            '<input id="pc2-a-price" type="text" inputmode="decimal" autocomplete="off"></div>'
+            '<div class="aj-field"><label for="pc2-a-size">Pack A size</label>'
+            '<input id="pc2-a-size" type="text" inputmode="decimal" autocomplete="off"></div></div>',
+            '<div class="aj-two"><div class="aj-field"><label for="pc2-b-price">Pack B price in rupees</label>'
+            '<input id="pc2-b-price" type="text" inputmode="decimal" autocomplete="off"></div>'
+            '<div class="aj-field"><label for="pc2-b-size">Pack B size</label>'
+            '<input id="pc2-b-size" type="text" inputmode="decimal" autocomplete="off"></div></div>',
+            '<p><button class="aj-btn aj-play" type="button" id="pc2-compare">Which is cheaper</button></p>',
+            '<p class="aj-tool-readout" id="pc2-out" aria-live="polite"></p>',
+            '<p class="aj-hint">Both packs are worked out at the same rate, so the comparison is fair: '
+            'grams and kilograms, or millilitres and litres, are converted first. Pieces are compared one '
+            'against one.</p>',
+            '</section>']
+    return start_page(settings, 'price', 'Which pack is cheaper') + ''.join(body) + finish_page(PRICE_JS)
+
+
+PRICE_JS = r"""
+(function(){
+  var status=document.getElementById('pc2-status'), out=document.getElementById('pc2-out');
+  var btn=document.getElementById('pc2-compare');
+  if(!btn) return;
+  function val(id){ var el=document.getElementById(id); return el?el.value:''; }
+  function say(t){ if(status) status.textContent=t; }
+  btn.addEventListener('click',function(){
+    say('Working it out.');
+    fetch('/api/price/compare',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({unit:val('pc2-unit'),a_price:val('pc2-a-price'),a_size:val('pc2-a-size'),
+                           b_price:val('pc2-b-price'),b_size:val('pc2-b-size')})})
+      .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
+      .then(function(res){
+        if(!res.ok || !res.d.ok){ out.textContent='';
+          say((res.d && res.d.message) ? res.d.message : 'That could not be worked out. Try again.'); return; }
+        out.textContent=res.d.text;
+        say(res.d.text);
+      })
+      .catch(function(){ say('The site could not answer just now. Check the connection and try again.'); });
+  });
+})();
+"""
+
+
 @app.route("/tools/words")
 def tools_words():
     return view_page(words_page)
@@ -17345,6 +17444,11 @@ def dates_tool():
 @app.route("/tools/spell")
 def spell_tool():
     return view_page(spell_page)
+
+
+@app.route("/tools/price")
+def tools_price():
+    return view_page(price_page)
 
 
 @app.route("/tools/clock")
@@ -21661,7 +21765,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

@@ -8203,6 +8203,7 @@ h3{font-size:1rem;margin:14px 0 0;color:var(--text-muted)}
 .aj-clock-place{font-weight:700;flex:1 1 40%}
 .aj-clock-time{flex:1 1 55%}
 .aj-clock-gap{flex:1 1 100%;color:var(--text-muted);font-size:.95rem}
+input[type="date"],input[type="time"]{min-height:48px}
 .aj-tool-name{margin:18px 0 6px;font-size:1.2rem;font-weight:700;color:var(--text)}
 .aj-jump a{display:inline-block;min-height:48px;padding:10px 12px;margin:0 6px 6px 0;border:2px solid var(--line);border-radius:12px;color:var(--text);text-decoration:none;font-size:.95rem;line-height:1.4}
 .aj-jump a:focus-visible{outline:4px solid var(--accent);outline-offset:2px}

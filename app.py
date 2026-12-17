@@ -9708,7 +9708,7 @@ def home_cards_html(settings):
         for title, line, href in cards) + '</div>')
 
 
-def landing_page(settings):
+def home_page(settings):
     built = ''.join('<p>' + esc(text) + '</p>' for text in HOME_BUILT)
     intro = ('<div class="aj-home-copy"><p>' + esc(HOME_INTRO_NAME) + '</p>'
              '<p>' + esc(HOME_INTRO_INVITE) + '</p></div>')
@@ -15801,7 +15801,7 @@ def view_page(render):
 
 @app.route("/")
 def home():
-    return view_page(landing_page)
+    return view_page(home_page)
 
 
 

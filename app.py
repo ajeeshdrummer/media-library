@@ -14193,6 +14193,7 @@ TOOLS_INDEX = [
     ('split', '/tools/split', 'Split a bill'),
     ('pick', '/tools/pick', 'Pick one'),
     ('malayalam', '/tools/malayalam', 'Malayalam in English letters'),
+    ('kannada', '/tools/kannada', 'Kannada in English letters'),
     ('landing', '/tools/landing', 'What time where you land'),
     ('setlist', '/tools/setlist', 'Set list running time'),
     ('saving', '/tools/saving', 'How long to save for it'),
@@ -14248,6 +14249,7 @@ TOOL_BLURBS = {
     'split': 'Shares a bill between people, with a tip, and says what to round each share to.',
     'pick': 'Picks one from a list, and flips a coin or rolls a dice.',
     'malayalam': 'Shows Malayalam words in English letters, the way they sound.',
+    'kannada': 'Shows Kannada words in English letters, the way they sound.',
     'landing': 'Works out the local time where you land, from the time you leave and the flight time.',
     'setlist': 'Adds up a running order and says what time each song starts and when the set ends.',
     'saving': 'Says how many months of putting money by it takes to reach a price, and when that lands.',
@@ -14281,7 +14283,7 @@ TOOL_GROUPS = (
     ('Money and bills', ('percent', 'money', 'price', 'split', 'saving')),
     ('Everyday helpers', ('calculator', 'notes', 'password', 'pick', 'show', 'convert')),
     ('Photos, sound and files', ('images', 'pdf', 'qr', 'story', 'audiocut', 'denoise', 'recorder', 'decibel', 'tap')),
-    ('Reading and getting around', ('braille', 'contrast', 'currency', 'dictate', 'malayalam', 'ladder')),
+    ('Reading and getting around', ('braille', 'contrast', 'currency', 'dictate', 'malayalam', 'kannada', 'ladder')),
     ('Other tools', ('tempmail', 'sos')),
 )
 
@@ -17908,6 +17910,81 @@ LANDING_JS = r"""
 """
 
 
+# ---------------------------------------------------------------- Kannada in English letters
+def kannada_page(settings):
+    """Read Kannada script back in English letters, so signs in Bengaluru can be sounded out."""
+    body = ['<h2>Kannada in English letters</h2>', tool_tabs(settings, 'kannada'),
+            '<section class="aj-card">',
+            _status('kn-status'),
+            '<div class="aj-field"><label for="kn-text">The Kannada text</label>'
+            '<textarea id="kn-text" rows="4" aria-describedby="kn-help" placeholder="ಕನ್ನಡ"></textarea></div>',
+            '<p class="aj-hint" id="kn-help">Paste or type Kannada and it shows the same words in English letters, '
+            'the way they sound. It is a reading aid, not a translation: the words stay Kannada. Nothing is sent '
+            'anywhere.</p>',
+            '<p><button class="aj-btn aj-play" type="button" id="kn-go">Show it in English letters</button></p>',
+            '<p class="aj-split-note" id="kn-out"></p>',
+            '</section>']
+    return start_page(settings, 'kannada', 'Kannada in English letters') + ''.join(body) + finish_page(KANNADA_JS)
+
+
+KANNADA_JS = r"""
+(function(){
+  var box=document.getElementById('kn-text'), out=document.getElementById('kn-out');
+  var status=document.getElementById('kn-status');
+  if(!box) return;
+  var VOWELS={'\u0C85':'a','\u0C86':'aa','\u0C87':'i','\u0C88':'ee','\u0C89':'u','\u0C8A':'oo','\u0C8B':'ru',
+              '\u0C8E':'e','\u0C8F':'e','\u0C90':'ai','\u0C92':'o','\u0C93':'o','\u0C94':'au'};
+  var CONS={'\u0C95':'k','\u0C96':'kh','\u0C97':'g','\u0C98':'gh','\u0C99':'ng','\u0C9A':'ch','\u0C9B':'chh',
+            '\u0C9C':'j','\u0C9D':'jh','\u0C9E':'ny','\u0C9F':'t','\u0CA0':'th','\u0CA1':'d','\u0CA2':'dh',
+            '\u0CA3':'n','\u0CA4':'t','\u0CA5':'th','\u0CA6':'d','\u0CA7':'dh','\u0CA8':'n','\u0CAA':'p',
+            '\u0CAB':'ph','\u0CAC':'b','\u0CAD':'bh','\u0CAE':'m','\u0CAF':'y','\u0CB0':'r','\u0CB1':'r',
+            '\u0CB2':'l','\u0CB3':'l','\u0CB5':'v','\u0CB6':'sh','\u0CB7':'sh','\u0CB8':'s','\u0CB9':'h','\u0CDE':'l'};
+  var SIGNS={'\u0CBE':'aa','\u0CBF':'i','\u0CC0':'ee','\u0CC1':'u','\u0CC2':'oo','\u0CC3':'ru','\u0CC6':'e',
+             '\u0CC7':'e','\u0CC8':'ai','\u0CCA':'o','\u0CCB':'o','\u0CCC':'au'};
+  var DIGITS={'\u0CE6':'0','\u0CE7':'1','\u0CE8':'2','\u0CE9':'3','\u0CEA':'4','\u0CEB':'5','\u0CEC':'6','\u0CED':'7','\u0CEE':'8','\u0CEF':'9'};
+  var VOICE={'p':'b','t':'d','k':'g','ch':'j','th':'d','ph':'b'};
+  var NASAL={'\u0C99':1,'\u0C9E':1,'\u0CA3':1,'\u0CA8':1,'\u0CAE':1};
+  var LABIAL={'\u0CAA':1,'\u0CAB':1,'\u0CAC':1,'\u0CAD':1,'\u0CAE':1};
+  function say(t){ if(status) status.textContent=t; }
+  function read(text){
+    var res='', i=0, ch, next, base, lastNasal=false;
+    while(i<text.length){
+      ch=text.charAt(i); next=text.charAt(i+1);
+      if(VOWELS[ch]!==undefined){ res+=VOWELS[ch]; lastNasal=false; i++; continue; }
+      if(CONS[ch]!==undefined){
+        base=CONS[ch];
+        // A p, t or k straight after a nasal is said b, d or g.
+        if(lastNasal && VOICE[base]!==undefined){ base=VOICE[base]; }
+        lastNasal = NASAL[ch]===1;
+        if(next==='\u0CCD'){ res+=base; i+=2; continue; }
+        if(SIGNS[next]!==undefined){ res+=base+SIGNS[next]; lastNasal=false; i+=2; continue; }
+        res+=base+'a'; lastNasal=false; i++; continue;
+      }
+      if(ch==='\u0C82'){
+        // The dot above the line: m before a lip sound, n everywhere else, as in bengaluru.
+        res+= LABIAL[next] ? 'm' : 'n';
+        lastNasal=true; i++; continue;
+      }
+      if(ch==='\u0C83'){ res+='h'; lastNasal=false; i++; continue; }
+      if(DIGITS[ch]!==undefined){ res+=DIGITS[ch]; lastNasal=false; i++; continue; }
+      if(ch==='\u0CCD'){ i++; continue; }
+      res+=ch; lastNasal=false; i++;
+    }
+    return res;
+  }
+  function go(){
+    var text=box.value||'';
+    if(!text.trim()){ say('Type or paste some Kannada first.'); out.textContent=''; box.focus(); return; }
+    var reading=read(text);
+    out.textContent=reading;
+    say('Here it is in English letters: '+reading);
+  }
+  document.getElementById('kn-go').addEventListener('click',go);
+  box.addEventListener('keydown',function(e){ if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){ e.preventDefault(); go(); } });
+})();
+"""
+
+
 # ---------------------------------------------------------------- Malayalam in English letters
 def malayalam_page(settings):
     """Read Malayalam script back in English letters, so it can be sounded out."""
@@ -18252,6 +18329,11 @@ def tools_setlist():
 @app.route("/tools/landing")
 def tools_landing():
     return view_page(landing_time_page)
+
+
+@app.route("/tools/kannada")
+def tools_kannada():
+    return view_page(kannada_page)
 
 
 @app.route("/tools/malayalam")
@@ -22598,7 +22680,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/landing', '/tools/setlist', '/tools/saving', '/tools/ladder',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/kannada', '/tools/landing', '/tools/setlist', '/tools/saving', '/tools/ladder',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

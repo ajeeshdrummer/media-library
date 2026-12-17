@@ -8203,7 +8203,7 @@ h3{font-size:1rem;margin:14px 0 0;color:var(--text-muted)}
 .aj-clock-place{font-weight:700;flex:1 1 40%}
 .aj-clock-time{flex:1 1 55%}
 .aj-clock-gap{flex:1 1 100%;color:var(--text-muted);font-size:.95rem}
-.aj-show-text{margin:0 0 16px;font-weight:700;line-height:1.15;color:var(--text);text-align:center}
+.aj-show-text{margin:0 0 16px;font-weight:700;line-height:1.15;color:var(--text);text-align:center;overflow-wrap:break-word}
 .aj-text-actions .aj-btn{flex:1 1 45%;min-height:48px}
 .aj-nav{margin:0 0 18px}
 .aj-nav ul{list-style:none;margin:0;padding:0;display:flex;gap:12px;flex-wrap:wrap}

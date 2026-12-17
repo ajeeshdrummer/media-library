@@ -8203,6 +8203,7 @@ h3{font-size:1rem;margin:14px 0 0;color:var(--text-muted)}
 .aj-clock-place{font-weight:700;flex:1 1 40%}
 .aj-clock-time{flex:1 1 55%}
 .aj-clock-gap{flex:1 1 100%;color:var(--text-muted);font-size:.95rem}
+.aj-split-note{margin:0 0 12px;font-size:1.05rem;line-height:1.5;color:var(--text)}
 .aj-show-text{margin:0 0 16px;font-weight:700;line-height:1.15;color:var(--text);text-align:center;overflow-wrap:break-word}
 .aj-text-actions .aj-btn{flex:1 1 45%;min-height:48px}
 .aj-nav{margin:0 0 18px}
@@ -17533,7 +17534,8 @@ def split_page(settings):
             '<option value="10" selected>10 percent</option><option value="15">15 percent</option>'
             '<option value="20">20 percent</option></select></div>',
             '<p><button class="aj-btn aj-play" type="button" id="sp-go">Work it out</button></p>',
-            '<p class="aj-tool-readout" id="sp-out" aria-live="polite"></p>',
+            '<p class="aj-tool-readout" id="sp-out"></p>',
+            '<p class="aj-split-note" id="sp-note"></p>',
             '<p class="aj-hint">Works in whatever currency the bill is in. Nothing is sent anywhere.</p>',
             '</section>']
     return start_page(settings, 'split', 'Split a bill') + ''.join(body) + finish_page(SPLIT_JS)
@@ -17543,6 +17545,7 @@ SPLIT_JS = r"""
 (function(){
   var total=document.getElementById('sp-total'), people=document.getElementById('sp-people');
   var tip=document.getElementById('sp-tip'), out=document.getElementById('sp-out');
+  var note=document.getElementById('sp-note');
   var status=document.getElementById('sp-status');
   if(!total) return;
   function say(t){ if(status) status.textContent=t; }
@@ -17556,20 +17559,23 @@ SPLIT_JS = r"""
     var t=parseFloat((total.value||'').replace(/[^0-9.]/g,''));
     var p=parseInt((people.value||'').replace(/[^0-9]/g,''),10);
     var pct=parseFloat(tip.value||'0');
-    if(!isFinite(t)||t<=0){ say('Type the bill total first.'); out.textContent=''; total.focus(); return; }
-    if(!isFinite(p)||p<1){ say('Say how many people are sharing.'); out.textContent=''; people.focus(); return; }
+    if(!isFinite(t)||t<=0){ say('Type the bill total first.'); out.textContent=''; note.textContent=''; total.focus(); return; }
+    if(!isFinite(p)||p<1){ say('Say how many people are sharing.'); out.textContent=''; note.textContent=''; people.focus(); return; }
     var tipAmount=t*pct/100, grand=t+tipAmount, each=grand/p;
     var lines=[];
     lines.push('Bill '+money(t)+(pct>0?' plus a '+pct+' percent tip of '+money(tipAmount):' with no tip')+'.');
     lines.push('That comes to '+money(grand)+' in all.');
-    lines.push(p===1?'One person pays all of it: '+money(grand)+'.'
-                    :'Each of the '+p+' people pays '+money(each)+'.');
-    if(p>1){
+    if(p===1){
+      out.textContent=money(grand);
+      lines.push('One person pays all of it.');
+    } else {
+      out.textContent=money(each)+' each';
+      lines.push('Split between '+p+' people.');
       var r10=roundTo(each,10), r100=roundTo(each,100);
       if(r10-each>0.004) lines.push('Rounded up to the nearest 10, each pays '+money(r10)+', which leaves '+money(r10*p-grand)+' spare.');
       if(r100-each>0.004 && Math.abs(r100-r10)>0.004) lines.push('Rounded up to the nearest 100, each pays '+money(r100)+'.');
     }
-    out.textContent=lines.join(' ');
+    note.textContent=lines.join(' ');
     say('Done. '+(p===1?'One person pays '+money(grand)+'.':'Each person pays '+money(each)+'.'));
   }
   document.getElementById('sp-go').addEventListener('click',work);

@@ -8204,6 +8204,8 @@ h3{font-size:1rem;margin:14px 0 0;color:var(--text-muted)}
 .aj-clock-time{flex:1 1 55%}
 .aj-clock-gap{flex:1 1 100%;color:var(--text-muted);font-size:.95rem}
 input[type="date"],input[type="time"]{min-height:48px}
+.aj-setlist{margin:0;padding-left:22px;line-height:1.6}
+.aj-setlist li{margin:0 0 8px}
 .aj-tool-name{margin:18px 0 6px;font-size:1.2rem;font-weight:700;color:var(--text)}
 .aj-jump a{display:inline-block;min-height:48px;padding:10px 12px;margin:0 6px 6px 0;border:2px solid var(--line);border-radius:12px;color:var(--text);text-decoration:none;font-size:.95rem;line-height:1.4}
 .aj-jump a:focus-visible{outline:4px solid var(--accent);outline-offset:2px}
@@ -14188,6 +14190,7 @@ TOOLS_INDEX = [
     ('pick', '/tools/pick', 'Pick one'),
     ('malayalam', '/tools/malayalam', 'Malayalam in English letters'),
     ('landing', '/tools/landing', 'What time where you land'),
+    ('setlist', '/tools/setlist', 'Set list running time'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
     ('images', '/tools/images', 'Image tools'),
@@ -14240,6 +14243,7 @@ TOOL_BLURBS = {
     'pick': 'Picks one from a list, and flips a coin or rolls a dice.',
     'malayalam': 'Shows Malayalam words in English letters, the way they sound.',
     'landing': 'Works out the local time where you land, from the time you leave and the flight time.',
+    'setlist': 'Adds up a running order and says what time each song starts and when the set ends.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
     'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
@@ -14264,7 +14268,7 @@ TOOL_BLURBS = {
 # The Tools page groups its cards under these headings, in this order. A tool that is not
 # named in any group still appears, at the end, so nothing can go missing from the page.
 TOOL_GROUPS = (
-    ('Time and dates', ('timer', 'clock', 'dates', 'landing')),
+    ('Time and dates', ('timer', 'clock', 'dates', 'landing', 'setlist')),
     ('Words and numbers', ('words', 'numbers', 'spell', 'text', 'roman')),
     ('Money and bills', ('percent', 'money', 'price', 'split')),
     ('Everyday helpers', ('calculator', 'notes', 'password', 'pick', 'show', 'convert')),
@@ -17609,6 +17613,87 @@ LANDING_ZONES = (
 )
 
 
+# ---------------------------------------------------------------- set list running time
+def setlist_page(settings):
+    """Work out when each song starts and when the set ends, from the running order and song lengths."""
+    body = ['<h2>Set list running time</h2>', tool_tabs(settings, 'setlist'),
+            '<section class="aj-card">',
+            _status('sl-status'),
+            '<div class="aj-field"><label for="sl-list">The running order, one song on each line</label>'
+            '<textarea id="sl-list" rows="6" aria-describedby="sl-help" placeholder="Opening piece 4:20&#10;Krishna Nee 6:05&#10;Finale 3:40"></textarea></div>',
+            '<p class="aj-hint" id="sl-help">Put the length at the end of each line, like 4:20, and the song name in '
+            'front of it. A line with only a length works too. Nothing is sent anywhere.</p>',
+            '<div class="aj-two"><div class="aj-field"><label for="sl-start">We start at</label>'
+            '<input id="sl-start" type="time" value="19:00"></div>'
+            '<div class="aj-field"><label for="sl-gap">Seconds between songs</label>'
+            '<input id="sl-gap" type="text" inputmode="numeric" value="30" autocomplete="off"></div></div>',
+            '<p><button class="aj-btn aj-play" type="button" id="sl-go">Work out the running time</button></p>',
+            '<p class="aj-tool-readout" id="sl-out"></p>',
+            '<p class="aj-split-note" id="sl-note"></p>',
+            '</section>',
+            '<section class="aj-card" id="sl-stage" hidden><h2 class="aj-sec">When each one starts</h2>'
+            '<ol class="aj-setlist" id="sl-list-out"></ol></section>']
+    return start_page(settings, 'setlist', 'Set list running time') + ''.join(body) + finish_page(SETLIST_JS)
+
+
+SETLIST_JS = r"""
+(function(){
+  var list=document.getElementById('sl-list'), start=document.getElementById('sl-start');
+  var gap=document.getElementById('sl-gap'), out=document.getElementById('sl-out');
+  var note=document.getElementById('sl-note'), status=document.getElementById('sl-status');
+  var stage=document.getElementById('sl-stage'), order=document.getElementById('sl-list-out');
+  if(!list) return;
+  function say(t){ if(status) status.textContent=t; }
+  function clock(ms){
+    var d=new Date(ms), h=d.getHours(), m=d.getMinutes();
+    var ap=h<12?'am':'pm', hh=h%12; if(hh===0) hh=12;
+    return hh+':'+(m<10?'0':'')+m+' '+ap;
+  }
+  function lengthOf(line){
+    var m=line.match(/(\d{1,3})\s*[:.]\s*(\d{1,2})\s*$/);
+    if(m){ return {secs:(parseInt(m[1],10)*60)+parseInt(m[2],10), name:line.slice(0,m.index).replace(/[-\u2013,]+\s*$/,'').trim()}; }
+    m=line.match(/(\d{1,3})\s*(?:min|mins|minute|minutes)?\s*$/i);
+    if(m && /min|minute/i.test(line)){ return {secs:parseInt(m[1],10)*60, name:line.slice(0,m.index).replace(/[-\u2013,]+\s*$/,'').trim()}; }
+    return null;
+  }
+  function work(){
+    var lines=(list.value||'').split('\n'), songs=[], bad=[];
+    lines.forEach(function(line){
+      if(!line.trim()) return;
+      var got=lengthOf(line);
+      if(got && got.secs>0){ songs.push(got); } else { bad.push(line.trim()); }
+    });
+    if(!songs.length){ say('I could not find a length. Put the minutes and seconds at the end of each line, like 4:20.'); out.textContent=''; note.textContent=''; stage.hidden=true; return; }
+    var gapSecs=parseInt((gap.value||'0').replace(/[^0-9]/g,''),10); if(isNaN(gapSecs)) gapSecs=0;
+    var day=new Date(); var parts=(start.value||'19:00').split(':');
+    day.setHours(parseInt(parts[0],10)||0, parseInt(parts[1],10)||0, 0, 0);
+    var at=day.getTime(), total=0;
+    order.innerHTML='';
+    songs.forEach(function(song, i){
+      var li=document.createElement('li');
+      var label=(song.name? song.name+' - ':'Song '+(i+1)+' - ');
+      li.textContent=label+'starts '+clock(at)+', '+(Math.floor(song.secs/60))+':'+('0'+(song.secs%60)).slice(-2);
+      order.appendChild(li);
+      at += song.secs*1000;
+      total += song.secs;
+      if(i<songs.length-1) at += gapSecs*1000;
+    });
+    var mins=Math.floor(total/60), secs=total%60;
+    var endAt=at;
+    out.textContent=clock(endAt);
+    note.textContent='The music is '+mins+' minutes'+(secs? ' '+(secs<10?'0':'')+secs+' seconds':'')+' long, '
+      +'and with '+gapSecs+' seconds between songs the set finishes at '+clock(endAt)+'.'
+      +(bad.length? ' These lines had no length and were left out: '+bad.join('; ')+'.':'');
+    stage.hidden=false;
+    say('The set finishes at '+clock(endAt)+'. '+songs.length+' songs, '+mins+' minutes of music.');
+  }
+  document.getElementById('sl-go').addEventListener('click',work);
+  [start,gap].forEach(function(el){ el.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); work(); } }); });
+  list.addEventListener('keydown',function(e){ if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){ e.preventDefault(); work(); } });
+})();
+"""
+
+
 # ---------------------------------------------------------------- what time where you land
 def landing_time_page(settings):
     """Work out the local time where you land, from the time you leave and how long the flight takes."""
@@ -18010,6 +18095,11 @@ def dates_tool():
 @app.route("/tools/spell")
 def spell_tool():
     return view_page(spell_page)
+
+
+@app.route("/tools/setlist")
+def tools_setlist():
+    return view_page(setlist_page)
 
 
 @app.route("/tools/landing")
@@ -22361,7 +22451,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/landing',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/landing', '/tools/setlist',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

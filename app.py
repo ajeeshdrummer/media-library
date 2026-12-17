@@ -8195,6 +8195,9 @@ h3{font-size:1rem;margin:14px 0 0;color:var(--text-muted)}
    as an h3. The level is for the screen reader; the look stays the same. */
 .aj-card h2.aj-sec{font-size:1.05rem;margin:18px 0 8px;color:var(--accent)}
 .aj-text-actions{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 16px}
+.aj-calc-pad{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:0 0 16px}
+.aj-calc-key{min-height:64px;font-size:1.3rem;padding:0}
+.aj-calc-op{background:var(--surface-2);color:var(--text);border:2px solid var(--line-strong)}
 .aj-text-actions .aj-btn{flex:1 1 45%;min-height:48px}
 .aj-nav{margin:0 0 18px}
 .aj-nav ul{list-style:none;margin:0;padding:0;display:flex;gap:12px;flex-wrap:wrap}
@@ -14165,6 +14168,7 @@ TOOLS_INDEX = [
     ('percent', '/tools/percent', 'Percentage and GST'),
     ('money', '/tools/money', 'Interest and loans'),
     ('notes', '/tools/notes', 'Scratch pad'),
+    ('calculator', '/tools/calculator', 'Calculator'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
     ('images', '/tools/images', 'Image tools'),
@@ -14208,6 +14212,7 @@ TOOL_BLURBS = {
     'percent': 'Works out a percentage of an amount, the change between two numbers, and GST added or removed.',
     'money': 'Works out simple interest, compound interest and a monthly loan instalment.',
     'notes': 'A pad that keeps what you type on this phone, and can copy it or save it as a text file.',
+    'calculator': 'A big keypad calculator that says every answer aloud, and works from the keyboard too.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
     'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
@@ -17089,6 +17094,123 @@ NOTES_JS = r"""
 """
 
 
+
+# ---------------------------------------------------------------- calculator
+CALC_KEYS = (
+    ("7", "7", "seven"), ("8", "8", "eight"), ("9", "9", "nine"), ("/", "÷", "divide"),
+    ("4", "4", "four"), ("5", "5", "five"), ("6", "6", "six"), ("*", "×", "times"),
+    ("1", "1", "one"), ("2", "2", "two"), ("3", "3", "three"), ("-", "−", "minus"),
+    ("0", "0", "zero"), (".", ".", "point"), ("+", "+", "plus"), ("=", "=", "equals"),
+)
+
+
+def calculator_page(settings):
+    rows = []
+    for value, label, spoken in CALC_KEYS:
+        rows.append('<button class="aj-btn aj-calc-key' + (" aj-calc-op" if value in "+-*/=" else "")
+                    + '" type="button" data-key="' + esc(value) + '" aria-label="' + esc(spoken) + '">'
+                    + esc(label) + '</button>')
+    body = ['<h2>Calculator</h2>', tool_tabs(settings, 'calculator'),
+            '<section class="aj-card">',
+            _status('calc-status'),
+            '<p class="aj-tool-readout" id="calc-display" aria-hidden="true">0</p>',
+            '<div class="aj-calc-pad" role="group" aria-label="Calculator keys">' + "".join(rows) + '</div>',
+            '<div class="aj-two aj-actions">'
+            '<button class="aj-btn" type="button" id="calc-clear">Clear</button>'
+            '<button class="aj-btn" type="button" id="calc-back">Backspace</button></div>',
+            '<p class="aj-hint">The keys work with the keyboard too: the number keys, plus, minus, the star '
+            'for times, the slash for divide, Enter for equals, Backspace and Escape to clear. Every answer is '
+            'announced.</p>',
+            '</section>']
+    return start_page(settings, 'calculator', 'Calculator') + ''.join(body) + finish_page(CALC_JS)
+
+
+CALC_JS = r"""
+(function(){
+  var display=document.getElementById('calc-display'), status=document.getElementById('calc-status');
+  if(!display) return;
+  var entry='', tokens=[];
+  function say(t){ if(status) status.textContent=t; }
+  function spoken(n){ return String(n).replace('-','minus ').replace('.',' point '); }
+  function show(){
+    var text = entry || (tokens.length ? spoken(tokens[tokens.length-1]) : '0');
+    display.textContent = text;
+  }
+  function tokenText(){
+    return tokens.map(function(t){ return typeof t==='number'?spoken(t):(t==='*'?'times':t==='/'?'divide':t==='+'?'plus':'minus'); }).join(' ');
+  }
+  function evaluate(){
+    if(!tokens.length) throw 'empty';
+    var vals=[tokens[0]], ops=[], i;
+    for(i=1;i+1<tokens.length;i+=2){
+      var op=tokens[i], num=tokens[i+1];
+      if(op==='*'||op==='/'){
+        var a=vals.pop();
+        if(op==='/'&&num===0) throw 'zero';
+        vals.push(op==='*'?a*num:a/num);
+      } else { ops.push(op); vals.push(num); }
+    }
+    var result=vals[0];
+    for(var j=0;j<ops.length;j++){ result = ops[j]==='+' ? result+vals[j+1] : result-vals[j+1]; }
+    if(!isFinite(result)) throw 'zero';
+    return Math.round(result*1e10)/1e10;
+  }
+  function press(key){
+    if(key==='='){
+      if(entry!==''){ tokens.push(parseFloat(entry)); entry=''; }
+      if(!tokens.length){ say('Nothing to work out yet.'); return; }
+      if(tokens.length%2===0){ say('That sum is not finished. Type a number first.'); return; }
+      try{
+        var result=evaluate();
+        tokens=[result]; entry='';
+        show();
+        say('Equals '+spoken(result)+'.');
+      }catch(e){
+        tokens=[]; entry=''; show();
+        say(e==='zero' ? 'That cannot be worked out: it divides by zero.' : 'That sum is not finished. Type a number first.');
+      }
+      return;
+    }
+    if(key==='+'||key==='-'||key==='*'||key==='/'){
+      if(entry!==''){ tokens.push(parseFloat(entry)); entry=''; }
+      if(!tokens.length){ say('Type a number first.'); return; }
+      if(tokens.length%2===1){ tokens.push(key); }
+      else { tokens[tokens.length-1]=key; }
+      show();
+      say(tokenText()+' ');
+      return;
+    }
+    if(key==='.'){ if(entry.indexOf('.')>=0) return; entry=(entry||'0')+'.'; show(); return; }
+    if(entry.length>=12){ say('That number is long enough.'); return; }
+    entry+=key; show();
+    say(entry.replace('-','minus ').replace('.',' point '));
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-key]'),function(b){
+    b.addEventListener('click',function(){ press(b.getAttribute('data-key')); });
+  });
+  document.getElementById('calc-clear').addEventListener('click',function(){
+    entry=''; tokens=[]; show(); say('Cleared.');
+  });
+  document.getElementById('calc-back').addEventListener('click',function(){
+    if(entry){ entry=entry.slice(0,-1); show(); say(entry?spoken(entry):'Empty.'); return; }
+    if(tokens.length){ tokens.pop(); show(); say(tokens.length?tokenText():'Cleared.'); return; }
+    say('Nothing to erase.');
+  });
+  document.addEventListener('keydown',function(e){
+    if(e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    var k=e.key;
+    if(/^[0-9]$/.test(k)){ press(k); e.preventDefault(); return; }
+    if(k==='+'||k==='-'||k==='*'||k==='/'){ press(k); e.preventDefault(); return; }
+    if(k==='.'||k===','){ press('.'); e.preventDefault(); return; }
+    if(k==='Enter'||k==='='){ press('='); e.preventDefault(); return; }
+    if(k==='Backspace'){ document.getElementById('calc-back').click(); e.preventDefault(); return; }
+    if(k==='Escape'){ document.getElementById('calc-clear').click(); e.preventDefault(); return; }
+  });
+  show();
+})();
+"""
+
+
 @app.route("/tools/words")
 def tools_words():
     return view_page(words_page)
@@ -17122,6 +17244,11 @@ def dates_tool():
 @app.route("/tools/spell")
 def spell_tool():
     return view_page(spell_page)
+
+
+@app.route("/tools/calculator")
+def tools_calculator():
+    return view_page(calculator_page)
 
 
 @app.route("/tools/notes")
@@ -21428,7 +21555,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

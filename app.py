@@ -17665,9 +17665,10 @@ SAVING_JS = r"""
     when.setMonth(when.getMonth()+months);
     var label=new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric'}).format(when);
     out.textContent=months+(months===1?' month':' months');
+    var extra=months*m-left;
     note.textContent='You need '+money(left)+' more. At '+money(m)+' a month that is '+months
       +(months===1?' month':' months')+', so around '+label+'. You will have put in '+money(months*m)
-      +' by then, which is '+money(months*m-left)+' over the price.';
+      +' by then'+(extra>0.004? ', which is '+money(extra)+' over the price.':'.');
     say('About '+months+(months===1?' month':' months')+', around '+label+'.');
   }
   document.getElementById('sv-go').addEventListener('click',work);

@@ -8087,7 +8087,7 @@ input[type=password],input[type=text],input[type=url],input[type=email]{min-heig
 input[type=date]{min-height:56px;width:100%;background:var(--ink);color:var(--text);border:1px solid var(--line-strong);border-radius:var(--radius);padding:12px 14px;font-size:var(--font-body);font-family:inherit}
 input[type=file]{min-height:56px;width:100%;background:var(--ink);color:var(--text);border:3px solid var(--line-strong);border-radius:var(--radius-lg);padding:10px;font-size:1rem;font-family:inherit}
 input[type=file]::file-selector-button{min-height:48px;margin-right:10px;padding:8px 12px;border-radius:var(--radius);border:2px solid var(--line-strong);background:var(--surface-2);color:var(--text);font-size:1rem;font-family:inherit}
-textarea:focus,input:focus,select:focus{outline:none;border-color:var(--accent)}
+textarea:focus,input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--ink),0 0 0 7px var(--ring)}
 textarea:focus-visible,input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible{outline:none;box-shadow:0 0 0 3px var(--ink),0 0 0 7px var(--ring)}
 .aj-field{margin:0 0 14px}
 /* Public action buttons are always the one action colour, so yellow always means "press me". */

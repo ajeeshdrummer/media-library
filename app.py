@@ -8198,6 +8198,11 @@ h3{font-size:1rem;margin:14px 0 0;color:var(--text-muted)}
 .aj-calc-pad{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:0 0 16px}
 .aj-calc-key{min-height:64px;font-size:1.3rem;padding:0}
 .aj-calc-op{background:var(--surface-2);color:var(--text);border:2px solid var(--line-strong)}
+.aj-clock-list{list-style:none;margin:0 0 16px;padding:0}
+.aj-clock-row{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:12px 0;border-bottom:1px solid var(--line)}
+.aj-clock-place{font-weight:700;flex:1 1 40%}
+.aj-clock-time{flex:1 1 55%}
+.aj-clock-gap{flex:1 1 100%;color:var(--text-muted);font-size:.95rem}
 .aj-text-actions .aj-btn{flex:1 1 45%;min-height:48px}
 .aj-nav{margin:0 0 18px}
 .aj-nav ul{list-style:none;margin:0;padding:0;display:flex;gap:12px;flex-wrap:wrap}
@@ -14169,6 +14174,7 @@ TOOLS_INDEX = [
     ('money', '/tools/money', 'Interest and loans'),
     ('notes', '/tools/notes', 'Scratch pad'),
     ('calculator', '/tools/calculator', 'Calculator'),
+    ('clock', '/tools/clock', 'Time in other places'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
     ('images', '/tools/images', 'Image tools'),
@@ -14213,6 +14219,7 @@ TOOL_BLURBS = {
     'money': 'Works out simple interest, compound interest and a monthly loan instalment.',
     'notes': 'A pad that keeps what you type on this phone, and can copy it or save it as a text file.',
     'calculator': 'A big keypad calculator that says every answer aloud, and works from the keyboard too.',
+    'clock': 'The time now in twelve places, with how far ahead or behind you each one is.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
     'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
@@ -17211,6 +17218,100 @@ CALC_JS = r"""
 """
 
 
+
+# ---------------------------------------------------------------- time in other places
+# The times come from the browser's own time zone data, which knows about summer time, so
+# nothing here is guessed and nothing is sent anywhere.
+CLOCK_PLACES = (
+    ("India", "Asia/Kolkata"),
+    ("Dubai", "Asia/Dubai"),
+    ("Doha", "Asia/Qatar"),
+    ("Riyadh", "Asia/Riyadh"),
+    ("Singapore", "Asia/Singapore"),
+    ("Kuala Lumpur", "Asia/Kuala_Lumpur"),
+    ("Tokyo", "Asia/Tokyo"),
+    ("Sydney", "Australia/Sydney"),
+    ("London", "Europe/London"),
+    ("New York", "America/New_York"),
+    ("Toronto", "America/Toronto"),
+    ("Los Angeles", "America/Los_Angeles"),
+)
+
+
+def clock_page(settings):
+    rows = "".join('<li class="aj-clock-row" data-zone="' + esc(zone) + '">'
+                   '<span class="aj-clock-place">' + esc(name) + '</span>'
+                   '<span class="aj-clock-time">--</span>'
+                   '<span class="aj-clock-gap"></span></li>' for name, zone in CLOCK_PLACES)
+    body = ['<h2>Time in other places</h2>', tool_tabs(settings, 'clock'),
+            '<section class="aj-card">',
+            _status('clock-status'),
+            '<p class="aj-hint">The times are worked out by your own browser, which knows when each place '
+            'changes its clocks, so they stay right through summer time. Nothing is sent anywhere.</p>',
+            '<ul class="aj-clock-list" id="clock-list" role="list">' + rows + '</ul>',
+            '<p><button class="aj-btn aj-play" type="button" id="clock-read">Read the times out</button></p>',
+            '</section>']
+    return start_page(settings, 'clock', 'Time in other places') + ''.join(body) + finish_page(CLOCK_JS)
+
+
+CLOCK_JS = r"""
+(function(){
+  var list=document.getElementById('clock-list'), status=document.getElementById('clock-status');
+  if(!list) return;
+  var read=document.getElementById('clock-read');
+  function say(t){ if(status) status.textContent=t; }
+  function parts(zone){
+    var f=new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',
+      weekday:'long',day:'numeric',month:'long',hour12:false});
+    var out={};
+    f.formatToParts(new Date()).forEach(function(p){ out[p.type]=p.value; });
+    return out;
+  }
+  function offsetMinutes(zone){
+    // The difference between the same instant read in that zone and here.
+    var now=new Date();
+    var there=new Date(now.toLocaleString('en-US',{timeZone:zone}));
+    var here=new Date(now.toLocaleString('en-US',{timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone}));
+    return Math.round((there-here)/60000);
+  }
+  function gapWords(mins){
+    if(mins===0) return 'the same time as you';
+    var ahead=mins>0, abs=Math.abs(mins), h=Math.floor(abs/60), m=abs%60;
+    var bits=[];
+    if(h) bits.push(h+' hour'+(h===1?'':'s'));
+    if(m) bits.push(m+' minute'+(m===1?'':'s'));
+    return bits.join(' and ')+(ahead?' ahead of you':' behind you');
+  }
+  function paint(){
+    Array.prototype.forEach.call(list.querySelectorAll('[data-zone]'),function(row){
+      var zone=row.getAttribute('data-zone'), p=parts(zone);
+      var time=(p.hour||'')+':'+(p.minute||'');
+      var cell=row.querySelector('.aj-clock-time'), gap=row.querySelector('.aj-clock-gap');
+      if(cell) cell.textContent=time+', '+(p.weekday||'')+' '+(p.day||'')+' '+(p.month||'');
+      if(gap) gap.textContent=gapWords(offsetMinutes(zone));
+    });
+  }
+  function spokenList(){
+    var lines=[];
+    Array.prototype.forEach.call(list.querySelectorAll('[data-zone]'),function(row){
+      var place=row.querySelector('.aj-clock-place').textContent;
+      var time=row.querySelector('.aj-clock-time').textContent;
+      var gap=row.querySelector('.aj-clock-gap').textContent;
+      lines.push(place+': '+time+', '+gap);
+    });
+    return lines.join('. ');
+  }
+  paint();
+  setInterval(paint, 30000);
+  if(read) read.addEventListener('click',function(){
+    var text=spokenList();
+    say(text+'.');
+  });
+  say('The times are ready. Press Read the times out to hear them.');
+})();
+"""
+
+
 @app.route("/tools/words")
 def tools_words():
     return view_page(words_page)
@@ -17244,6 +17345,11 @@ def dates_tool():
 @app.route("/tools/spell")
 def spell_tool():
     return view_page(spell_page)
+
+
+@app.route("/tools/clock")
+def tools_clock():
+    return view_page(clock_page)
 
 
 @app.route("/tools/calculator")
@@ -21555,7 +21661,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

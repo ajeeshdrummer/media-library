@@ -8203,6 +8203,7 @@ h3{font-size:1rem;margin:14px 0 0;color:var(--text-muted)}
 .aj-clock-place{font-weight:700;flex:1 1 40%}
 .aj-clock-time{flex:1 1 55%}
 .aj-clock-gap{flex:1 1 100%;color:var(--text-muted);font-size:.95rem}
+.aj-show-text{margin:0 0 16px;font-weight:700;line-height:1.15;color:var(--text);overflow-wrap:anywhere;text-align:center}
 .aj-text-actions .aj-btn{flex:1 1 45%;min-height:48px}
 .aj-nav{margin:0 0 18px}
 .aj-nav ul{list-style:none;margin:0;padding:0;display:flex;gap:12px;flex-wrap:wrap}
@@ -14177,6 +14178,7 @@ TOOLS_INDEX = [
     ('clock', '/tools/clock', 'Time in other places'),
     ('price', '/tools/price', 'Which pack is cheaper'),
     ('roman', '/tools/roman', 'Roman numerals'),
+    ('show', '/tools/show', 'Show a message'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
     ('images', '/tools/images', 'Image tools'),
@@ -14224,6 +14226,7 @@ TOOL_BLURBS = {
     'clock': 'The time now in twelve places, with how far ahead or behind you each one is.',
     'price': 'Two packs, two prices, and which one is cheaper for the same amount.',
     'roman': 'Turns a number into Roman numerals and back, and refuses made-up ones.',
+    'show': 'Types a message in very large letters so you can hand the phone to someone.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
     'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
@@ -17512,6 +17515,77 @@ ROMAN_JS = r"""
 """
 
 
+
+# ---------------------------------------------------------------- show a message
+def show_page(settings):
+    """Type a message and hand the phone over: the words fill the screen in large letters."""
+    body = ['<h2>Show a message</h2>', tool_tabs(settings, 'show'),
+            '<section class="aj-card">',
+            _status('sh-status'),
+            '<div class="aj-field"><label for="sh-text">The message to show</label>'
+            '<textarea id="sh-text" rows="3" maxlength="300" aria-describedby="sh-help"></textarea></div>',
+            '<p class="aj-hint" id="sh-help">Type a short message, then press Show it and hand the phone over. '
+            'The words fill the screen in large letters. Up to 300 characters. Nothing is sent anywhere, and '
+            'the message is gone when you close the page.</p>',
+            '<div class="aj-two aj-actions"><button class="aj-btn aj-play" type="button" id="sh-show">Show it</button>'
+            '<button class="aj-btn" type="button" id="sh-clear">Clear</button></div>',
+            '</section>',
+            '<section class="aj-card" id="sh-stage" hidden>',
+            '<p class="aj-show-text" id="sh-big"></p>',
+            '<div class="aj-two aj-actions"><button class="aj-btn" type="button" id="sh-bigger">Bigger</button>'
+            '<button class="aj-btn" type="button" id="sh-smaller">Smaller</button></div>',
+            '<p><button class="aj-btn" type="button" id="sh-hide">Hide it and go back</button></p>',
+            '</section>']
+    return start_page(settings, 'show', 'Show a message') + ''.join(body) + finish_page(SHOW_JS)
+
+
+SHOW_JS = r"""
+(function(){
+  var box=document.getElementById('sh-text'), stage=document.getElementById('sh-stage');
+  var big=document.getElementById('sh-big'), status=document.getElementById('sh-status');
+  if(!box) return;
+  var scale=1;
+  function say(t){ if(status) status.textContent=t; }
+  function fit(){
+    var text=big.textContent||'';
+    var length=Math.max(text.length, 6);
+    // Long messages get smaller letters so the whole message stays on the screen.
+    var base=Math.min(120, Math.max(28, 900/Math.sqrt(length)));
+    big.style.fontSize=Math.round(base*scale)+'px';
+  }
+  function show(){
+    var text=(box.value||'').trim();
+    if(!text){ say('Type a message first.'); box.focus(); return; }
+    big.textContent=text;
+    stage.hidden=false;
+    scale=1;
+    fit();
+    say('Showing your message in large letters.');
+    stage.scrollIntoView({block:'start'});
+    document.getElementById('sh-hide').focus();
+  }
+  document.getElementById('sh-show').addEventListener('click',show);
+  box.addEventListener('keydown',function(e){ if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); show(); } });
+  document.getElementById('sh-bigger').addEventListener('click',function(){
+    scale=Math.min(3, scale+0.25); fit(); say('Bigger.');
+  });
+  document.getElementById('sh-smaller').addEventListener('click',function(){
+    scale=Math.max(0.5, scale-0.25); fit(); say('Smaller.');
+  });
+  document.getElementById('sh-hide').addEventListener('click',function(){
+    stage.hidden=true;
+    say('Hidden. Your message is still in the box.');
+    box.focus();
+  });
+  document.getElementById('sh-clear').addEventListener('click',function(){
+    box.value=''; big.textContent=''; stage.hidden=true;
+    say('Cleared.');
+    box.focus();
+  });
+})();
+"""
+
+
 @app.route("/tools/words")
 def tools_words():
     return view_page(words_page)
@@ -17545,6 +17619,11 @@ def dates_tool():
 @app.route("/tools/spell")
 def spell_tool():
     return view_page(spell_page)
+
+
+@app.route("/tools/show")
+def tools_show():
+    return view_page(show_page)
 
 
 @app.route("/tools/roman")
@@ -21871,7 +21950,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

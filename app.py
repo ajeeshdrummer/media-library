@@ -8203,6 +8203,9 @@ h3{font-size:1rem;margin:14px 0 0;color:var(--text-muted)}
 .aj-clock-place{font-weight:700;flex:1 1 40%}
 .aj-clock-time{flex:1 1 55%}
 .aj-clock-gap{flex:1 1 100%;color:var(--text-muted);font-size:.95rem}
+.aj-tool-name{margin:18px 0 6px;font-size:1.2rem;font-weight:700;color:var(--text)}
+.aj-jump a{display:inline-block;min-height:48px;padding:10px 12px;margin:0 6px 6px 0;border:2px solid var(--line);border-radius:12px;color:var(--text);text-decoration:none;font-size:.95rem;line-height:1.4}
+.aj-jump a:focus-visible{outline:4px solid var(--accent);outline-offset:2px}
 .aj-split-note{margin:0 0 12px;font-size:1.05rem;line-height:1.5;color:var(--text)}
 .aj-show-text{margin:0 0 16px;font-weight:700;line-height:1.15;color:var(--text);text-align:center;overflow-wrap:break-word}
 .aj-text-actions .aj-btn{flex:1 1 45%;min-height:48px}
@@ -14253,6 +14256,19 @@ TOOL_BLURBS = {
 }
 
 
+# The Tools page groups its cards under these headings, in this order. A tool that is not
+# named in any group still appears, at the end, so nothing can go missing from the page.
+TOOL_GROUPS = (
+    ('Time and dates', ('timer', 'clock', 'dates')),
+    ('Words and numbers', ('words', 'numbers', 'spell', 'text', 'roman')),
+    ('Money and bills', ('percent', 'money', 'price', 'split')),
+    ('Everyday helpers', ('calculator', 'notes', 'password', 'pick', 'show', 'convert')),
+    ('Photos, sound and files', ('images', 'pdf', 'qr', 'story', 'audiocut', 'denoise', 'recorder', 'decibel', 'tap')),
+    ('Reading and getting around', ('braille', 'contrast', 'currency', 'dictate')),
+    ('Other tools', ('tempmail', 'sos')),
+)
+
+
 def _tool_items(settings):
     """The tools listed on the Tools page."""
     return [(key, href, name) for key, href, name in TOOLS_INDEX
@@ -14371,17 +14387,36 @@ AUDIOCUT_JS = r"""
 
 
 def tools_page(settings):
-    """Every tool as its own card: heading, one line saying what it does, and a button."""
-    cards = []
-    for key, href, name in _tool_items(settings):
-        blurb = TOOL_BLURBS.get(key, '')
-        cards.append('<section class="aj-card"><h2 class="aj-sec">' + esc(name) + '</h2>'
-                     + ('<p class="aj-note">' + esc(blurb) + '</p>' if blurb else '')
-                     + '<p><a class="aj-btn" href="' + href + '">Open ' + esc(name) + '</a></p>'
-                     '</section>')
-    return (start_page(settings, 'tools', 'Tools') + '<h2>Tools</h2>' + ''.join(cards)
-            + '<noscript><p class="aj-note">These tools need JavaScript to work.</p></noscript>'
-            + finish_page())
+    """Every tool as its own card, grouped under headings so a screen reader can jump by heading."""
+    items = _tool_items(settings)
+    by_key = {key: (href, name) for key, href, name in items}
+    used = set()
+    groups = []
+    for title, keys in TOOL_GROUPS:
+        present = [(key, by_key[key][0], by_key[key][1]) for key in keys if key in by_key]
+        if present:
+            used.update(key for key, _href, _name in present)
+            groups.append((title, present))
+    rest = [(key, href, name) for key, href, name in items if key not in used]
+    if rest:
+        groups.append(('More tools', rest))
+    jump = ['<nav class="aj-jump" aria-label="Tool groups"><p class="aj-note">Jump to a group:</p><p>']
+    for index, (title, _present) in enumerate(groups):
+        jump.append('<a href="#tg-' + str(index) + '">' + esc(title) + '</a> ')
+    jump.append('</p></nav>')
+    out = [start_page(settings, 'tools', 'Tools'), '<h2>Tools</h2>',
+           '<p class="aj-note">' + str(len(items)) + ' tools, in groups. Every tool has its own heading, so you can '
+           'move from heading to heading to hear the list.</p>', ''.join(jump)]
+    for index, (title, present) in enumerate(groups):
+        out.append('<section class="aj-card"><h2 class="aj-sec" id="tg-' + str(index) + '">' + esc(title) + '</h2>')
+        for key, href, name in present:
+            blurb = TOOL_BLURBS.get(key, '')
+            out.append('<h3 class="aj-tool-name">' + esc(name) + '</h3>'
+                       + ('<p class="aj-note">' + esc(blurb) + '</p>' if blurb else '')
+                       + '<p><a class="aj-btn" href="' + href + '">Open ' + esc(name) + '</a></p>')
+        out.append('</section>')
+    out.append('<noscript><p class="aj-note">These tools need JavaScript to work.</p></noscript>')
+    return ''.join(out) + finish_page()
 
 
 # ---------------------------------------------------------------- tuner

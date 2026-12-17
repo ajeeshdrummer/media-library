@@ -8203,7 +8203,7 @@ h3{font-size:1rem;margin:14px 0 0;color:var(--text-muted)}
 .aj-clock-place{font-weight:700;flex:1 1 40%}
 .aj-clock-time{flex:1 1 55%}
 .aj-clock-gap{flex:1 1 100%;color:var(--text-muted);font-size:.95rem}
-.aj-show-text{margin:0 0 16px;font-weight:700;line-height:1.15;color:var(--text);overflow-wrap:anywhere;text-align:center}
+.aj-show-text{margin:0 0 16px;font-weight:700;line-height:1.15;color:var(--text);text-align:center}
 .aj-text-actions .aj-btn{flex:1 1 45%;min-height:48px}
 .aj-nav{margin:0 0 18px}
 .aj-nav ul{list-style:none;margin:0;padding:0;display:flex;gap:12px;flex-wrap:wrap}
@@ -17550,8 +17550,17 @@ SHOW_JS = r"""
     var text=big.textContent||'';
     var length=Math.max(text.length, 6);
     // Long messages get smaller letters so the whole message stays on the screen.
-    var base=Math.min(120, Math.max(28, 900/Math.sqrt(length)));
-    big.style.fontSize=Math.round(base*scale)+'px';
+    var size=Math.round(Math.min(120, Math.max(28, 900/Math.sqrt(length)))*scale);
+    big.style.fontSize=size+'px';
+    // Then shrink until no word is cut off and the message fits the screen height.
+    var guard=0;
+    while(guard++<60 && size>16){
+      var tooWide=big.scrollWidth>big.clientWidth+1;
+      var tooTall=big.scrollHeight>Math.max(240, window.innerHeight*0.72);
+      if(!tooWide && !tooTall) break;
+      size-=4;
+      big.style.fontSize=size+'px';
+    }
   }
   function show(){
     var text=(box.value||'').trim();

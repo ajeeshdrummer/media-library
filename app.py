@@ -14181,6 +14181,7 @@ TOOLS_INDEX = [
     ('roman', '/tools/roman', 'Roman numerals'),
     ('show', '/tools/show', 'Show a message'),
     ('split', '/tools/split', 'Split a bill'),
+    ('pick', '/tools/pick', 'Pick one'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
     ('images', '/tools/images', 'Image tools'),
@@ -14230,6 +14231,7 @@ TOOL_BLURBS = {
     'roman': 'Turns a number into Roman numerals and back, and refuses made-up ones.',
     'show': 'Types a message in very large letters so you can hand the phone to someone.',
     'split': 'Shares a bill between people, with a tip, and says what to round each share to.',
+    'pick': 'Picks one from a list, and flips a coin or rolls a dice.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
     'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
@@ -17519,6 +17521,75 @@ ROMAN_JS = r"""
 
 
 
+# ---------------------------------------------------------------- pick one
+def pick_page(settings):
+    """Pick one thing from a list, and flip a coin or roll a dice, without any fuss."""
+    body = ['<h2>Pick one</h2>', tool_tabs(settings, 'pick'),
+            '<section class="aj-card">',
+            _status('pk-status'),
+            '<div class="aj-field"><label for="pk-list">Your list, one choice on each line</label>'
+            '<textarea id="pk-list" rows="4" aria-describedby="pk-help" placeholder="Tea&#10;Coffee&#10;Just water"></textarea></div>',
+            '<p class="aj-hint" id="pk-help">Type one choice on each line. It picks one at random, and it will not '
+            'pick the same one twice in a row while you have more than one choice. Nothing is sent anywhere.</p>',
+            '<p><button class="aj-btn aj-play" type="button" id="pk-go">Pick one</button></p>',
+            '<p class="aj-tool-readout" id="pk-out"></p>',
+            '</section>',
+            '<section class="aj-card"><h2 class="aj-sec">Coin and dice</h2>',
+            _status('pk-roll-status'),
+            '<div class="aj-two aj-actions"><button class="aj-btn" type="button" id="pk-coin">Flip a coin</button>'
+            '<button class="aj-btn" type="button" id="pk-dice">Roll a dice</button></div>',
+            '<p class="aj-tool-readout" id="pk-roll-out"></p>',
+            '</section>']
+    return start_page(settings, 'pick', 'Pick one') + ''.join(body) + finish_page(PICK_JS)
+
+
+PICK_JS = r"""
+(function(){
+  var box=document.getElementById('pk-list'), out=document.getElementById('pk-out');
+  var status=document.getElementById('pk-status');
+  var rollOut=document.getElementById('pk-roll-out'), rollStatus=document.getElementById('pk-roll-status');
+  if(!box) return;
+  var last='';
+  function say(el,t){ if(el) el.textContent=t; }
+  function rand(n){
+    if(window.crypto && window.crypto.getRandomValues){
+      var a=new Uint32Array(1), limit=Math.floor(4294967296/n)*n;
+      do { window.crypto.getRandomValues(a); } while(a[0]>=limit);
+      return a[0]%n;
+    }
+    return Math.floor(Math.random()*n);
+  }
+  function choices(){
+    return (box.value||'').split('\n').map(function(t){ return t.trim(); }).filter(function(t){ return t.length; });
+  }
+  function pick(){
+    var list=choices();
+    if(!list.length){ say(status,'Type at least one choice first.'); out.textContent=''; box.focus(); return; }
+    var choice=list[0];
+    if(list.length>1){
+      var pool=list.filter(function(t){ return t!==last; });
+      choice=pool[rand(pool.length)];
+    }
+    last=choice;
+    out.textContent=choice;
+    say(status,'Picked '+choice+'.');
+  }
+  document.getElementById('pk-go').addEventListener('click',pick);
+  box.addEventListener('keydown',function(e){
+    if(e.key==='Enter' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); pick(); }
+  });
+  document.getElementById('pk-coin').addEventListener('click',function(){
+    var r=rand(2)?'Heads':'Tails';
+    rollOut.textContent=r; say(rollStatus,'The coin came up '+r+'.');
+  });
+  document.getElementById('pk-dice').addEventListener('click',function(){
+    var r=String(rand(6)+1);
+    rollOut.textContent=r; say(rollStatus,'The dice came up '+r+'.');
+  });
+})();
+"""
+
+
 # ---------------------------------------------------------------- split a bill
 def split_page(settings):
     """Share a bill between people, with a tip, and say what to round each share to."""
@@ -17699,6 +17770,11 @@ def dates_tool():
 @app.route("/tools/spell")
 def spell_tool():
     return view_page(spell_page)
+
+
+@app.route("/tools/pick")
+def tools_pick():
+    return view_page(pick_page)
 
 
 @app.route("/tools/split")
@@ -22035,7 +22111,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

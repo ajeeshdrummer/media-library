@@ -7539,6 +7539,10 @@ def _left(deadline, want):
 
 
 FREE_TRANSLATE = "https://clients5.google.com/translate_a/t"
+# A second keyless route on a different host. One address being throttled, or blocked from
+# the servers this site runs on, must not take every voice down with it.
+FREE_TRANSLATE_2 = "https://translate.googleapis.com/translate_a/single"
+TEXT_LITE_MODEL = (os.environ.get("TEXT_LITE_MODEL") or "gemini-3.1-flash-lite").strip()
 FREE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"
 FREE_TRANSLATE_CHUNK = 400
 
@@ -7597,56 +7601,95 @@ def free_translate(text, language_code, trace, deadline):
     return " ".join(done).strip() or None
 
 
-def _gemini_translate(text, language_name, language_code, trace, deadline):
-    """Ask the text model for the text in the chosen language."""
-    prompt = "Target language: %s (%s)\n\nText to translate:\n%s" % (language_name, language_code, text)
+def _gemini_translate(text, language_name, language_code, trace, deadline, model=None):
+    """Ask one text model for the text in the chosen language.
 
-    payload = {"model": TEXT_MODEL, "input": prompt, "system_instruction": TRANSLATE_SYSTEM,
-               "generation_config": {"temperature": 0.1}}
-    response, kind, code = _post_json(API_BASE + "/interactions", payload, _left(deadline, TRANSLATE_TIMEOUT), trace, "text:interactions:" + TEXT_MODEL)
+    Each model keeps its own rest clock, so one model being out of allowance no longer
+    stops the others from being tried.
+    """
+    prompt = "Target language: %s (%s)\n\nText to translate:\n%s" % (language_name, language_code, text)
+    model = model or TEXT_MODEL
+    rest_key = "text:" + model
+
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "systemInstruction": {"parts": [{"text": TRANSLATE_SYSTEM}]},
+        "generationConfig": {"temperature": 0.1},
+    }
+    url = API_BASE + "/models/" + model + ":generateContent"
+    response, kind, code = _post_json(url, payload, _left(deadline, TRANSLATE_TIMEOUT), trace, "text:" + model)
     if response is not None:
         translated = _text_from(response)
         if translated:
             return translated, None
     if kind == "http" and code in (429, 403):
-        _rest("text")
+        _rest(rest_key)
         return None, _error_message(kind, code)
-
-    for model in (TEXT_MODEL, TEXT_FALLBACK_MODEL):
-        if time.time() >= deadline:
-            return None, MSG["timeout"]
-        payload = {
-            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "systemInstruction": {"parts": [{"text": TRANSLATE_SYSTEM}]},
-            "generationConfig": {"temperature": 0.1},
-        }
-        url = API_BASE + "/models/" + model + ":generateContent"
-        response, kind, code = _post_json(url, payload, _left(deadline, TRANSLATE_TIMEOUT), trace, "text:generateContent:" + model)
-        if response is not None:
-            translated = _text_from(response)
-            if translated:
-                return translated, None
-        if kind == "http" and code in (429, 403):
-            _rest("text")
-            return None, _error_message(kind, code)
     return None, MSG["translation"]
 
 
+def gtx_translate(text, language_code, trace, deadline):
+    """A keyless translation from a second host, for when the first one refuses."""
+    pieces = _chunks(text, FREE_TRANSLATE_CHUNK)
+    done = []
+    for piece in pieces:
+        remaining = deadline - time.time()
+        if remaining < 2:
+            break
+        query = urllib.parse.urlencode(
+            {"client": "gtx", "sl": "auto", "tl": language_code.split("-")[0], "dt": "t", "q": piece}
+        )
+        request_obj = urllib.request.Request(
+            FREE_TRANSLATE_2 + "?" + query, headers={"User-Agent": FREE_UA, "Accept": "application/json"}
+        )
+        try:
+            with urllib.request.urlopen(request_obj, timeout=min(8.0, remaining)) as response:
+                raw = response.read().decode("utf-8", "replace")
+            trace.append({"try": "gtx:translate", "status": 200})
+        except Exception as exc:                     # noqa: BLE001 - blocked, throttled or offline
+            trace.append({"try": "gtx:translate", "status": 0, "body": str(exc)[:200]})
+            return None
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return None
+        parts = []
+        if isinstance(data, list) and data and isinstance(data[0], list):
+            for row in data[0]:
+                if isinstance(row, list) and row and isinstance(row[0], str):
+                    parts.append(row[0])
+        piece_out = " ".join(part.strip() for part in parts if part.strip()).strip()
+        if not piece_out:
+            return None
+        done.append(piece_out)
+    if len(done) != len(pieces):
+        return None
+    return " ".join(done).strip() or None
+
+
 def translate_text(text, language_name, language_code, trace, deadline):
-    """Translate with the text model, then with the keyless endpoint if that fails."""
-    error = MSG["translation"]
-    if API_KEY and not _resting("text"):
-        translated, error = _gemini_translate(text, language_name, language_code, trace, deadline)
-        if translated:
-            return translated, None
-    elif API_KEY:
-        error = MSG["quota"]
-    else:
-        error = MSG["no_key"]
-    spare = free_translate(text, language_code, trace, deadline)
-    if spare:
-        return spare, None
-    return None, error
+    """Translate by every route available, in order, until one of them answers.
+
+    The voices all translate first, so this is the single point that can take every cloud
+    voice down at once. It therefore tries three Gemini text models, each on its own rest
+    clock, and then two keyless hosts, instead of trusting one endpoint.
+    """
+    if API_KEY:
+        for model in (TEXT_MODEL, TEXT_FALLBACK_MODEL, TEXT_LITE_MODEL):
+            if _resting("text:" + model):
+                continue
+            if time.time() >= deadline:
+                break
+            translated, _error = _gemini_translate(text, language_name, language_code, trace, deadline, model)
+            if translated:
+                return translated, None
+    for route in (free_translate, gtx_translate):
+        if time.time() >= deadline:
+            break
+        spare = route(text, language_code, trace, deadline)
+        if spare:
+            return spare, None
+    return None, (MSG["translation"] if API_KEY else MSG["no_key"])
 
 
 def _wrap_pcm(pcm_bytes, sample_rate):
@@ -9581,12 +9624,22 @@ HOME_HIDDEN_FEATURES = {'Tone generator': 'show_tone', 'My Projects': 'show_proj
 def home_feature_items(settings):
     """The walkthrough list. A feature whose admin switch is off is left out of the list."""
     items = []
+    named = set()
     for name, text in HOME_FEATURES:
         switch = HOME_HIDDEN_FEATURES.get(name)
         if switch and not settings.get(switch, True):
             continue
+        named.add(name.casefold())
         items.append('<li><strong class="aj-feature-name">' + esc(name) + '</strong>'
                      '<p class="aj-feature-text">' + esc(text) + '</p></li>')
+    # Every tool on the Tools page is described here too, taken from the same list the Tools
+    # page and the count above it use, so this walkthrough cannot fall behind them again.
+    for key, _href, name in _tool_items(settings):
+        if name.casefold() in named:
+            continue
+        blurb = TOOL_BLURBS.get(key) or "Opens its own page."
+        items.append('<li><strong class="aj-feature-name">' + esc(name) + '</strong>'
+                     '<p class="aj-feature-text">' + esc(blurb) + '</p></li>')
     return ''.join(items)
 
 
@@ -16681,6 +16734,27 @@ def _rupees(value):
     return ("-" if negative else "") + out
 
 
+@app.route("/api/translate-check", methods=["POST"])
+def api_translate_check():
+    """Say which translation routes answer from the server, and what the others said.
+
+    Small and plain on purpose: it is how a failure of the translating step can be seen
+    from outside instead of guessed at. It uses the same routes the voices use.
+    """
+    data = request.get_json(silent=True) or {}
+    text = str(data.get("text") or "Good morning, this is a check.")[:200]
+    code = str(data.get("language") or "ml-IN")
+    trace = []
+    deadline = time.time() + 20.0
+    models = []
+    for model in (TEXT_MODEL, TEXT_FALLBACK_MODEL, TEXT_LITE_MODEL):
+        models.append({"model": model, "resting": _resting("text:" + model)})
+    free_ok = bool(free_translate(text, code, trace, deadline))
+    gtx_ok = bool(gtx_translate(text, code, trace, deadline))
+    return _json({"ok": True, "models": models, "free_host": free_ok, "second_host": gtx_ok,
+                  "key_present": bool(API_KEY), "trace": trace[:12]})
+
+
 @app.route("/api/percent/calc", methods=["POST"])
 def api_percent_calc():
     data = request.get_json(silent=True) or {}
@@ -16740,7 +16814,7 @@ def percent_page(settings):
             '<input id="pc-of-rate" type="text" inputmode="decimal" placeholder="18" autocomplete="off"></div>'
             '<div class="aj-field"><label for="pc-of-amount">Of the amount</label>'
             '<input id="pc-of-amount" type="text" inputmode="decimal" placeholder="2500" autocomplete="off"></div></div>',
-            '<p><button class="aj-btn aj-play" type="button" data-mode="of">Work it out</button></p>',
+            '<p><button class="aj-btn aj-play" type="button" data-mode="of">Work out the percentage</button></p>',
             '<p class="aj-tool-readout" id="pc-of-out" aria-live="polite"></p>',
             '</section>',
             '<section class="aj-card"><h2 class="aj-sec">One number as a percentage of another</h2>',
@@ -16749,7 +16823,7 @@ def percent_page(settings):
             '<input id="pc-part" type="text" inputmode="decimal" autocomplete="off"></div>'
             '<div class="aj-field"><label for="pc-whole">The second number</label>'
             '<input id="pc-whole" type="text" inputmode="decimal" autocomplete="off"></div></div>',
-            '<p><button class="aj-btn aj-play" type="button" data-mode="what">Work it out</button></p>',
+            '<p><button class="aj-btn aj-play" type="button" data-mode="what">Work out the share</button></p>',
             '<p class="aj-tool-readout" id="pc-what-out" aria-live="polite"></p>',
             '</section>',
             '<section class="aj-card"><h2 class="aj-sec">The change between two numbers</h2>',
@@ -16758,7 +16832,7 @@ def percent_page(settings):
             '<input id="pc-before" type="text" inputmode="decimal" autocomplete="off"></div>'
             '<div class="aj-field"><label for="pc-after">After</label>'
             '<input id="pc-after" type="text" inputmode="decimal" autocomplete="off"></div></div>',
-            '<p><button class="aj-btn aj-play" type="button" data-mode="change">Work it out</button></p>',
+            '<p><button class="aj-btn aj-play" type="button" data-mode="change">Work out the change</button></p>',
             '<p class="aj-tool-readout" id="pc-change-out" aria-live="polite"></p>',
             '</section>',
             '<section class="aj-card"><h2 class="aj-sec">GST</h2>',
@@ -16770,7 +16844,7 @@ def percent_page(settings):
             '<div class="aj-field"><label for="pc-gst-direction">Add or remove GST</label>'
             '<select id="pc-gst-direction"><option value="add">Add GST to the amount</option>'
             '<option value="remove">The amount already includes GST</option></select></div></div>',
-            '<p><button class="aj-btn aj-play" type="button" data-mode="gst">Work it out</button></p>',
+            '<p><button class="aj-btn aj-play" type="button" data-mode="gst">Work out the GST</button></p>',
             '<p class="aj-tool-readout" id="pc-gst-out" aria-live="polite"></p>',
             '</section>']
     return start_page(settings, 'percent', 'Percentage and GST') + ''.join(body) + finish_page(PERCENT_JS)
@@ -16787,6 +16861,7 @@ PERCENT_JS = r"""
   Array.prototype.forEach.call(document.querySelectorAll('[data-mode]'),function(btn){
     btn.addEventListener('click',function(){
       var mode=btn.getAttribute('data-mode');
+      say(mode,'Working it out.');
       var payload={mode:mode};
       payload.rate=val('pc-of-rate'); payload.amount=val('pc-of-amount');
       payload.part=val('pc-part'); payload.whole=val('pc-whole');
@@ -16897,6 +16972,7 @@ MONEY_JS = r"""
   var status=document.getElementById('mm-status'), emiStatus=document.getElementById('mm-emi-status');
   function val(id){ var el=document.getElementById(id); return el?el.value:''; }
   function ask(payload,outId,statusEl){
+    if(statusEl) statusEl.textContent='Working it out.';
     fetch('/api/money/calc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
       .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
       .then(function(res){
@@ -17326,11 +17402,11 @@ PDFTOOLS_JS = r"""
       var span=/^(\d+)\s*-\s*(\d+)$/.exec(part);
       if(one){
         var n=parseInt(one[1],10);
-        if(n<1||n>total){ throw new Error('Page '+n+' is not in this file, which has '+total+(total===1?' page.':' pages.')); }
+        if(n<1||n>total){ throw new Error('Page '+n+' is not in this file, which has '+total+(total===1?' page':' pages')+'.'); }
         wanted.push(n-1); parts.push([n-1]);
       }else if(span){
         var a=parseInt(span[1],10), b=parseInt(span[2],10);
-        if(a<1||b<1||a>total||b>total){ throw new Error('Pages '+a+' to '+b+' are not all in this file, which has '+total+(total===1?' page.':' pages.')); }
+        if(a<1||b<1||a>total||b>total){ throw new Error('Pages '+a+' to '+b+' are not all in this file, which has '+total+(total===1?' page':' pages')+'.'); }
         if(b<a){ throw new Error('The range '+part+' runs backwards.'); }
         var group=[];
         for(var i=a;i<=b;i++){ wanted.push(i-1); group.push(i-1); }
@@ -17573,12 +17649,12 @@ def pdf_page(settings):
             '<p class="aj-note">Choose two or more PDFs, put them in order, then merge. Nothing is uploaded.</p>',
             '<div class="aj-field"><label for="pdf-merge-files">Choose the PDFs</label>'
             '<input id="pdf-merge-files" type="file" accept="application/pdf,.pdf" multiple></div>',
-            '<h4>Files to merge, in order</h4>',
+            '<h2 class="aj-sec">Files to merge, in order</h2>',
             '<ol class="aj-pdf-list" id="pdf-merge-list"></ol>',
             '<p><button class="aj-btn aj-play" type="button" id="pdf-merge-go" disabled>Merge the PDFs</button></p>',
             '</section>',
             '<section class="aj-card">',
-            '<h3>Split or extract pages</h3>',
+            '<h2 class="aj-sec">Split or extract pages</h2>',
             '<p class="aj-note">Choose one PDF and type the pages, such as 1-3, 5, 8-10.</p>',
             '<div class="aj-field"><label for="pdf-split-file">Choose a PDF</label>'
             '<input id="pdf-split-file" type="file" accept="application/pdf,.pdf"></div>',
@@ -17589,7 +17665,7 @@ def pdf_page(settings):
             '<button class="aj-btn aj-play" type="button" id="pdf-split-each">Save each range</button></p>',
             '</section>',
             '<section class="aj-card">',
-            '<h3>What this tool will not do</h3>',
+            '<h2 class="aj-sec">What this tool will not do</h2>',
             '<p class="aj-note">A password-protected PDF is refused, and pages are copied as they are.</p>',
             '</section>',
             '<div id="pdf-results" aria-live="polite"></div>',

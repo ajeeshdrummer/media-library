@@ -14192,6 +14192,7 @@ TOOLS_INDEX = [
     ('landing', '/tools/landing', 'What time where you land'),
     ('setlist', '/tools/setlist', 'Set list running time'),
     ('saving', '/tools/saving', 'How long to save for it'),
+    ('ladder', '/tools/ladder', 'Practice ladder'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
     ('images', '/tools/images', 'Image tools'),
@@ -14246,6 +14247,7 @@ TOOL_BLURBS = {
     'landing': 'Works out the local time where you land, from the time you leave and the flight time.',
     'setlist': 'Adds up a running order and says what time each song starts and when the set ends.',
     'saving': 'Says how many months of putting money by it takes to reach a price, and when that lands.',
+    'ladder': 'Builds the steps in speed between what you can play now and the speed you want.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
     'images': 'Turns pictures into a PDF, and resizes or converts one picture at a time.',
@@ -14275,7 +14277,7 @@ TOOL_GROUPS = (
     ('Money and bills', ('percent', 'money', 'price', 'split', 'saving')),
     ('Everyday helpers', ('calculator', 'notes', 'password', 'pick', 'show', 'convert')),
     ('Photos, sound and files', ('images', 'pdf', 'qr', 'story', 'audiocut', 'denoise', 'recorder', 'decibel', 'tap')),
-    ('Reading and getting around', ('braille', 'contrast', 'currency', 'dictate', 'malayalam')),
+    ('Reading and getting around', ('braille', 'contrast', 'currency', 'dictate', 'malayalam', 'ladder')),
     ('Other tools', ('tempmail', 'sos')),
 )
 
@@ -17615,6 +17617,72 @@ LANDING_ZONES = (
 )
 
 
+# ---------------------------------------------------------------- practice ladder
+def ladder_page(settings):
+    """A ladder of speeds between what you can play now and the speed you want."""
+    body = ['<h2>Practice ladder</h2>', tool_tabs(settings, 'ladder'),
+            '<section class="aj-card">',
+            _status('pl-status'),
+            '<div class="aj-two"><div class="aj-field"><label for="pl-from">The speed you can play it cleanly now</label>'
+            '<input id="pl-from" type="text" inputmode="numeric" value="80" autocomplete="off"></div>'
+            '<div class="aj-field"><label for="pl-to">The speed you want</label>'
+            '<input id="pl-to" type="text" inputmode="numeric" value="120" autocomplete="off"></div></div>',
+            '<div class="aj-two"><div class="aj-field"><label for="pl-steps">How many steps</label>'
+            '<input id="pl-steps" type="text" inputmode="numeric" value="6" autocomplete="off"></div>'
+            '<div class="aj-field"><label for="pl-runs">Clean runs at each step before moving up</label>'
+            '<input id="pl-runs" type="text" inputmode="numeric" value="3" autocomplete="off"></div></div>',
+            '<p><button class="aj-btn aj-play" type="button" id="pl-go">Build the ladder</button></p>',
+            '<p class="aj-tool-readout" id="pl-out"></p>',
+            '<p class="aj-split-note" id="pl-note"></p>',
+            '</section>',
+            '<section class="aj-card" id="pl-stage" hidden><h2 class="aj-sec">Your ladder</h2>'
+            '<ol class="aj-setlist" id="pl-list"></ol>'
+            '<p class="aj-note"><a href="/metronome">Open the metronome</a> to hear each speed.</p></section>']
+    return start_page(settings, 'ladder', 'Practice ladder') + ''.join(body) + finish_page(LADDER_JS)
+
+
+LADDER_JS = r"""
+(function(){
+  var from=document.getElementById('pl-from'), to=document.getElementById('pl-to');
+  var steps=document.getElementById('pl-steps'), runs=document.getElementById('pl-runs');
+  var out=document.getElementById('pl-out'), note=document.getElementById('pl-note');
+  var status=document.getElementById('pl-status'), stage=document.getElementById('pl-stage');
+  var list=document.getElementById('pl-list');
+  if(!from) return;
+  function say(t){ if(status) status.textContent=t; }
+  function whole(el, fallback){ var v=parseInt((el.value||'').replace(/[^0-9]/g,''),10); return isNaN(v)? fallback : v; }
+  function build(){
+    var a=whole(from,-1), b=whole(to,-1), n=whole(steps,6), r=whole(runs,3);
+    if(a<20||a>300){ say('Type the speed you can play it cleanly now, between 20 and 300.'); from.focus(); return; }
+    if(b<=a||b>320){ say('The speed you want has to be higher than the speed you can play now.'); to.focus(); return; }
+    if(n<2||n>12){ n=6; steps.value='6'; }
+    if(r<1||r>10){ r=3; runs.value='3'; }
+    var speeds=[a], i;
+    for(i=1;i<n-1;i++){ speeds.push(Math.round(a+(b-a)*i/(n-1))); }
+    speeds.push(b);
+    speeds=speeds.filter(function(v,idx){ return idx===0 || v>speeds[idx-1]; });
+    list.innerHTML='';
+    speeds.forEach(function(speed, idx){
+      var li=document.createElement('li');
+      li.textContent=speed+' BPM';
+      if(idx===speeds.length-1){ li.textContent+=' - the speed you want. Play it '+r+' times cleanly and you are there.'; }
+      else if(idx===0){ li.textContent+=' - where you are now. Play it '+r+' times cleanly, then move up.'; }
+      else { li.textContent+=' - '+r+' clean runs, then move up'; }
+      list.appendChild(li);
+    });
+    out.textContent=speeds.length+' steps';
+    note.textContent='Start at '+a+' BPM. Play it '+r+' times in a row with no stumble, then move to the next speed. '
+      +'If you stumble twice at a speed, go back one step and build again. The jump from '+a+' to '+b
+      +' BPM is '+Math.round((b-a)/a*100)+' percent faster.';
+    stage.hidden=false;
+    say('Your ladder is '+speeds.length+' steps, from '+a+' to '+b+' BPM.');
+  }
+  document.getElementById('pl-go').addEventListener('click',build);
+  [from,to,steps,runs].forEach(function(el){ el.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); build(); } }); });
+})();
+"""
+
+
 # ---------------------------------------------------------------- how long to save for it
 def saving_page(settings):
     """How many months of putting money by it takes to reach a price."""
@@ -18159,6 +18227,11 @@ def dates_tool():
 @app.route("/tools/spell")
 def spell_tool():
     return view_page(spell_page)
+
+
+@app.route("/tools/ladder")
+def tools_ladder():
+    return view_page(ladder_page)
 
 
 @app.route("/tools/saving")
@@ -22520,7 +22593,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/landing', '/tools/setlist', '/tools/saving',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/landing', '/tools/setlist', '/tools/saving', '/tools/ladder',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

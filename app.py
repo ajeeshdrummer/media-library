@@ -14289,6 +14289,7 @@ TOOLS_INDEX = [
     ('setlist', '/tools/setlist', 'Set list running time'),
     ('saving', '/tools/saving', 'How long to save for it'),
     ('readpage', '/read-page', 'Read a web page aloud'),
+    ('weather', '/weather', 'Weather'),
     ('ladder', '/tools/ladder', 'Practice ladder'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
@@ -14346,6 +14347,7 @@ TOOL_BLURBS = {
     'setlist': 'Adds up a running order and says what time each song starts and when the set ends.',
     'saving': 'Says how many months of putting money by it takes to reach a price, and when that lands.',
     'readpage': 'Fetches a web page, keeps the words and reads them out, with a download.',
+    'weather': 'Today and the next two days: the high, the low and the chance of rain, read out in Malayalam.',
     'ladder': 'Builds the steps in speed between what you can play now and the speed you want.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
@@ -14371,7 +14373,7 @@ TOOL_BLURBS = {
 # The Tools page groups its cards under these headings, in this order. A tool that is not
 # named in any group still appears, at the end, so nothing can go missing from the page.
 TOOL_GROUPS = (
-    ('Time and dates', ('timer', 'clock', 'dates', 'landing', 'setlist', 'readpage')),
+    ('Time and dates', ('timer', 'clock', 'dates', 'landing', 'setlist', 'readpage', 'weather')),
     ('Words and numbers', ('words', 'numbers', 'spell', 'text', 'roman')),
     ('Money and bills', ('percent', 'money', 'price', 'split', 'saving')),
     ('Everyday helpers', ('calculator', 'notes', 'password', 'pick', 'show', 'convert')),
@@ -18147,6 +18149,209 @@ READ_PAGE_JS = """
 """
 
 
+# ---------------------------------------------------------------- weather
+# Open-Meteo needs no key and no account, which is why it is used here. The place is looked
+# up once, then the forecast for that spot is read. Both answers are kept for half an hour,
+# so a page left open does not hammer a free service.
+WEATHER_CACHE = {}
+WEATHER_CACHE_SECONDS = 1800
+WEATHER_PLACES = {
+    'thiruvananthapuram': (8.5241, 76.9366, 'Thiruvananthapuram'),
+    'trivandrum': (8.5241, 76.9366, 'Thiruvananthapuram'),
+    'kollam': (8.8932, 76.6141, 'Kollam'),
+    'kottayam': (9.5916, 76.5222, 'Kottayam'),
+    'kochi': (9.9312, 76.2673, 'Kochi'),
+    'ernakulam': (9.9312, 76.2673, 'Kochi'),
+    'thrissur': (10.5276, 76.2144, 'Thrissur'),
+    'kozhikode': (11.2588, 75.7804, 'Kozhikode'),
+    'kannur': (11.8745, 75.3704, 'Kannur'),
+    'bengaluru': (12.9716, 77.5946, 'Bengaluru'),
+    'bangalore': (12.9716, 77.5946, 'Bengaluru'),
+    'mysuru': (12.2958, 76.6394, 'Mysuru'),
+    'chennai': (13.0827, 80.2707, 'Chennai'),
+    'mumbai': (19.0760, 72.8777, 'Mumbai'),
+    'delhi': (28.6139, 77.2090, 'Delhi'),
+    'hyderabad': (17.3850, 78.4867, 'Hyderabad'),
+}
+WEATHER_ML = {
+    0: 'തെളിഞ്ഞ ആകാശം', 1: 'മിക്കവാറും തെളിഞ്ഞത്', 2: 'ഭാഗികമായി മേഘാവൃതം', 3: 'മേഘാവൃതം',
+    45: 'മൂടൽമഞ്ഞ്', 48: 'മൂടൽമഞ്ഞ്', 51: 'നേരിയ ചാറ്റൽമഴ', 53: 'ചാറ്റൽമഴ', 55: 'കനത്ത ചാറ്റൽമഴ',
+    61: 'നേരിയ മഴ', 63: 'മഴ', 65: 'കനത്ത മഴ', 80: 'ഇടയ്ക്കിടെ മഴ', 81: 'മഴ', 82: 'ശക്തമായ മഴ',
+    95: 'ഇടിമിന്നലോടു കൂടിയ മഴ', 96: 'ഇടിമിന്നലും മഴയും', 99: 'ശക്തമായ ഇടിമിന്നലും മഴയും',
+}
+WEATHER_EN = {
+    0: 'clear sky', 1: 'mostly clear', 2: 'partly cloudy', 3: 'cloudy', 45: 'fog', 48: 'fog',
+    51: 'light drizzle', 53: 'drizzle', 55: 'heavy drizzle', 61: 'light rain', 63: 'rain',
+    65: 'heavy rain', 80: 'showers', 81: 'showers', 82: 'heavy showers',
+    95: 'thunderstorms', 96: 'thunderstorms with rain', 99: 'heavy thunderstorms',
+}
+
+
+def weather_place_lookup(name):
+    """(latitude, longitude, label) for a place name, or None when it is not known."""
+    key = re.sub(r'[^a-z ]', '', (name or '').strip().lower())
+    key = re.sub(r'\s+', ' ', key)
+    if not key:
+        return None
+    if key in WEATHER_PLACES:
+        return WEATHER_PLACES[key]
+    # Ask Open-Meteo's own place search for anything not in the short list above.
+    try:
+        query = urllib.parse.urlencode({'name': name.strip(), 'count': 1, 'language': 'en', 'format': 'json'})
+        request_ = urllib.request.Request('https://geocoding-api.open-meteo.com/v1/search?' + query,
+                                          headers={'User-Agent': READ_PAGE_UA})
+        with urllib.request.urlopen(request_, timeout=8) as response:
+            data = json.loads(response.read(200000).decode('utf-8', 'replace'))
+    except Exception:
+        return None
+    results = data.get('results') or []
+    if not results:
+        return None
+    first = results[0]
+    label = str(first.get('name') or name).strip()
+    country = str(first.get('country') or '').strip()
+    return (float(first['latitude']), float(first['longitude']), label + (', ' + country if country else ''))
+
+
+def weather_fetch(place):
+    """(payload, problem) for a place: three days of temperature and rain chance."""
+    found = weather_place_lookup(place)
+    if not found:
+        return None, 'That place was not found. Check the spelling, or try a nearby city.'
+    latitude, longitude, label = found
+    cached = WEATHER_CACHE.get(label)
+    if cached and time.time() - cached['at'] < WEATHER_CACHE_SECONDS:
+        return cached['payload'], ''
+    query = urllib.parse.urlencode({
+        'latitude': latitude, 'longitude': longitude,
+        'daily': 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
+        'timezone': 'auto', 'forecast_days': 3,
+    })
+    try:
+        request_ = urllib.request.Request('https://api.open-meteo.com/v1/forecast?' + query,
+                                          headers={'User-Agent': READ_PAGE_UA})
+        with urllib.request.urlopen(request_, timeout=10) as response:
+            data = json.loads(response.read(400000).decode('utf-8', 'replace'))
+    except Exception:
+        return None, 'The weather service did not answer just now. Try again in a minute.'
+    daily = data.get('daily') or {}
+    days = []
+    for index, day in enumerate(daily.get('time') or []):
+        code = int((daily.get('weather_code') or [0] * 3)[index] or 0)
+        high = (daily.get('temperature_2m_max') or [None] * 3)[index]
+        low = (daily.get('temperature_2m_min') or [None] * 3)[index]
+        rain = (daily.get('precipitation_probability_max') or [None] * 3)[index]
+        days.append({'date': day, 'code': code, 'high': high, 'low': low, 'rain': rain,
+                     'ml': WEATHER_ML.get(code, 'മാറുന്ന കാലാവസ്ഥ'), 'en': WEATHER_EN.get(code, 'changeable')})
+    if not days:
+        return None, 'The weather service sent nothing usable. Try again in a minute.'
+    payload = {'place': label, 'days': days, 'at': time.strftime('%H:%M'), 'timezone': data.get('timezone', '')}
+    WEATHER_CACHE[label] = {'at': time.time(), 'payload': payload}
+    return payload, ''
+
+
+def weather_tool(settings):
+    body = ['<h2>Weather</h2>', tool_tabs(settings, 'weather'),
+            '<section class="aj-card">',
+            _status('wx-status'),
+            '<div class="aj-field"><label for="wx-place">The place</label>'
+            '<input id="wx-place" type="text" value="Thiruvananthapuram" autocomplete="off"></div>',
+            '<p><button class="aj-btn aj-play" type="button" id="wx-go">Get the weather</button></p>',
+            '<p class="aj-hint">Today and the next two days: the high, the low and the chance of rain. '
+            'It reads the forecast in Malayalam and says the same thing in English underneath. The forecast '
+            'comes from Open-Meteo, a free service that needs no account.</p>',
+            '</section>',
+            '<section class="aj-card" id="wx-card" hidden>',
+            '<h2 class="aj-sec">The forecast</h2>',
+            '<p class="aj-note" id="wx-when"></p>',
+            '<div id="wx-days"></div>',
+            '<p><button class="aj-btn aj-play" type="button" id="wx-play">Read it out in Malayalam</button></p>',
+            '<div id="wx-audio"></div>',
+            '</section>']
+    return start_page(settings, 'weather', 'Weather') + ''.join(body) + finish_page(WEATHER_JS)
+
+
+WEATHER_JS = """
+(function(){
+  var place=document.getElementById('wx-place'), status=document.getElementById('wx-status');
+  var button=document.getElementById('wx-go'), card=document.getElementById('wx-card');
+  var daysBox=document.getElementById('wx-days'), when=document.getElementById('wx-when');
+  var playButton=document.getElementById('wx-play'), audioBox=document.getElementById('wx-audio');
+  if(!place) return;
+  var spoken='';
+  function say(text){ status.textContent=text; }
+  function dayName(index){
+    var names=['ഇന്ന്','നാളെ','മറ്റന്നാൾ'];
+    return names[index]||'';
+  }
+  function load(){
+    var name=place.value.trim();
+    if(!name){ say('Type a place first.'); place.focus(); return; }
+    card.hidden=true; daysBox.innerHTML=''; audioBox.innerHTML='';
+    say('Getting the weather for '+name+'.');
+    button.disabled=true;
+    fetch('/api/weather?place='+encodeURIComponent(name))
+      .then(function(response){ return response.json(); })
+      .then(function(data){
+        button.disabled=false;
+        if(!data.ok){ say(data.message||'The weather could not be fetched.'); return; }
+        when.textContent='For '+data.place+', fetched at '+data.at+'.';
+        var lines=[];
+        data.days.forEach(function(day, index){
+          var block=document.createElement('section');
+          block.className='aj-card';
+          var h=document.createElement('h3');
+          h.className='aj-tool-name';
+          h.textContent=dayName(index)+' - '+day.ml;
+          var big=document.createElement('p');
+          big.className='aj-tool-readout';
+          big.textContent=Math.round(day.high)+'° / '+Math.round(day.low)+'°';
+          var line=document.createElement('p');
+          line.className='aj-split-note';
+          line.textContent=day.en+', high '+Math.round(day.high)+' degrees, low '+Math.round(day.low)
+            +' degrees'+(day.rain===null||day.rain===undefined?'':' , '+day.rain+' percent chance of rain')+'.';
+          block.appendChild(h); block.appendChild(big); block.appendChild(line);
+          daysBox.appendChild(block);
+          lines.push(dayName(index)+', '+day.ml+'. പരമാവധി '+Math.round(day.high)+' ഡിഗ്രി, കുറഞ്ഞത് '
+            +Math.round(day.low)+' ഡിഗ്രി.'+(day.rain===null||day.rain===undefined?'':' മഴയ്ക്ക് '
+            +day.rain+' ശതമാനം സാധ്യത.'));
+        });
+        spoken=data.place+'. '+lines.join(' ');
+        card.hidden=false;
+        say(data.place+' weather is ready. Three days. Press Read it out to hear it in Malayalam.');
+      })
+      .catch(function(){
+        button.disabled=false;
+        say('The weather could not be fetched. Check the connection and try again.');
+      });
+  }
+  function read(){
+    if(!spoken){ say('Get the weather first.'); return; }
+    audioBox.innerHTML='';
+    say('Making the Malayalam reading.');
+    fetch('/api/speak',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({text:spoken, language:'ml-IN', mode:'play'})})
+      .then(function(r){ return r.json(); })
+      .then(function(data){
+        if(!data.ok){ say(data.message||'The reading could not be made.'); return; }
+        var binary=atob(data.audio), bytes=new Uint8Array(binary.length), i;
+        for(i=0;i<binary.length;i++){ bytes[i]=binary.charCodeAt(i); }
+        var blob=new Blob([bytes],{type:data.mime||'audio/mpeg'});
+        var audio=document.createElement('audio');
+        audio.controls=true; audio.src=URL.createObjectURL(blob);
+        audioBox.appendChild(audio);
+        audio.play();
+        say('Reading the weather in Malayalam.');
+      })
+      .catch(function(){ say('The reading could not be made. Check the connection and try again.'); });
+  }
+  button.addEventListener('click',load);
+  place.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); load(); } });
+  playButton.addEventListener('click',read);
+})();
+"""
+
+
 # ---------------------------------------------------------------- how long to save for it
 def saving_page(settings):
     """How many months of putting money by it takes to reach a price."""
@@ -18771,6 +18976,25 @@ def spell_tool():
 @app.route("/tools/ladder")
 def tools_ladder():
     return view_page(ladder_page)
+
+
+@app.route("/weather")
+def weather_route():
+    return view_page(weather_tool)
+
+
+@app.route("/api/weather")
+def api_weather():
+    settings = load_settings()
+    if not settings.get("site_open", True):
+        return _json({"ok": False, "message": MSG["closed"]}, 503)
+    place = str(request.args.get("place") or "").strip()[:80]
+    if not place:
+        return _json({"ok": False, "message": "Type a place first."}, 400)
+    payload, problem = weather_fetch(place)
+    if problem:
+        return _json({"ok": False, "message": problem}, 200)
+    return _json({"ok": True, "place": payload["place"], "days": payload["days"], "at": payload["at"]})
 
 
 @app.route("/read-page")
@@ -23159,7 +23383,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/kannada', '/tools/landing', '/tools/setlist', '/tools/saving', '/tools/ladder', '/read-page',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/kannada', '/tools/landing', '/tools/setlist', '/tools/saving', '/tools/ladder', '/read-page', '/weather',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

@@ -18312,7 +18312,7 @@ WEATHER_JS = """
           var line=document.createElement('p');
           line.className='aj-split-note';
           line.textContent=day.en+', high '+Math.round(day.high)+' degrees, low '+Math.round(day.low)
-            +' degrees'+(day.rain===null||day.rain===undefined?'':' , '+day.rain+' percent chance of rain')+'.';
+            +' degrees'+((day.rain===null||day.rain===undefined)?'':', '+day.rain+' percent chance of rain')+'.';
           block.appendChild(h); block.appendChild(big); block.appendChild(line);
           daysBox.appendChild(block);
           lines.push(dayName(index)+', '+day.ml+'. പരമാവധി '+Math.round(day.high)+' ഡിഗ്രി, കുറഞ്ഞത് '

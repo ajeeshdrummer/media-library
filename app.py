@@ -8896,7 +8896,7 @@ def _head(title, key='', description='', noindex=False):
              '<meta name="apple-mobile-web-app-title" content="AJ Library">',
              '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
              '<title>' + esc(title) + '</title>',
-             '<meta name="author" content="Ajeesh Vaiji">']
+             '<meta name="author" content="Ajeesh V G">']
     if description:
         parts.append('<meta name="description" content="' + esc(description) + '">')
     if noindex:
@@ -9566,7 +9566,7 @@ def finish_page(script=''):
             + ('<a class="aj-footer-link" href="/projects">My Projects</a>'
                if load_settings().get('show_projects') else '')
             + '<a class="aj-footer-link" href="/developer">Developer</a>'
-            '<p class="aj-footer-copy">&#169; 2026 AJ Library. Ajeesh Vaiji.</p></footer>'
+            '<p class="aj-footer-copy">&#169; 2026 AJ Library. Ajeesh V G.</p></footer>'
             '</div>' + ('<script>' + script + '</script>' if script else '') + '</body></html>')
 
 
@@ -18679,7 +18679,7 @@ WEATHER_JS = """
 TERMS_UPDATED = '18 December 2026'
 TERMS_SECTIONS = (
     ('What this site is',
-     'AJ Library is a free personal website built and run by Ajeesh Vaiji. Every page is his own work. '
+     'AJ Library is a free personal website built and run by Ajeesh V G. Every page is his own work. '
      'There is no account, no sign-up and nothing to pay, and no page asks for your name or your email.'),
     ('The tools are provided as they are',
      'Every tool here is offered as it is, with no guarantee. It may have mistakes, and it may be changed, '

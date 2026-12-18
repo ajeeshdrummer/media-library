@@ -18201,7 +18201,7 @@ def rates_fetch():
 def money_convert_tool(settings):
     options = ''.join('<option value="' + code + '">' + esc(name) + '</option>'
                       for code, name in RATE_CURRENCIES)
-    body = ['<h2>Money in other countries</h2>', tool_tabs(settings, 'convert'),
+    body = ['<h2>Money in other countries</h2>', tool_tabs(settings, 'convert2'),
             '<section class="aj-card">',
             _status('cv-status'),
             '<div class="aj-field"><label for="cv-amount">The amount</label>'

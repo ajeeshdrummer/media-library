@@ -14290,6 +14290,7 @@ TOOLS_INDEX = [
     ('saving', '/tools/saving', 'How long to save for it'),
     ('readpage', '/read-page', 'Read a web page aloud'),
     ('weather', '/weather', 'Weather'),
+    ('describe', '/describe', 'Describe a photo'),
     ('ladder', '/tools/ladder', 'Practice ladder'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
@@ -14348,6 +14349,7 @@ TOOL_BLURBS = {
     'saving': 'Says how many months of putting money by it takes to reach a price, and when that lands.',
     'readpage': 'Fetches a web page, keeps the words and reads them out, with a download.',
     'weather': 'Today and the next two days: the high, the low and the chance of rain, read out in Malayalam.',
+    'describe': 'Says what is in a photo in Malayalam, and says so when it cannot tell.',
     'ladder': 'Builds the steps in speed between what you can play now and the speed you want.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
@@ -14373,7 +14375,7 @@ TOOL_BLURBS = {
 # The Tools page groups its cards under these headings, in this order. A tool that is not
 # named in any group still appears, at the end, so nothing can go missing from the page.
 TOOL_GROUPS = (
-    ('Time and dates', ('timer', 'clock', 'dates', 'landing', 'setlist', 'readpage', 'weather')),
+    ('Time and dates', ('timer', 'clock', 'dates', 'landing', 'setlist', 'readpage', 'weather', 'describe')),
     ('Words and numbers', ('words', 'numbers', 'spell', 'text', 'roman')),
     ('Money and bills', ('percent', 'money', 'price', 'split', 'saving')),
     ('Everyday helpers', ('calculator', 'notes', 'password', 'pick', 'show', 'convert')),
@@ -18149,6 +18151,172 @@ READ_PAGE_JS = """
 """
 
 
+# ---------------------------------------------------------------- describe a photo
+# Same vision model and the same key as the story page, so the free quota is shared and the
+# answer is honest about it. One photo in, a plain description in Malayalam out, or a plain no.
+DESCRIBE_PROMPT = """Look at this photo and describe what is in it, in Malayalam, for someone who cannot see it.
+Rules:
+- Two to four short sentences. Present tense, simple words.
+- Say what is there and what is happening: people, animals, objects, the place, the light.
+- Do not describe anyone's body, guess anyone's feelings, or say who anyone is.
+- If the photo is too dark, too blurred or too empty to describe honestly, set enough to false and say why in seen.
+Return JSON only, in this shape: {"enough": true, "seen": "short note in English about what you could see", "description": "the Malayalam description"}"""
+DESCRIBE_CANNOT_SEE = ('There is not enough in this photo to describe. Move closer to what you want described, '
+                       'or take it again where there is more light.')
+DESCRIBE_BUSY = ('The describer is busy right now, so nothing was described. Please try again in a minute.')
+DESCRIBE_FAILED = 'The photo could not be described just now. Please try again.'
+DESCRIBE_BLOCKED = 'The describer would not describe this photo. Please try another one.'
+
+
+def _describe_ask(raw, trace):
+    """Ask the vision model to describe the photo. Returns (description, seen, failure, refused)."""
+    payload = {
+        "contents": [{"role": "user", "parts": [
+            {"text": DESCRIBE_PROMPT},
+            {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(raw).decode("ascii")}},
+        ]}],
+        "generationConfig": {"temperature": 0.4, "response_mime_type": "application/json", "maxOutputTokens": 600},
+    }
+    failure = ("unknown", 0)
+    for model, wait in ((STORY_VISION_MODEL, STORY_FIRST_TIMEOUT), (STORY_VISION_FALLBACK, STORY_SECOND_TIMEOUT)):
+        if not model:
+            continue
+        url = API_BASE + "/models/" + model + ":generateContent"
+        response, kind, code = _post_json(url, payload, wait, trace, "describe:" + model)
+        if response is None:
+            failure = (kind, code)
+            if kind == "http" and code in (401, 400):
+                return None, '', failure, False
+            continue
+        try:
+            candidate = response["candidates"][0]
+            if str(candidate.get("finishReason") or "").upper() in ("SAFETY", "PROHIBITED_CONTENT",
+                                                                    "BLOCKLIST", "RECITATION"):
+                return None, '', ("blocked", 0), False
+            answer = json.loads(candidate["content"]["parts"][0]["text"])
+        except Exception:
+            failure = ("shape", 0)
+            continue
+        if not isinstance(answer, dict):
+            failure = ("shape", 0)
+            continue
+        seen = str(answer.get("seen") or "").strip()
+        description = str(answer.get("description") or "").strip()
+        enough = answer.get("enough")
+        if enough is False or str(enough).strip().lower() in ("false", "no", "0"):
+            return None, seen, None, True
+        if description and STORY_ML.search(description):
+            return description, seen, None, False
+        failure = ("empty", 0)
+    return None, '', failure, False
+
+
+def describe_tool(settings):
+    body = ['<h2>Describe a photo</h2>', tool_tabs(settings, 'describe'),
+            '<section class="aj-card">',
+            _status('ds-status'),
+            '<div class="aj-field"><label for="ds-file">The photo</label>'
+            '<input id="ds-file" type="file" accept="image/*" capture="environment"></div>',
+            '<p class="aj-hint">Take a photo or choose one, then press Describe it. It says what is in the photo '
+            'in Malayalam, in two or three sentences, and can read that out. If the photo is too dark, blurred or '
+            'empty to describe, it says so instead of guessing.</p>',
+            '<p><button class="aj-btn aj-play" type="button" id="ds-go">Describe it</button></p>',
+            '</section>',
+            '<section class="aj-card" id="ds-card" hidden>',
+            '<h2 class="aj-sec">What is in the photo</h2>',
+            '<img id="ds-photo" alt="The photo you chose" hidden>',
+            '<p class="aj-split-note" id="ds-text"></p>',
+            '<p class="aj-note" id="ds-seen"></p>',
+            '<p><button class="aj-btn aj-play" type="button" id="ds-read">Read it out</button></p>',
+            '<div id="ds-audio"></div>',
+            '</section>']
+    return start_page(settings, 'describe', 'Describe a photo') + ''.join(body) + finish_page(DESCRIBE_JS)
+
+
+DESCRIBE_JS = r"""
+(function(){
+  var file=document.getElementById('ds-file'), go=document.getElementById('ds-go');
+  var status=document.getElementById('ds-status'), card=document.getElementById('ds-card');
+  var text=document.getElementById('ds-text'), seen=document.getElementById('ds-seen');
+  var photo=document.getElementById('ds-photo'), readBtn=document.getElementById('ds-read');
+  var audioBox=document.getElementById('ds-audio');
+  if(!go||!file) return;
+  var spoken='', busy=false;
+  function say(message){ status.textContent=''; window.setTimeout(function(){ status.textContent=message; },40); }
+  function shrink(file, done){
+    var reader=new FileReader();
+    reader.onload=function(){
+      var img=new Image();
+      img.onload=function(){
+        var width=img.width, height=img.height, scale=Math.min(1, 1280/Math.max(width,height));
+        var canvas=document.createElement('canvas');
+        canvas.width=Math.round(width*scale); canvas.height=Math.round(height*scale);
+        canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+        canvas.toBlob(function(blob){ done(blob||file); }, 'image/jpeg', 0.85);
+      };
+      img.onerror=function(){ done(file); };
+      img.src=reader.result;
+    };
+    reader.onerror=function(){ done(file); };
+    reader.readAsDataURL(file);
+  }
+  function show(){
+    var chosen=file.files&&file.files[0];
+    if(!chosen){ say('Choose a photo first.'); file.focus(); return; }
+    if(busy){ return; }
+    busy=true; go.disabled=true; card.hidden=true; audioBox.innerHTML='';
+    say('Looking at the photo.');
+    shrink(chosen, function(blob){
+      var form=new FormData();
+      form.append('photo', blob, 'photo.jpg');
+      fetch('/api/describe',{method:'POST',body:form})
+        .then(function(response){ return response.json(); })
+        .then(function(data){
+          busy=false; go.disabled=false;
+          if(!data.ok){ say(data.message||'The photo could not be described.'); return; }
+          text.textContent=data.description;
+          seen.textContent=data.seen||'';
+          seen.hidden=!data.seen;
+          spoken=data.description;
+          try{
+            photo.src=URL.createObjectURL(chosen);
+            photo.hidden=false;
+          }catch(e){ photo.hidden=true; }
+          card.hidden=false;
+          say('The photo is described. '+data.description);
+          readBtn.focus();
+        })
+        .catch(function(){
+          busy=false; go.disabled=false;
+          say('The photo could not be described. Check the connection and try again.');
+        });
+    });
+  }
+  function read(){
+    if(!spoken){ say('Describe a photo first.'); return; }
+    audioBox.innerHTML='';
+    say('Making the Malayalam reading.');
+    fetch('/api/speak',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({text:spoken, language:'ml-IN', mode:'play'})})
+      .then(function(r){ return r.json(); })
+      .then(function(data){
+        if(!data.ok){ say(data.message||'The reading could not be made.'); return; }
+        var binary=atob(data.audio), bytes=new Uint8Array(binary.length), i;
+        for(i=0;i<binary.length;i++){ bytes[i]=binary.charCodeAt(i); }
+        var audio=document.createElement('audio');
+        audio.controls=true; audio.src=URL.createObjectURL(new Blob([bytes],{type:data.mime||'audio/mpeg'}));
+        audioBox.appendChild(audio); audio.play();
+        say('Reading the description in Malayalam.');
+      })
+      .catch(function(){ say('The reading could not be made. Check the connection and try again.'); });
+  }
+  go.addEventListener('click',show);
+  file.addEventListener('change',function(){ say('Photo chosen. Press Describe it.'); });
+  readBtn.addEventListener('click',read);
+})();
+"""
+
+
 # ---------------------------------------------------------------- weather
 # Open-Meteo needs no key and no account, which is why it is used here. The place is looked
 # up once, then the forecast for that spot is read. Both answers are kept for half an hour,
@@ -18979,6 +19147,44 @@ def spell_tool():
 @app.route("/tools/ladder")
 def tools_ladder():
     return view_page(ladder_page)
+
+
+@app.route("/describe")
+def describe_route():
+    return view_page(describe_tool)
+
+
+@app.route("/api/describe", methods=["POST"])
+def api_describe():
+    settings = load_settings()
+    if not settings.get("site_open", True):
+        return _json({"ok": False, "message": MSG["closed"]}, 503)
+    if not API_KEY:
+        # No key means nothing can be described, and saying "busy" would be a lie.
+        return _json({"ok": False, "why": "key", "message": MSG["no_key"]}, 200)
+    request.max_content_length = 12 * 1024 * 1024
+    upload = request.files.get("photo")
+    if upload is None:
+        return _json({"ok": False, "message": "No photo arrived. Press the button and choose one."}, 400)
+    raw = upload.read()
+    if not raw:
+        return _json({"ok": False, "message": "That photo was empty. Please take it again."}, 400)
+    if len(raw) > STORY_MAX_IMAGE:
+        return _json({"ok": False, "message": "That photo is too large. Please take it again."}, 400)
+    trace = []
+    description, seen, failure, refused = _describe_ask(raw, trace)
+    if description:
+        return _json({"ok": True, "description": description, "seen": seen}, 200)
+    if refused:
+        return _json({"ok": False, "seen": seen, "message": DESCRIBE_CANNOT_SEE}, 200)
+    kind, code = failure or ("unknown", 0)
+    if kind == "http" and code in (401, 400):
+        return _json({"ok": False, "why": "key", "message": MSG["no_key"]}, 200)
+    if kind == "http" and code in (429, 403, 500, 502, 503, 504):
+        return _json({"ok": False, "why": "busy", "busy": True, "message": DESCRIBE_BUSY}, 200)
+    if kind == "blocked":
+        return _json({"ok": False, "why": "blocked", "message": DESCRIBE_BLOCKED}, 200)
+    return _json({"ok": False, "why": kind, "message": DESCRIBE_FAILED}, 200)
 
 
 @app.route("/weather")
@@ -23386,7 +23592,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/kannada', '/tools/landing', '/tools/setlist', '/tools/saving', '/tools/ladder', '/read-page', '/weather',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/kannada', '/tools/landing', '/tools/setlist', '/tools/saving', '/tools/ladder', '/read-page', '/weather', '/describe',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

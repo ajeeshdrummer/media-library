@@ -10383,7 +10383,27 @@ def music_page(settings):
 # Each line is: language|votes|bitrate kbps|codec|country|name|stream url
 # The server only ever checks the pinned addresses below, so nobody can make it fetch
 # an address of their choosing.
-RADIO_CATALOG_TEXT = """malayalam|708|128|MP3|India|London Malayalam Radio|https://ais-edge105-live365-dal02.cdnstream.com/a50671
+RADIO_CATALOG_TEXT = """malayalam|990|0|AAC|India|AIR Kannur|https://radio.wavespb.com/live/b82c91a395fc4a7d/b82c91a395fc4a7d.m3u8
+malayalam|989|0|AAC|India|AIR Ernakulam|https://radio.wavespb.com/live/70400e7510e87cdf/70400e7510e87cdf.m3u8
+malayalam|988|0|AAC|India|AIR Thiruvananthapuram|https://radio.wavespb.com/live/6ff13de7ea9b53d7/6ff13de7ea9b53d7.m3u8
+malayalam|987|0|AAC|India|AIR Kozhikode|https://radio.wavespb.com/live/8321393de70015fc/8321393de70015fc.m3u8
+malayalam|986|0|AAC|India|AIR Kozhikode Real FM|https://radio.wavespb.com/live/b69c296065db7627/b69c296065db7627.m3u8
+malayalam|985|0|AAC|India|AIR Thrissur|https://radio.wavespb.com/live/f70fdeca437dc326/f70fdeca437dc326.m3u8
+malayalam|984|0|AAC|India|AIR Manjeri|https://radio.wavespb.com/live/58390a2ed33cea4a/58390a2ed33cea4a.m3u8
+malayalam|983|0|AAC|India|AIR Devikulam|https://radio.wavespb.com/live/e97acc829da9bf2a/e97acc829da9bf2a.m3u8
+malayalam|982|0|AAC|India|AIR FM Rainbow Kochi|https://radio.wavespb.com/live/7df6f2a8c3c4d33b/7df6f2a8c3c4d33b.m3u8
+malayalam|981|0|AAC|India|AIR Vividh Bharati Malayalam|https://radio.wavespb.com/live/ad3a8436a329e2d6/ad3a8436a329e2d6.m3u8
+malayalam|980|0|AAC|India|AIR Raagam|https://d3r9rhourdc02u.cloudfront.net/assets/radio/airbang04/air036_Auto.m3u8
+hindi|990|0|AAC|India|AIR Vividh Bharati|https://radio.wavespb.com/live/146ed6ec6dea5a24/146ed6ec6dea5a24.m3u8
+hindi|989|0|AAC|India|AIR FM Gold Delhi|https://d3r9rhourdc02u.cloudfront.net/assets/radio/airdelhi03/air003_Auto.m3u8
+hindi|988|0|AAC|India|AIR FM Rainbow Delhi|https://d3r9rhourdc02u.cloudfront.net/assets/radio/airdelhi02/air002_Auto.m3u8
+tamil|990|0|AAC|India|AIR FM Rainbow Chennai|https://radio.wavespb.com/live/b20ff2fc0bb34b3d/b20ff2fc0bb34b3d.m3u8
+tamil|989|0|AAC|India|AIR FM Gold Chennai|https://radio.wavespb.com/live/84ad819b3f45dc08/84ad819b3f45dc08.m3u8
+tamil|988|0|AAC|India|AIR Vividh Bharati Tamil|https://radio.wavespb.com/live/f893db91dedcb4ab/f893db91dedcb4ab.m3u8
+telugu|990|0|AAC|India|AIR FM Rainbow Hyderabad|https://radio.wavespb.com/live/3a02c5c035815bb9/3a02c5c035815bb9.m3u8
+telugu|989|0|AAC|India|AIR Vividh Bharati Telugu|https://radio.wavespb.com/live/89969ad91f106dde/89969ad91f106dde.m3u8
+english|990|0|AAC|India|AIR News 24x7|https://d3r9rhourdc02u.cloudfront.net/assets/radio/airdelhi01/air001_Auto.m3u8
+malayalam|708|128|MP3|India|London Malayalam Radio|https://ais-edge105-live365-dal02.cdnstream.com/a50671
 malayalam|460|128|MP3|India|chitrahitsmalayalam|https://stream.zeno.fm/dubvcz3rkrhvv
 malayalam|378|128|MP3|India|malayalambhakthiradio|https://stream.zeno.fm/08e1vkshcc9uv
 malayalam|378|112|MP3|India|FM City 100.1|https://stream-151.zeno.fm/4yfsm0d8n98uv?zs=vPZ4f9KeRxm234lLg5HvXw
@@ -10620,7 +10640,7 @@ RADIO_LANGUAGES = {
     'malayalam': 'Malayalam', 'hindi': 'Hindi', 'tamil': 'Tamil',
     'telugu': 'Telugu', 'kannada': 'Kannada', 'english': 'English',
 }
-RADIO_SHOW_MAX = 60              # most stations listed for one language
+RADIO_SHOW_MAX = 75              # most stations listed for one language
 RADIO_CACHE_TTL = 3600           # seconds a built list is served before it is checked again
 RADIO_CHECK_WAIT = 25.0          # how long one language's stream check may take
 RADIO_CHECK_WORKERS = 24
@@ -10651,6 +10671,49 @@ def radio_catalog():
     return _RADIO_CATALOG
 
 
+def radio_sounds_like_audio(head):
+    """True when these first bytes are audio rather than a page, a playlist or nothing."""
+    if not head or len(head) < 16:
+        return False
+    if head.startswith(b'ID3') or head[:4] in (b'OggS', b'fLaC', b'RIFF'):
+        return True
+    if head[0] == 0x47:
+        return True                                  # an MPEG-TS packet, as HLS radio uses
+    return head[0] == 255 and (head[1] & 0xE0) == 0xE0
+
+
+def radio_hls_plays(url, deadline, depth=0):
+    """Akashvani streams are HLS: follow the playlist to a real segment and check it is audio."""
+    if depth > 2 or deadline - time.monotonic() <= 0:
+        return False
+    try:
+        request_ = urllib.request.Request(url, headers={'User-Agent': 'AJ-Library/1.0', 'Accept': '*/*'})
+        with urllib.request.urlopen(request_, timeout=min(6.0, deadline - time.monotonic())) as response:
+            if response.status != 200:
+                return False
+            final = response.geturl()
+            text = response.read(200000).decode('utf-8', 'replace')
+    except Exception:
+        return False
+    if not text.lstrip().startswith('#EXTM3U'):
+        return False
+    refs = [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith('#')]
+    for ref in refs[:2]:
+        target = urllib.parse.urljoin(final, ref)
+        if '.m3u8' in target:
+            if radio_hls_plays(target, deadline, depth + 1):
+                return True
+            continue
+        try:
+            request_ = urllib.request.Request(target, headers={'User-Agent': 'AJ-Library/1.0', 'Accept': '*/*'})
+            with urllib.request.urlopen(request_, timeout=min(6.0, max(1.0, deadline - time.monotonic()))) as segment:
+                if segment.status == 200 and radio_sounds_like_audio(segment.read(1024)):
+                    return True
+        except Exception:
+            continue
+    return False
+
+
 def radio_plays(url, deadline):
     """True when the stream answers with audio rather than a page or nothing."""
     remaining = deadline - time.monotonic()
@@ -10663,16 +10726,14 @@ def radio_plays(url, deadline):
             if response.status != 200:
                 return False
             kind = (response.headers.get('Content-Type') or '').split(';')[0].strip().lower()
-            if kind in ('text/html', 'text/plain', 'application/x-mpegurl', 'application/vnd.apple.mpegurl'):
+            if kind in ('text/html', 'text/plain'):
                 return False
+            if kind in ('application/x-mpegurl', 'application/vnd.apple.mpegurl', 'audio/mpegurl', 'audio/x-mpegurl'):
+                return radio_hls_plays(response.geturl(), deadline)
             sample = response.read(2048)
     except Exception:
         return False
-    if not sample or len(sample) < 16:
-        return False
-    if sample.startswith(b'ID3') or sample[:4] in (b'OggS', b'fLaC', b'RIFF'):
-        return True
-    return sample[0] == 255 and (sample[1] & 0xE0) == 0xE0
+    return radio_sounds_like_audio(sample)
 
 
 def radio_check(language):
@@ -10886,6 +10947,9 @@ def radio_page(settings):
     output.append(select_box('radio-language', 'Language', RADIO_LANGUAGES.items(), selected))
     output.append('<p class="aj-note aj-music-status" id="radio-status" role="status" aria-live="polite" aria-atomic="true"></p>')
     output.append('<p class="aj-note" id="radio-empty" hidden></p>')
+    output.append('<p class="aj-note" id="radio-air-note">The All India Radio stations (AIR Kannur, AIR Ernakulam '
+                  'and the rest) play in Safari on an iPhone or iPad. Some other browsers cannot play that kind of '
+                  'stream, and the page will tell you if a station will not start.</p>')
     output.append('<h2 class="aj-sec">Stations</h2>')
     output.append('<ul class="aj-music-list" id="radio-list" role="list" aria-label="Live radio stations"></ul>')
     output.append('<noscript><p class="aj-note">The station list needs JavaScript to load. Turn JavaScript on to listen.</p></noscript>')

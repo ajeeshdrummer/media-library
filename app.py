@@ -10394,6 +10394,13 @@ malayalam|983|0|AAC|India|AIR Devikulam|https://radio.wavespb.com/live/e97acc829
 malayalam|982|0|AAC|India|AIR FM Rainbow Kochi|https://radio.wavespb.com/live/7df6f2a8c3c4d33b/7df6f2a8c3c4d33b.m3u8
 malayalam|981|0|AAC|India|AIR Vividh Bharati Malayalam|https://radio.wavespb.com/live/ad3a8436a329e2d6/ad3a8436a329e2d6.m3u8
 malayalam|980|0|AAC|India|AIR Raagam|https://d3r9rhourdc02u.cloudfront.net/assets/radio/airbang04/air036_Auto.m3u8
+kannada|1000|0|AAC|India|AIR Bengaluru|https://d3r9rhourdc02u.cloudfront.net/assets/radio/airbang01/air033_Auto.m3u8
+kannada|989|0|AAC|India|AIR FM Rainbow Bengaluru|https://d3r9rhourdc02u.cloudfront.net/assets/radio/airbang02/air034_Auto.m3u8
+kannada|988|0|AAC|India|AIR Vividh Bharati Kannada|https://d3r9rhourdc02u.cloudfront.net/assets/radio/airbang03/air035_Auto.m3u8
+kannada|987|0|AAC|India|AIR Amrutvarshini|https://d3r9rhourdc02u.cloudfront.net/assets/radio/airbang05/air037_Auto.m3u8
+kannada|986|0|AAC|India|AIR Mysuru|https://radio.wavespb.com/live/9d18e57ddfb1d4b4/9d18e57ddfb1d4b4.m3u8
+kannada|985|0|AAC|India|AIR Mangaluru|https://radio.wavespb.com/live/3c522579906d4dcb/3c522579906d4dcb.m3u8
+kannada|984|0|AAC|India|AIR Karwar|https://radio.wavespb.com/live/723ab703b250900f/723ab703b250900f.m3u8
 hindi|990|0|AAC|India|AIR Vividh Bharati|https://radio.wavespb.com/live/146ed6ec6dea5a24/146ed6ec6dea5a24.m3u8
 hindi|989|0|AAC|India|AIR FM Gold Delhi|https://d3r9rhourdc02u.cloudfront.net/assets/radio/airdelhi03/air003_Auto.m3u8
 hindi|988|0|AAC|India|AIR FM Rainbow Delhi|https://d3r9rhourdc02u.cloudfront.net/assets/radio/airdelhi02/air002_Auto.m3u8

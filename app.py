@@ -14292,6 +14292,7 @@ TOOLS_INDEX = [
     ('readpage', '/read-page', 'Read a web page aloud'),
     ('weather', '/weather', 'Weather'),
     ('describe', '/describe', 'Describe a photo'),
+    ('convert2', '/money-convert', 'Money in other countries'),
     ('ladder', '/tools/ladder', 'Practice ladder'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
@@ -14351,6 +14352,7 @@ TOOL_BLURBS = {
     'readpage': 'Fetches a web page, keeps the words and reads them out, with a download.',
     'weather': 'Today and the next two days: the high, the low and the chance of rain, read out in Malayalam.',
     'describe': 'Says what is in a photo in Malayalam, and says so when it cannot tell.',
+    'convert2': 'Changes rupees into dollars, dirhams, riyals and more at the day\'s rate, and says the date.',
     'ladder': 'Builds the steps in speed between what you can play now and the speed you want.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
@@ -14376,7 +14378,7 @@ TOOL_BLURBS = {
 # The Tools page groups its cards under these headings, in this order. A tool that is not
 # named in any group still appears, at the end, so nothing can go missing from the page.
 TOOL_GROUPS = (
-    ('Time and dates', ('timer', 'clock', 'dates', 'landing', 'setlist', 'readpage', 'weather', 'describe')),
+    ('Time and dates', ('timer', 'clock', 'dates', 'landing', 'setlist', 'readpage', 'weather', 'describe', 'convert2')),
     ('Words and numbers', ('words', 'numbers', 'spell', 'text', 'roman')),
     ('Money and bills', ('percent', 'money', 'price', 'split', 'saving')),
     ('Everyday helpers', ('calculator', 'notes', 'password', 'pick', 'show', 'convert')),
@@ -18152,6 +18154,148 @@ READ_PAGE_JS = """
 """
 
 
+# ---------------------------------------------------------------- money in other countries
+# Rates come from open.er-api.com, which needs no key and no account. The answer is kept for an
+# hour, and the page always says which day the rate is from, so nobody thinks it is live to the second.
+RATE_SOURCE = 'https://open.er-api.com/v6/latest/INR'
+RATE_CACHE = {'at': 0.0, 'payload': None}
+RATE_CACHE_SECONDS = 3600
+RATE_CURRENCIES = (
+    ('INR', 'Indian rupees'), ('USD', 'US dollars'), ('AED', 'UAE dirhams'), ('SAR', 'Saudi riyals'),
+    ('QAR', 'Qatari riyals'), ('KWD', 'Kuwaiti dinars'), ('OMR', 'Omani rials'), ('BHD', 'Bahraini dinars'),
+    ('GBP', 'British pounds'), ('EUR', 'Euros'), ('SGD', 'Singapore dollars'), ('MYR', 'Malaysian ringgit'),
+    ('AUD', 'Australian dollars'), ('CAD', 'Canadian dollars'), ('JPY', 'Japanese yen'),
+    ('CNY', 'Chinese yuan'), ('LKR', 'Sri Lankan rupees'), ('BDT', 'Bangladeshi taka'),
+    ('NPR', 'Nepalese rupees'), ('PKR', 'Pakistani rupees'),
+)
+
+
+def rates_fetch():
+    """(payload, problem): today's rates against the rupee, with the day they were published."""
+    if RATE_CACHE['payload'] and time.time() - RATE_CACHE['at'] < RATE_CACHE_SECONDS:
+        return RATE_CACHE['payload'], ''
+    try:
+        request_ = urllib.request.Request(RATE_SOURCE, headers={'User-Agent': READ_PAGE_UA})
+        with urllib.request.urlopen(request_, timeout=10) as response:
+            data = json.loads(response.read(400000).decode('utf-8', 'replace'))
+    except Exception:
+        return None, 'The rate service did not answer just now. Try again in a minute.'
+    if str(data.get('result') or '').lower() != 'success' or not isinstance(data.get('rates'), dict):
+        return None, 'The rate service sent nothing usable. Try again in a minute.'
+    rates = {code: float(value) for code, value in data['rates'].items()
+             if code in {item[0] for item in RATE_CURRENCIES} and isinstance(value, (int, float))}
+    if 'INR' not in rates:
+        rates['INR'] = 1.0
+    updated = data.get('time_last_update_unix')
+    if isinstance(updated, (int, float)) and updated > 0:
+        # Said in Indian time, because that is where this is read.
+        when = time.strftime('%d %B %Y, %H:%M', time.gmtime(updated + 5.5 * 3600)) + ' Indian time'
+    else:
+        when = ''
+    payload = {'rates': rates, 'updated': when, 'source': 'open.er-api.com'}
+    RATE_CACHE['at'] = time.time()
+    RATE_CACHE['payload'] = payload
+    return payload, ''
+
+
+def money_convert_tool(settings):
+    options = ''.join('<option value="' + code + '">' + esc(name) + '</option>'
+                      for code, name in RATE_CURRENCIES)
+    body = ['<h2>Money in other countries</h2>', tool_tabs(settings, 'convert'),
+            '<section class="aj-card">',
+            _status('cv-status'),
+            '<div class="aj-field"><label for="cv-amount">The amount</label>'
+            '<input id="cv-amount" type="text" inputmode="decimal" value="1000" autocomplete="off"></div>',
+            '<div class="aj-two"><div class="aj-field"><label for="cv-from">From</label>'
+            '<select id="cv-from">' + options + '</select></div>'
+            '<div class="aj-field"><label for="cv-to">To</label>'
+            '<select id="cv-to">' + options + '</select></div></div>',
+            '<p><button class="aj-btn aj-play" type="button" id="cv-go">Convert</button></p>',
+            '<p class="aj-tool-readout" id="cv-out"></p>',
+            '<p class="aj-split-note" id="cv-note"></p>',
+            '<p class="aj-note" id="cv-rate"></p>',
+            '<p><button class="aj-btn" type="button" id="cv-read">Read it out</button></p>',
+            '<div id="cv-audio"></div>',
+            '<p class="aj-hint">The rate is the day\'s published rate, not a bank\'s rate, so the amount a bank or '
+            'a card gives you will be a little different. The page says which day the rate is from.</p>',
+            '</section>']
+    html = start_page(settings, 'convert', 'Money in other countries') + ''.join(body) + finish_page(MONEY_CONVERT_JS)
+    return html
+
+
+MONEY_CONVERT_JS = r"""
+(function(){
+  var amount=document.getElementById('cv-amount'), from=document.getElementById('cv-from');
+  var to=document.getElementById('cv-to'), status=document.getElementById('cv-status');
+  var out=document.getElementById('cv-out'), note=document.getElementById('cv-note');
+  var rateLine=document.getElementById('cv-rate'), readBtn=document.getElementById('cv-read');
+  var audioBox=document.getElementById('cv-audio');
+  if(!amount) return;
+  var rates=null, updated='', spoken='', names={};
+  Array.prototype.forEach.call(from.options,function(o){ names[o.value]=o.textContent; });
+  to.value='USD';
+  function say(text){ status.textContent=text; }
+  function money(value){
+    var rounded = value>=100 ? Math.round(value) : Math.round(value*100)/100;
+    return rounded.toLocaleString('en-IN', {maximumFractionDigits: 2});
+  }
+  function loadRates(){
+    return fetch('/api/rates')
+      .then(function(r){ return r.json(); })
+      .then(function(data){
+        if(!data.ok){ throw new Error(data.message||'The rate service did not answer.'); }
+        rates=data.rates; updated=data.updated||'';
+        return data;
+      });
+  }
+  function convert(){
+    var value=parseFloat((amount.value||'').replace(/[^0-9.]/g,''));
+    if(!isFinite(value)||value<=0){ say('Type an amount first.'); amount.focus(); return; }
+    say('Getting today\'s rate.');
+    loadRates().then(function(){
+      var a=from.value, b=to.value;
+      if(!rates[a]||!rates[b]){ say('That currency is not available right now.'); return; }
+      var one = rates[b]/rates[a];
+      var result = value*one;
+      out.textContent=money(result)+' '+b;
+      note.textContent=money(value)+' '+names[a]+' is about '+money(result)+' '+names[b]+'.';
+      var oneText = one>=1 ? one.toFixed(2) : one.toFixed(4);
+      rateLine.textContent='1 '+a+' = '+oneText+' '+b
+        +(updated?'. Rates from open.er-api.com, published '+updated+'.':'.');
+      spoken=names[a]+' '+money(value)+', അതായത് '+names[b]+' '+money(result)+'. ഒരു '+a+' എന്നത് '
+        +oneText+' '+b+' ആണ്.';
+      say(money(value)+' '+a+' is about '+money(result)+' '+b+'.');
+      readBtn.focus();
+    }).catch(function(error){
+      out.textContent=''; note.textContent=''; rateLine.textContent='';
+      say((error&&error.message)||'The rate service did not answer just now. Try again in a minute.');
+    });
+  }
+  function read(){
+    if(!spoken){ say('Convert an amount first.'); return; }
+    audioBox.innerHTML='';
+    say('Making the Malayalam reading.');
+    fetch('/api/speak',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({text:spoken, language:'ml-IN', mode:'play'})})
+      .then(function(r){ return r.json(); })
+      .then(function(data){
+        if(!data.ok){ say(data.message||'The reading could not be made.'); return; }
+        var binary=atob(data.audio), bytes=new Uint8Array(binary.length), i;
+        for(i=0;i<binary.length;i++){ bytes[i]=binary.charCodeAt(i); }
+        var audio=document.createElement('audio');
+        audio.controls=true; audio.src=URL.createObjectURL(new Blob([bytes],{type:data.mime||'audio/mpeg'}));
+        audioBox.appendChild(audio); audio.play();
+        say('Reading the amount in Malayalam.');
+      })
+      .catch(function(){ say('The reading could not be made. Check the connection and try again.'); });
+  }
+  document.getElementById('cv-go').addEventListener('click',convert);
+  amount.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); convert(); } });
+  readBtn.addEventListener('click',read);
+})();
+"""
+
+
 # ---------------------------------------------------------------- describe a photo
 # Same vision model and the same key as the story page, so the free quota is shared and the
 # answer is honest about it. One photo in, a plain description in Malayalam out, or a plain no.
@@ -19148,6 +19292,23 @@ def spell_tool():
 @app.route("/tools/ladder")
 def tools_ladder():
     return view_page(ladder_page)
+
+
+@app.route("/money-convert")
+def money_convert_route():
+    return view_page(money_convert_tool)
+
+
+@app.route("/api/rates")
+def api_rates():
+    settings = load_settings()
+    if not settings.get("site_open", True):
+        return _json({"ok": False, "message": MSG["closed"]}, 503)
+    payload, problem = rates_fetch()
+    if problem:
+        return _json({"ok": False, "message": problem}, 200)
+    return _json({"ok": True, "rates": payload["rates"], "updated": payload["updated"],
+                  "source": payload["source"]})
 
 
 @app.route("/describe")
@@ -23593,7 +23754,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/kannada', '/tools/landing', '/tools/setlist', '/tools/saving', '/tools/ladder', '/read-page', '/weather', '/describe',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/kannada', '/tools/landing', '/tools/setlist', '/tools/saving', '/tools/ladder', '/read-page', '/weather', '/describe', '/money-convert',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

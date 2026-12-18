@@ -33,6 +33,9 @@ import queue
 import urllib.error
 import urllib.request
 import urllib.parse
+import ipaddress
+import socket
+from html.parser import HTMLParser
 import concurrent.futures
 import xml.etree.ElementTree as ET
 from html import escape as html_escape
@@ -14285,6 +14288,7 @@ TOOLS_INDEX = [
     ('landing', '/tools/landing', 'What time where you land'),
     ('setlist', '/tools/setlist', 'Set list running time'),
     ('saving', '/tools/saving', 'How long to save for it'),
+    ('readpage', '/read-page', 'Read a web page aloud'),
     ('ladder', '/tools/ladder', 'Practice ladder'),
     ('password', '/tools/password', 'Password generator'),
     ('qr', '/tools/qr', 'QR code generator'),
@@ -14341,6 +14345,7 @@ TOOL_BLURBS = {
     'landing': 'Works out the local time where you land, from the time you leave and the flight time.',
     'setlist': 'Adds up a running order and says what time each song starts and when the set ends.',
     'saving': 'Says how many months of putting money by it takes to reach a price, and when that lands.',
+    'readpage': 'Fetches a web page, keeps the words and reads them out, with a download.',
     'ladder': 'Builds the steps in speed between what you can play now and the speed you want.',
     'password': 'Makes a strong random password you can copy.',
     'qr': 'Turns a link or a line of text into a QR code you can save or show.',
@@ -14366,7 +14371,7 @@ TOOL_BLURBS = {
 # The Tools page groups its cards under these headings, in this order. A tool that is not
 # named in any group still appears, at the end, so nothing can go missing from the page.
 TOOL_GROUPS = (
-    ('Time and dates', ('timer', 'clock', 'dates', 'landing', 'setlist')),
+    ('Time and dates', ('timer', 'clock', 'dates', 'landing', 'setlist', 'readpage')),
     ('Words and numbers', ('words', 'numbers', 'spell', 'text', 'roman')),
     ('Money and bills', ('percent', 'money', 'price', 'split', 'saving')),
     ('Everyday helpers', ('calculator', 'notes', 'password', 'pick', 'show', 'convert')),
@@ -17795,6 +17800,350 @@ LADDER_JS = r"""
 """
 
 
+# ---------------------------------------------------------------- read a web page aloud
+# One page, one job: fetch a link, keep the words a person would read, and hand them to the
+# same voices the rest of the site uses. Nothing here trusts the address it is given: only
+# ordinary web pages are fetched, and never anything on this machine or a private network.
+READ_PAGE_MAX_BYTES = 3_000_000
+READ_PAGE_TIMEOUT = 12.0
+READ_PAGE_MAX_CHARS = 40_000
+READ_PAGE_UA = 'Mozilla/5.0 (compatible; AJ-Library/1.0; +https://media-library-flax.vercel.app/read-page)'
+
+
+class _ReadPageText(HTMLParser):
+    """Collect the words a person would read, and leave the menus and adverts behind."""
+
+    SKIP = {'script', 'style', 'nav', 'header', 'footer', 'aside', 'form', 'noscript',
+            'iframe', 'svg', 'button', 'select', 'option', 'template'}
+    SKIP_ROLES = {'navigation', 'banner', 'complementary', 'contentinfo', 'search', 'menu', 'menubar'}
+    BLOCK = {'p', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'td', 'dd', 'dt',
+             'figcaption', 'pre', 'div', 'section', 'article'}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.title = ''
+        self.skip_stack = []
+        self.in_title = False
+
+    def handle_starttag(self, tag, attrs):
+        role = ''
+        for name, value in attrs:
+            if name == 'role' and value:
+                role = str(value).strip().lower()
+        if tag in self.SKIP or role in self.SKIP_ROLES:
+            self.skip_stack.append(tag)
+        elif tag == 'title':
+            self.in_title = True
+        elif tag in self.BLOCK and not self.skip_stack:
+            self.parts.append('\n')
+
+    def handle_endtag(self, tag):
+        if self.skip_stack and self.skip_stack[-1] == tag:
+            self.skip_stack.pop()
+        elif tag == 'title':
+            self.in_title = False
+        elif tag in self.BLOCK and not self.skip_stack:
+            self.parts.append('\n')
+
+    def handle_data(self, data):
+        if self.in_title:
+            self.title += data
+            return
+        if self.skip_stack:
+            return
+        self.parts.append(data)
+
+    def text(self):
+        raw = ''.join(self.parts)
+        lines = []
+        for line in raw.split('\n'):
+            clean = re.sub(r'\s+', ' ', line).strip()
+            if clean:
+                lines.append(clean)
+        boilerplate = {'skip to content', 'skip to main content', 'jump to content', 'site search',
+                       'watch live', 'loading...', 'loading…', 'menu', 'search', 'close', 'share',
+                       'advertisement', 'subscribe now', 'sign in', 'log in', 'home'}
+        seen = set()
+        kept = []
+        for line in lines:
+            if line in seen or line.strip().lower() in boilerplate:
+                continue
+            seen.add(line)
+            kept.append(line)
+        return '\n'.join(kept)
+
+
+def read_page_address_problem(url):
+    """Why this address must not be fetched, or an empty string when it is fine."""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+    except Exception:
+        return 'That does not look like a web address.'
+    if parsed.scheme not in ('http', 'https'):
+        return 'Only ordinary web pages can be read, so the address has to start with http or https.'
+    host = (parsed.hostname or '').strip().lower()
+    if not host:
+        return 'That address has no site name in it.'
+    if host in ('localhost',) or host.endswith('.localhost') or host.endswith('.internal') or host.endswith('.local'):
+        return 'That address points at a private machine, so it will not be fetched.'
+    try:
+        addresses = socket.getaddrinfo(host, None)
+    except Exception:
+        return 'That site name could not be looked up. Check the spelling, or the site may be down.'
+    for info in addresses:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+        except Exception:
+            continue
+        if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+                or ip.is_multicast or ip.is_unspecified):
+            return 'That address points at a private machine, so it will not be fetched.'
+    return ''
+
+
+class _ReadPageRedirects(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect only when the new address is still an ordinary web page."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if read_page_address_problem(newurl):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def read_page_fetch(url):
+    """(title, text, problem) for a web address. Exactly one of text and problem is set."""
+    problem = read_page_address_problem(url)
+    if problem:
+        return '', '', problem
+    opener = urllib.request.build_opener(_ReadPageRedirects())
+    request_ = urllib.request.Request(url, headers={
+        'User-Agent': READ_PAGE_UA,
+        'Accept': 'text/html,application/xhtml+xml',
+        'Accept-Language': 'en,ml;q=0.8',
+    })
+    try:
+        with opener.open(request_, timeout=READ_PAGE_TIMEOUT) as response:
+            if response.status != 200:
+                return '', '', 'That page answered with an error, so there was nothing to read.'
+            kind = (response.headers.get('Content-Type') or '').split(';')[0].strip().lower()
+            if kind.startswith('image/'):
+                return '', '', 'That link is a picture, not a page, so there are no words to read.'
+            if kind and kind not in ('text/html', 'application/xhtml+xml', 'text/plain'):
+                return '', '', 'That link is not a web page (it is a file), so there are no words to read.'
+            body = response.read(READ_PAGE_MAX_BYTES + 1)
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            return '', '', 'That site refused to let the page be fetched. Some sites block this on purpose.'
+        if exc.code == 404:
+            return '', '', 'That page was not found. Check the address.'
+        return '', '', 'That page answered with an error, so there was nothing to read.'
+    except urllib.error.URLError:
+        return '', '', 'That site could not be reached. Check the address and the connection, then try again.'
+    except (TimeoutError, socket.timeout):
+        return '', '', 'That site took too long to answer, so the page was given up on.'
+    except Exception:
+        return '', '', 'That page could not be fetched.'
+    if len(body) > READ_PAGE_MAX_BYTES:
+        return '', '', 'That page is too big to read in one go.'
+    charset = 'utf-8'
+    match = re.search(r'charset=([\w-]+)', response.headers.get('Content-Type') or '', re.I)
+    if match:
+        charset = match.group(1)
+    try:
+        html = body.decode(charset, 'replace')
+    except LookupError:
+        html = body.decode('utf-8', 'replace')
+    reader = _ReadPageText()
+    try:
+        reader.feed(html)
+    except Exception:
+        return '', '', 'That page could not be understood.'
+    text = reader.text()[:READ_PAGE_MAX_CHARS]
+    words = len(text.split())
+    if words < 40:
+        return '', '', ('That page is mostly pictures or has very little writing on it, so there is nothing '
+                        'useful to read out.')
+    title = re.sub(r'\s+', ' ', reader.title).strip()
+    return title, text, ''
+
+
+def read_page_tool(settings):
+    body = ['<h2>Read a web page aloud</h2>', tool_tabs(settings, 'readpage'),
+            '<section class="aj-card">',
+            _status('rp-status'),
+            '<div class="aj-field"><label for="rp-url">The web address</label>'
+            '<input id="rp-url" type="url" inputmode="url" autocomplete="url" '
+            'placeholder="https://example.com/story"></div>',
+            '<p class="aj-hint">Paste the address of a news story or an article. It fetches the page, keeps the '
+            'words and leaves the menus and adverts behind, then reads them out in the voice you choose. '
+            'Pictures are not read, and a page that is mostly pictures will be reported as such.</p>',
+            '<p><button class="aj-btn aj-play" type="button" id="rp-fetch">Fetch the page</button></p>',
+            '</section>',
+            '<section class="aj-card" id="rp-card" hidden>',
+            '<h2 class="aj-sec">The words from the page</h2>',
+            '<p class="aj-note" id="rp-title"></p>',
+            '<div class="aj-field"><label for="rp-language">Language to read it in</label>'
+            '<select id="rp-language"></select></div>',
+            '<div class="aj-two aj-actions">'
+            '<button class="aj-btn aj-play" type="button" id="rp-play">Play</button>'
+            '<button class="aj-btn" type="button" id="rp-download">Download</button></div>',
+            '<div id="rp-audio"></div>',
+            '<label for="rp-text">The text, which you can edit before it is read</label>'
+            '<textarea id="rp-text" rows="12"></textarea>',
+            '<p class="aj-hint" id="rp-count"></p>',
+            '</section>']
+    languages = enabled_languages(settings) or LANGUAGES
+    options = ''.join('<option value="' + esc(code) + '"' + (' selected' if code == 'en-IN' else '') + '>'
+                      + esc(name) + '</option>' for code, name, _key in languages)
+    body.insert(6, '')  # keeps the list shape readable
+    html = start_page(settings, 'readpage', 'Read a web page aloud') + ''.join(body) + finish_page(READ_PAGE_JS)
+    return html.replace('<select id="rp-language"></select>', '<select id="rp-language">' + options + '</select>')
+
+
+READ_PAGE_JS = """
+(function(){
+  var urlBox=document.getElementById('rp-url'), status=document.getElementById('rp-status');
+  var fetchButton=document.getElementById('rp-fetch'), card=document.getElementById('rp-card');
+  var titleEl=document.getElementById('rp-title'), textBox=document.getElementById('rp-text');
+  var countEl=document.getElementById('rp-count'), langSelect=document.getElementById('rp-language');
+  var playButton=document.getElementById('rp-play'), downloadButton=document.getElementById('rp-download');
+  var audioBox=document.getElementById('rp-audio');
+  if(!urlBox) return;
+  var PART_LIMIT=900, parts=[], busy=false, current=0, playing=false;
+
+  function say(text){ status.textContent=text; }
+  function clean(value){ return (value||'').replace(/\s+/g,' ').trim(); }
+  function splitParts(text){
+    var rest=clean(text), out=[];
+    while(rest.length>PART_LIMIT){
+      var slice=rest.slice(0,PART_LIMIT);
+      var cut=Math.max(slice.lastIndexOf('. '),slice.lastIndexOf('? '),slice.lastIndexOf('! '));
+      if(cut<PART_LIMIT*0.5){ cut=slice.lastIndexOf(' '); }
+      if(cut<PART_LIMIT*0.3){ cut=PART_LIMIT; }
+      out.push(rest.slice(0,cut+1).trim());
+      rest=rest.slice(cut+1).trim();
+    }
+    if(rest){ out.push(rest); }
+    return out;
+  }
+  function showCount(){
+    var text=textBox.value;
+    parts=splitParts(text);
+    countEl.textContent=text.split(/\s+/).filter(function(w){ return w; }).length+' words, read in '
+      +parts.length+(parts.length===1?' piece.':' pieces.');
+  }
+  function addressProblem(value){
+    var raw=clean(value);
+    if(!raw){ return 'Type or paste the address of the page first.'; }
+    if(!/^https?:\/\//i.test(raw)){ return 'The address has to start with http:// or https://.'; }
+    return '';
+  }
+  async function fetchPage(){
+    var problem=addressProblem(urlBox.value);
+    if(problem){ say(problem); urlBox.focus(); return; }
+    if(busy){ return; }
+    busy=true; fetchButton.disabled=true;
+    audioBox.innerHTML=''; card.hidden=true; playing=false;
+    say('Fetching the page.');
+    try{
+      var response=await fetch('/api/read-page',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({url:clean(urlBox.value)})});
+      var data=await response.json();
+      if(!data.ok){
+        say(data.message||'That page could not be read.');
+        return;
+      }
+      titleEl.textContent=data.title||'Untitled page';
+      textBox.value=data.text;
+      showCount();
+      card.hidden=false;
+      say('The page is fetched. '+countEl.textContent+' Press Play to hear it.');
+      playButton.focus();
+    }catch(e){
+      say('The page could not be fetched. Check the connection and try again.');
+    }finally{
+      busy=false; fetchButton.disabled=false;
+    }
+  }
+  async function speakPart(text){
+    var response=await fetch('/api/speak',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({text:text, language:langSelect.value, mode:'play'})});
+    return response.json();
+  }
+  function audioFor(data){
+    var binary=atob(data.audio), bytes=new Uint8Array(binary.length), i;
+    for(i=0;i<binary.length;i++){ bytes[i]=binary.charCodeAt(i); }
+    return new Blob([bytes],{type:data.mime||'audio/mpeg'});
+  }
+  async function playAll(){
+    if(playing){ playing=false; say('Stopped.'); return; }
+    parts=splitParts(textBox.value);
+    if(!parts.length){ say('There is no text to read.'); return; }
+    playing=true; current=0;
+    audioBox.innerHTML='';
+    var audio=document.createElement('audio');
+    audio.controls=true;
+    audioBox.appendChild(audio);
+    while(playing && current<parts.length){
+      say('Making part '+(current+1)+' of '+parts.length+'.');
+      var data=null, reason='';
+      try{ data=await speakPart(parts[current]); }catch(e){ reason='The connection dropped.'; }
+      if(!data||!data.ok){
+        playing=false;
+        say((reason||(data&&data.message)||'The audio could not be made.')+' Part '+(current+1)+' of '+parts.length+' was not read.');
+        return;
+      }
+      var url=URL.createObjectURL(audioFor(data));
+      audio.src=url;
+      say('Playing part '+(current+1)+' of '+parts.length+'.');
+      try{
+        await audio.play();
+        await new Promise(function(resolve){
+          audio.onended=resolve; audio.onerror=resolve;
+        });
+      }catch(e){
+        playing=false;
+        say('This browser would not play the audio. Use Download instead.');
+        return;
+      }
+      current++;
+    }
+    if(playing){ playing=false; say('That is the end of the page.'); }
+  }
+  async function downloadAll(){
+    parts=splitParts(textBox.value);
+    if(!parts.length){ say('There is no text to download.'); return; }
+    audioBox.innerHTML='';
+    var made=0;
+    for(var index=0; index<parts.length; index++){
+      say('Making part '+(index+1)+' of '+parts.length+' for download.');
+      var data=null;
+      try{ data=await speakPart(parts[index]); }catch(e){}
+      if(!data||!data.ok){
+        say('Part '+(index+1)+' could not be made, so the download stops there.');
+        return;
+      }
+      var url=URL.createObjectURL(audioFor(data));
+      var link=document.createElement('a');
+      link.href=url;
+      link.className='aj-btn';
+      link.setAttribute('download','aj-page-part-'+(index+1)+(data.mime==='audio/wav'?'.wav':'.mp3'));
+      link.textContent='Download part '+(index+1)+' of '+parts.length;
+      audioBox.appendChild(link);
+      made++;
+    }
+    say(made+' of '+parts.length+' parts are ready to download.');
+  }
+  fetchButton.addEventListener('click',fetchPage);
+  urlBox.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); fetchPage(); } });
+  playButton.addEventListener('click',playAll);
+  downloadButton.addEventListener('click',downloadAll);
+  textBox.addEventListener('input',showCount);
+})();
+"""
+
+
 # ---------------------------------------------------------------- how long to save for it
 def saving_page(settings):
     """How many months of putting money by it takes to reach a price."""
@@ -18419,6 +18768,26 @@ def spell_tool():
 @app.route("/tools/ladder")
 def tools_ladder():
     return view_page(ladder_page)
+
+
+@app.route("/read-page")
+def read_page_route():
+    return view_page(read_page_tool)
+
+
+@app.route("/api/read-page", methods=["POST"])
+def api_read_page():
+    settings = load_settings()
+    if not settings.get("site_open", True):
+        return _json({"ok": False, "message": MSG["closed"]}, 503)
+    data = request.get_json(silent=True)
+    url = str((data or {}).get("url") or "").strip()
+    if not url:
+        return _json({"ok": False, "message": "Type or paste the address of the page first."}, 400)
+    title, text, problem = read_page_fetch(url)
+    if problem:
+        return _json({"ok": False, "message": problem}, 200)
+    return _json({"ok": True, "title": title, "text": text})
 
 
 @app.route("/tools/saving")
@@ -22787,7 +23156,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/kannada', '/tools/landing', '/tools/setlist', '/tools/saving', '/tools/ladder',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/kannada', '/tools/landing', '/tools/setlist', '/tools/saving', '/tools/ladder', '/read-page',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

@@ -8459,6 +8459,11 @@ main label:has(> input[type=checkbox]),main label:has(> input[type=radio]){min-h
 .aj-news-meta{color:var(--text-muted);font-size:.92rem;margin:6px 0 0}
 .aj-news-sum{color:var(--text);font-size:.98rem;margin:6px 0 0;overflow-wrap:anywhere}
 @media(max-width:350px){.aj-news-top .aj-btn{min-width:62px;font-size:.85rem;padding:8px 8px}}
+.aj-news-links{list-style:none;margin:0;padding:0}
+.aj-news-link-row{margin:0 0 4px}
+.aj-news-link{display:inline-flex;align-items:center;min-height:48px;padding:0 2px;color:var(--link);
+  font-size:1.1rem;line-height:1.3;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.aj-news-link:hover,.aj-news-link:focus{color:var(--link-hover)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .aj-braille{font-family:"Segoe UI Symbol","Apple Symbols","Noto Sans Symbols 2","DejaVu Sans",monospace;font-size:1.9rem;line-height:1.9;letter-spacing:.12em;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface-2);border:2px solid var(--line-strong);border-radius:var(--radius);padding:14px;margin:0;min-height:76px}
 .aj-braille-text{font-family:inherit;font-size:1.15rem;line-height:1.6;letter-spacing:0;color:var(--text)}
@@ -8837,9 +8842,8 @@ PAGE_META = {
     'songs': 'Christian, Hindu and Muslim songs from the Internet Archive in many languages, including '
              'Malayalam, Tamil, Hindi and English. Pick a language and press Play.',
     'radio': 'Live radio stations by language, played in your browser. Pick a language and press Play.',
-    'news': 'Today\'s headlines in Malayalam, English, Tamil, Kannada, Telugu or Hindi, from newspapers that '
-            'publish free news feeds. Listen to one headline or to all of them, read aloud in the language '
-            'you choose.',
+    'news': 'Links to newspapers in Malayalam, English, Tamil, Kannada, Telugu or Hindi. Each one opens the '
+            'newspaper\'s own website, where its news is published.',
     'books': 'Free public-domain audiobooks from LibriVox, streamed from the Internet Archive, playing one '
              'section after another.',
     'pdfbooks': 'PDF books in Malayalam, English, Hindi and Tamil from the Internet Archive. Pick a language, '
@@ -10977,10 +10981,10 @@ def radio_page(settings):
     return ''.join(output) + finish_page(RADIO_JS)
 
 # ---------------------------------------------------------------- News
-# Headlines from newspapers that publish a free RSS feed. The feeds are read on the server
-# and cached, because a feed read from the browser is blocked by CORS and because a
-# publisher should not be asked for the same list on every visit. Only the headline and
-# the publisher's own short summary are shown; the full story always opens on their site.
+# A list of newspapers, not their headlines. None of these publishers grants the right to
+# republish its headlines or summaries on another site, and several of their feeds now refuse
+# a server read outright, so this page carries only the publisher's name and a link to the
+# publisher's own news page. Nothing is fetched from them and nothing of theirs is copied.
 NEWS_LANGUAGES = [
     ('ml', 'Malayalam', 'ml-IN'),
     ('en', 'English', 'en-IN'),
@@ -10989,489 +10993,48 @@ NEWS_LANGUAGES = [
     ('te', 'Telugu', 'te-IN'),
     ('hi', 'Hindi', 'hi-IN'),
 ]
-# Two feeds per language, so one publisher being slow or down does not empty the page.
-# Every address here was checked and returned items on 15 December 2026.
-NEWS_FEEDS = {
-    'ml': [('Mathrubhumi', 'https://www.mathrubhumi.com/rss/news'),
-           ('Malayalam Oneindia', 'https://malayalam.oneindia.com/rss/malayalam-news-fb.xml')],
-    'en': [('The Hindu', 'https://www.thehindu.com/news/national/feeder/default.rss'),
-           ('NDTV', 'https://feeds.feedburner.com/ndtvnews-top-stories')],
-    'ta': [('Daily Thanthi', 'https://www.dailythanthi.com/feed'),
-           ('Oneindia Tamil', 'https://tamil.oneindia.com/rss/tamil-news-fb.xml')],
-    'kn': [('Prajavani', 'https://www.prajavani.net/feed'),
-           ('Oneindia Kannada', 'https://kannada.oneindia.com/rss/kannada-news-fb.xml')],
-    'te': [('Oneindia Telugu', 'https://telugu.oneindia.com/rss/telugu-news-fb.xml'),
-           ('Sakshi', 'https://www.sakshi.com/rss.xml')],
-    'hi': [('Aaj Tak', 'https://www.aajtak.in/rss'),
-           ('Amar Ujala', 'https://www.amarujala.com/rss/india-news.xml')],
+# Each address was opened on 19 December 2026 and is the newspaper's own news page.
+NEWS_SOURCES = {
+    'ml': [('Mathrubhumi', 'https://www.mathrubhumi.com/news'),
+           ('Malayalam Oneindia', 'https://malayalam.oneindia.com/news')],
+    'en': [('The Hindu', 'https://www.thehindu.com/news/'),
+           ('NDTV', 'https://www.ndtv.com/')],
+    'ta': [('Daily Thanthi', 'https://www.dailythanthi.com/'),
+           ('Oneindia Tamil', 'https://tamil.oneindia.com/news')],
+    'kn': [('Prajavani', 'https://www.prajavani.net/'),
+           ('Oneindia Kannada', 'https://kannada.oneindia.com/news')],
+    'te': [('Oneindia Telugu', 'https://telugu.oneindia.com/news'),
+           ('Sakshi', 'https://www.sakshi.com/')],
+    'hi': [('Aaj Tak', 'https://www.aajtak.in/'),
+           ('Amar Ujala', 'https://www.amarujala.com/')],
 }
-NEWS_UA = 'AJ-Library/1.0 (+' + SITE_URL + ')'
-NEWS_TIMEOUT = 6.0          # one feed read, at most
-NEWS_BUDGET = 9.0           # both feeds together, at most
-NEWS_BYTES = 2000000        # a feed longer than this is not a news feed
-NEWS_CACHE_TTL = 600        # a fresh read is reused for ten minutes
-NEWS_STALE_TTL = 6 * 3600   # an old read is still better than an empty page, for six hours
-NEWS_ITEMS = 24             # headlines shown for one language
-NEWS_SUMMARY = 170          # characters of the publisher's summary
-NEWS_MONTHS = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')
-_NEWS_CACHE = {}
-_NEWS_LOCK = threading.Lock()
-_NEWS_SLOTS = threading.BoundedSemaphore(8)
 
 
-def news_clean(value):
-    """Plain text from a feed field: no tags, no entities, no runs of space."""
-    text = str(value or '')
-    text = re.sub(r'<[^>]*>', ' ', text)
-    text = html_unescape(text)
-    text = text.replace('\u00a0', ' ')
-    return re.sub(r'\s+', ' ', text).strip()
-
-
-def news_summary(value):
-    """The publisher's own summary, short, and never a half word."""
-    text = news_clean(value)
-    if len(text) <= NEWS_SUMMARY:
-        return text
-    cut = text[:NEWS_SUMMARY]
-    space = cut.rfind(' ')
-    if space > NEWS_SUMMARY // 2:
-        cut = cut[:space]
-    return cut.rstrip(' ,;:') + '\u2026'
-
-
-def news_time(value):
-    """The published time as a Unix time, or 0 when the feed does not say."""
-    text = str(value or '').strip()
-    if not text:
-        return 0.0
-    try:
-        stamp = email.utils.parsedate_to_datetime(text)
-        if stamp is not None:
-            return stamp.timestamp()
-    except (TypeError, ValueError, OverflowError):
-        pass
-    match = re.match(r'(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?\s*(Z|[+-]\d{2}:?\d{2})?$', text)
-    if not match:
-        return 0.0
-    year, month, day, hour, minute, second, zone = match.groups()
-    offset = 0
-    if zone and zone != 'Z':
-        digits = zone[1:].replace(':', '')
-        offset = (1 if zone[0] == '+' else -1) * (int(digits[:2]) * 3600 + int(digits[2:4]) * 60)
-    try:
-        return float(calendar.timegm((int(year), int(month), int(day), int(hour), int(minute),
-                                      int(second or 0), 0, 0, 0)) - offset)
-    except (ValueError, OverflowError):
-        return 0.0
-
-
-def news_stamp(when):
-    """When it was published, in Indian time, in words a listener can follow."""
-    if not when:
-        return ''
-    now = time.time()
-    published = time.gmtime(when + DAY_OFFSET)
-    today = time.gmtime(now + DAY_OFFSET)
-    clock = '%d:%02d %s' % (published.tm_hour % 12 or 12, published.tm_min,
-                            'am' if published.tm_hour < 12 else 'pm')
-    days = int((when + DAY_OFFSET) // 86400) - int((now + DAY_OFFSET) // 86400)
-    if days == 0:
-        return 'Today, ' + clock
-    if days == 1:
-        return 'Yesterday, ' + clock
-    return '%d %s, %s' % (published.tm_mday, NEWS_MONTHS[published.tm_mon - 1], clock)
-
-
-def news_field(node, names):
-    """The first child of an item whose tag matches, whatever namespace it carries."""
-    for child in node:
-        if child.tag.split('}')[-1] in names:
-            return child
-    return None
-
-
-def news_read_feed(source, url, deadline):
-    """One feed, as a list of items. An empty list means it did not answer usefully."""
-    remaining = deadline - time.monotonic()
-    if remaining <= 0 or not _NEWS_SLOTS.acquire(blocking=False):
-        return []
-    try:
-        request_ = urllib.request.Request(url, headers={
-            'User-Agent': NEWS_UA,
-            'Accept': 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*'})
-        with urllib.request.urlopen(request_, timeout=min(NEWS_TIMEOUT, remaining)) as response:
-            if response.status != 200:
-                return []
-            raw = response.read(NEWS_BYTES)
-        if not raw:
-            return []
-        root = ET.fromstring(raw)
-    except Exception:
-        return []
-    finally:
-        _NEWS_SLOTS.release()
-    items = []
-    for node in root.iter():
-        if node.tag.split('}')[-1] not in ('item', 'entry'):
-            continue
-        title = news_clean(''.join(news_field(node, ('title',)).itertext())) if news_field(node, ('title',)) is not None else ''
-        if not title:
-            continue
-        link = ''
-        for child in node:
-            name = child.tag.split('}')[-1]
-            if name != 'link':
-                continue
-            link = (child.get('href') or '').strip() or ''.join(child.itertext()).strip()
-            if link:
-                break
-        if not link:
-            guid = news_field(node, ('guid', 'id'))
-            link = ''.join(guid.itertext()).strip() if guid is not None else ''
-        if not re.match(r'https?://', link):
-            continue
-        summary_node = news_field(node, ('description', 'summary', 'encoded', 'content'))
-        stamp_node = news_field(node, ('pubDate', 'published', 'updated', 'date'))
-        items.append({
-            'title': title,
-            'link': link,
-            'summary': news_summary(''.join(summary_node.itertext()) if summary_node is not None else ''),
-            'at': news_time(''.join(stamp_node.itertext()) if stamp_node is not None else ''),
-            'source': source,
-        })
-    return items
-
-
-def news_fetch(language):
-    """Every feed for one language, read side by side, newest first."""
-    feeds = NEWS_FEEDS.get(language) or []
-    deadline = time.monotonic() + NEWS_BUDGET
-    found = []
-    if feeds:
-        pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(feeds))
-        try:
-            futures = [pool.submit(news_read_feed, source, url, deadline) for source, url in feeds]
-            for future in futures:
-                try:
-                    found.extend(future.result())
-                except Exception:
-                    pass
-        finally:
-            pool.shutdown(wait=False)
-    # Keep room for the second paper: a single busy feed can otherwise fill the whole list.
-    room = NEWS_ITEMS // max(1, len(feeds)) + 6
-    kept, counts, seen, items = [], {}, set(), []
-    for item in sorted(found, key=lambda row: -row['at']):
-        key = item['link'].split('?')[0].rstrip('/')
-        if key in seen or counts.get(item['source'], 0) >= room:
-            continue
-        seen.add(key)
-        counts[item['source']] = counts.get(item['source'], 0) + 1
-        kept.append(item)
-    for item in sorted(kept, key=lambda row: -row['at'])[:NEWS_ITEMS]:
-        items.append(item)
-    return items
-
-
-def news_items(language):
-    """The cached headline list for one language, and a note about its age."""
-    now = time.monotonic()
-    with _NEWS_LOCK:
-        entry = _NEWS_CACHE.get(language)
-    if entry and now - entry['at'] < NEWS_CACHE_TTL:
-        return entry['items'], ''
-    items = news_fetch(language)
-    with _NEWS_LOCK:
-        if items:
-            _NEWS_CACHE[language] = {'at': now, 'items': items}
-        else:
-            entry = _NEWS_CACHE.get(language)
-    if items:
-        return items, ''
-    # Nothing came back: keep the page useful with the last good list, if it is recent
-    # enough, and say plainly that it is older than it should be.
-    if entry and now - entry['at'] < NEWS_STALE_TTL:
-        return entry['items'], 'The newspapers are not answering just now, so these are the headlines from earlier.'
-    return [], ''
-
-
-def news_rows(items):
-    """One list item per headline: the headline, who published it and when, and a Play button.
-
-    The publisher is named in words, not linked: this page keeps the visitor here.
-    """
+def news_rows(language):
+    """One list item per newspaper: its name, as a link to its own news page."""
     rows = []
-    for item in items:
-        title = html_escape(item['title'])
-        when = news_stamp(item['at'])
-        meta = html_escape(item['source']) + (' &middot; ' + html_escape(when) if when else '')
-        summary = item['summary']
-        spoken = item['title'] + ('. ' + summary if summary else '')
-        rows.append('<li class="aj-news-row">'
-                    '<div class="aj-news-top"><h3>' + title + '</h3>'
-                    '<button class="aj-btn aj-news-play" type="button"'
-                    ' data-speak="' + html_escape(spoken) + '"'
-                    ' data-title="' + title + '"'
-                    ' aria-label="Read this headline aloud: ' + title + '">Play</button></div>'
-                    '<p class="aj-news-meta">' + meta + '</p>'
-                    + ('<p class="aj-news-sum">' + html_escape(summary) + '</p>' if summary else '')
-                    + '</li>')
+    for name, url in NEWS_SOURCES.get(language) or []:
+        rows.append('<li class="aj-news-link-row"><a class="aj-news-link" href="'
+                    + html_escape(url) + '" rel="noopener">' + html_escape(name) + '</a></li>')
     return ''.join(rows)
 
 
 def news_page(settings):
-    # The shell answers at once; the browser asks /api/news for the chosen language, so a
-    # cold feed read never holds up the page itself.
-    codes = [code for code, _name, _voice in NEWS_LANGUAGES]
-    wanted = (request.args.get('language') or '').strip().lower()
-    selected = wanted if wanted in codes else codes[0]
-    engines = available_engines(settings)
-    default_engine = settings['default_engine'] if settings['default_engine'] in engines else (
-        'device' if 'device' in engines else (engines[0] if engines else ''))
+    # A directory, one section per language. Nothing is fetched, so the page can never be
+    # empty, no publisher is asked for anything, and no headline of theirs is copied here.
     parts = [start_page(settings, 'news', 'News'), '<h2>News</h2>',
-             '<p class="aj-lead">Headlines from free news feeds. Pick a language, then press Play.</p>']
-    parts.append(select_box('news-language', 'Language',
-                            [(code, name) for code, name, _voice in NEWS_LANGUAGES], selected))
-    groups = []
-    if 'device' in engines:
-        groups.append('<optgroup label="On this phone: free and unlimited">'
-                      '<option value="device"' + (' selected' if default_engine == 'device' else '') + '>'
-                      + html_escape(ENGINE_LABELS['device']) + '</option></optgroup>')
-    others = [name for name in engines if name != 'device']
-    if others:
-        groups.append('<optgroup label="Cloud voices: higher quality, daily limit">'
-                      + ''.join('<option value="' + html_escape(name) + '"'
-                                + (' selected' if name == default_engine else '') + '>'
-                                + html_escape(ENGINE_LABELS[name]) + '</option>' for name in others)
-                      + '</optgroup>')
-    parts.append('<div class="aj-field"><label for="news-engine">Voice</label>'
-                 '<select id="news-engine">'
-                 + (''.join(groups) or '<option value="">No voices are switched on</option>')
-                 + '</select></div>')
-    parts.append('<p class="aj-hint" id="news-device-hint"' + ('' if default_engine == 'device' else ' hidden') + '>'
-                 'The phone\'s own voice is free and unlimited, and nothing is sent over the internet.</p>')
-    parts.append('<p class="aj-hint" id="news-cloud-hint"' + (' hidden' if default_engine == 'device' else '') + '>'
-                 'Cloud voices sound better and have a daily limit. The headline is sent to the voice service; '
-                 'on the free tier that text may be used to improve their products.</p>')
-    parts.append('<div class="aj-news-tools">'
-                 '<button class="aj-btn" type="button" id="news-play-all"' + ('' if engines else ' disabled') + '>'
-                 'Play all the headlines</button>'
-                 '<button class="aj-btn aj-news-stop" type="button" id="news-stop" hidden>Stop reading</button>'
-                 '<button class="aj-btn aj-news-stop" type="button" id="news-retry" hidden>Try again</button>'
-                 '</div>')
-    parts.append('<p class="aj-status" id="news-status" role="status" aria-live="polite" aria-atomic="true">'
-                 'Loading the news.</p>')
-    parts.append('<p class="aj-note" id="news-note" hidden></p>')
-    parts.append('<h2 class="aj-sec">Headlines</h2>')
-    parts.append('<ul class="aj-news-list" id="news-list" role="list" aria-label="News headlines"></ul>')
-    parts.append('<noscript><p class="aj-note">The headlines need JavaScript to load. Turn JavaScript on, '
-                 'then open this page again.</p></noscript>')
-    parts.append('<audio id="news-audio" hidden preload="none" aria-label="News reading audio"></audio>')
-    return ''.join(parts) + finish_page(NEWS_JS)
-
-
-NEWS_JS = r"""
-(function(){
-  var list=document.getElementById('news-list');
-  if(!list){return;}
-  var langEl=document.getElementById('news-language'), engineEl=document.getElementById('news-engine');
-  var playAll=document.getElementById('news-play-all'), stopBtn=document.getElementById('news-stop');
-  var retry=document.getElementById('news-retry');
-  var statusEl=document.getElementById('news-status'), noteEl=document.getElementById('news-note');
-  var audio=document.getElementById('news-audio');
-  var deviceHint=document.getElementById('news-device-hint'), cloudHint=document.getElementById('news-cloud-hint');
-  var VOICE_CODE={ml:'ml-IN',en:'en-IN',ta:'ta-IN',kn:'kn-IN',te:'te-IN',hi:'hi-IN'};
-  var synth=window.speechSynthesis||null, deviceVoices=[];
-  var turn=0, request=null, busy=false;
-
-  function say(message,kind){
-    if(!statusEl){return;}
-    statusEl.textContent=message;
-    if(kind){statusEl.setAttribute('data-kind',kind);}else{statusEl.removeAttribute('data-kind');}
-  }
-  function note(message){if(!noteEl){return;}noteEl.textContent=message||'';noteEl.hidden=!message;}
-  function code(){return langEl?langEl.value:'ml';}
-  function voiceCode(){return VOICE_CODE[code()]||'ml-IN';}
-  function languageName(){return langEl&&langEl.options.length?langEl.options[langEl.selectedIndex].text:code();}
-  function isDevice(){return !engineEl||engineEl.value==='device'||!engineEl.value;}
-
-  function loadVoices(){
-    if(!synth){return;}
-    try{var found=synth.getVoices();if(found&&found.length){deviceVoices=found;}}catch(e){}
-  }
-  function voicesFor(want){
-    var exact=[],loose=[],base=(want||'').split('-')[0];
-    for(var i=0;i<deviceVoices.length;i++){
-      var voice=deviceVoices[i], tag=(voice.lang||'').toLowerCase();
-      if(tag===want.toLowerCase()){exact.push(voice);}
-      else if(base&&tag.split('-')[0]===base){loose.push(voice);}
-    }
-    return exact.concat(loose);
-  }
-
-  function speakDevice(text){
-    return new Promise(function(resolve){
-      if(!synth||!window.SpeechSynthesisUtterance){resolve('This browser cannot use the phone own voice.');return;}
-      loadVoices();
-      var found=voicesFor(voiceCode()), chosen=found.length?found[0]:null;
-      if(!chosen&&deviceVoices.length){resolve('This phone has no '+languageName()+' voice, so it cannot read this aloud. Choose a cloud voice, or another language.');return;}
-      var utterance;
-      try{
-        utterance=new SpeechSynthesisUtterance(text);
-        utterance.lang=chosen?chosen.lang:voiceCode();
-        if(chosen){try{utterance.voice=chosen;}catch(e){}}
-        utterance.onend=function(){resolve('');};
-        utterance.onerror=function(event){
-          var why=event&&event.error?event.error:'';
-          if(why==='interrupted'||why==='canceled'){resolve('');return;}
-          if(why==='not-allowed'){
-            resolve('The phone stopped its own voice from starting. Press Play again, and allow speech if the phone asks.');
-            return;
-          }
-          resolve('This phone could not speak '+languageName()+' with its own voice. Choose a cloud voice to hear it.');
-        };
-        synth.speak(utterance);
-      }catch(e){resolve('This phone could not start its own voice. Choose a cloud voice.');}
-    });
-  }
-
-  function speakCloud(text){
-    return fetch('/api/speak',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({text:text,language:voiceCode(),engine:engineEl?engineEl.value:'',
-        voice:'',read_as_written:true,mode:'play'})})
-      .then(function(response){return response.json().catch(function(){return {ok:false,message:'Something went wrong. Please try again.'};});})
-      .then(function(data){
-        if(!data||!data.ok||!data.audio){return (data&&data.message)||'The cloud voice could not be made just now. Choose the phone voice instead.';}
-        return new Promise(function(resolve){
-          var settled=false, timer=null;
-          function finish(problem){
-            if(settled){return;}
-            settled=true;
-            if(timer){clearTimeout(timer);}
-            resolve(problem||'');
-          }
-          audio.onended=function(){finish('');};
-          audio.onerror=function(){finish('The audio could not be played on this phone.');};
-          audio.src='data:'+(data.mime||'audio/mpeg')+';base64,'+data.audio;
-          // A safety net: if the phone never reports the end, move on rather than hang here.
-          var limit=Math.max(30,Math.round(text.length/5),Math.round(Number(data.seconds)||0)+15);
-          timer=setTimeout(function(){finish('');},Math.min(limit,180)*1000);
-          var playing=audio.play();
-          if(playing&&playing.catch){playing.catch(function(){finish('This phone blocked the sound. Press Play again.');});}
-        });
-      })
-      .catch(function(){return 'Could not reach the server. Check your internet connection, then try again.';});
-  }
-
-  var SILENT='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQAAAAA=';
-  var unlocked=false;
-  function unlock(){
-    if(unlocked||!audio){return;}
-    unlocked=true;
-    try{audio.src=SILENT;var playing=audio.play();if(playing&&playing.catch){playing.catch(function(){});}}catch(e){}
-  }
-
-  function stopReading(){
-    turn++;
-    if(synth){try{synth.cancel();}catch(e){}}
-    if(audio){audio.pause();audio.removeAttribute('src');try{audio.load();}catch(e){}}
-    if(stopBtn){stopBtn.hidden=true;}
-    if(playAll){playAll.disabled=false;}
-  }
-
-  function rows(){
-    var found=list.querySelectorAll('[data-speak]'), out=[];
-    for(var i=0;i<found.length;i++){out.push({text:found[i].getAttribute('data-speak'),title:found[i].getAttribute('data-title')||''});}
-    return out;
-  }
-
-  function read(items,index,mine){
-    if(mine!==turn){return;}
-    if(index>=items.length){
-      if(stopBtn){stopBtn.hidden=true;}
-      if(playAll){playAll.disabled=false;}
-      say('Finished reading '+(items.length===1?'the headline':'the headlines')+'.');
-      return;
-    }
-    say('Reading '+(items.length===1?'the headline':'headline '+(index+1)+' of '+items.length)+': '+items[index].title);
-    var started=isDevice()?speakDevice(items[index].text):speakCloud(items[index].text);
-    started.then(function(problem){
-      if(mine!==turn){return;}
-      if(problem){
-        stopReading();
-        say(problem,'error');
-        return;
-      }
-      read(items,index+1,mine);
-    });
-  }
-
-  function begin(items){
-    if(!isDevice()){unlock();}
-    stopReading();
-    var mine=++turn;
-    if(playAll){playAll.disabled=true;}
-    if(stopBtn){stopBtn.hidden=false;}
-    read(items,0,mine);
-  }
-
-  function load(){
-    stopReading();
-    if(request){request.abort();}
-    var control=new AbortController();request=control;
-    var timer=setTimeout(function(){control.abort();},15000);
-    list.replaceChildren();list.setAttribute('aria-busy','true');note('');
-    if(retry){retry.hidden=true;}
-    say('Loading the news.');
-    fetch('/api/news?'+new URLSearchParams({language:code()}),{signal:control.signal})
-      .then(function(response){if(!response.ok){throw new Error('http');}return response.json();})
-      .then(function(data){
-        if(request!==control){return;}
-        var template=document.createElement('template');template.innerHTML=data.rows||'';list.append(template.content);
-        if(data.count){say(data.count+(data.count===1?' headline':' headlines')+' in '+languageName()+'.');}
-        else{say('The news could not be loaded just now.','error');if(retry){retry.hidden=false;}}
-        if(data.note){note(data.note);}
-      })
-      .catch(function(){
-        if(request!==control){return;}
-        say('The news could not be loaded just now.','error');
-        if(retry){retry.hidden=false;}
-      })
-      .finally(function(){
-        clearTimeout(timer);
-        if(request===control){list.removeAttribute('aria-busy');request=null;}
-      });
-  }
-
-  function syncHints(){
-    var device=isDevice();
-    if(deviceHint){deviceHint.hidden=!device;}
-    if(cloudHint){cloudHint.hidden=device;}
-  }
-
-  if(langEl){langEl.addEventListener('change',load);}
-  if(engineEl){engineEl.addEventListener('change',function(){stopReading();syncHints();say('Voice changed. Press Play to hear a headline.');});}
-  if(retry){retry.addEventListener('click',load);}
-  if(playAll){
-    playAll.addEventListener('click',function(){
-      var items=rows();
-      if(!items.length){say('The headlines are still loading. Try again in a moment.');return;}
-      begin(items);
-    });
-  }
-  if(stopBtn){stopBtn.addEventListener('click',function(){stopReading();say('Stopped reading.');});}
-  list.addEventListener('click',function(event){
-    var button=event.target.closest?event.target.closest('[data-speak]'):null;
-    if(!button){return;}
-    begin([{text:button.getAttribute('data-speak'),title:button.getAttribute('data-title')||''}]);
-  });
-  if(synth&&synth.addEventListener){synth.addEventListener('voiceschanged',loadVoices);}
-  syncHints();
-  loadVoices();
-  load();
-})();
-"""
+             '<p class="aj-note">Each of these opens a newspaper on its own website, where the news is '
+             'theirs. Nothing from them is copied onto this page.</p>',
+             '<p><a class="aj-news-link" href="/read-page">Read a web page aloud</a></p>',
+             '<p class="aj-note">To hear one of their articles, open the article first, then give its '
+             'address to that page.</p>']
+    for code, name, _voice in NEWS_LANGUAGES:
+        if not NEWS_SOURCES.get(code):
+            continue
+        parts.append('<section class="aj-card"><h2 class="aj-sec">' + html_escape(name) + '</h2>'
+                     '<ul class="aj-news-links" role="list" aria-label="Newspapers in '
+                     + html_escape(name) + '">' + news_rows(code) + '</ul></section>')
+    return ''.join(parts) + finish_page()
 
 
 # Live LibriVox catalogue. The list is queried from the Internet Archive search API on
@@ -18680,7 +18243,9 @@ TERMS_UPDATED = '18 December 2026'
 TERMS_SECTIONS = (
     ('What this site is',
      'AJ Library is a free personal website built and run by Ajeesh V G. Every page is his own work. '
-     'There is no account, no sign-up and nothing to pay, and no page asks for your name or your email.'),
+     'There is no account, no sign-up and nothing to pay. A few pages do have boxes you can fill in - the CV '
+     'maker, the feedback page, the emergency contacts - and you fill them in yourself; any of them can be '
+     'left empty.'),
     ('The tools are provided as they are',
      'Every tool here is offered as it is, with no guarantee. It may have mistakes, and it may be changed, '
      'taken down or broken for a while. For anything that matters - money, a journey, an appointment, a form - '
@@ -18692,17 +18257,21 @@ TERMS_SECTIONS = (
     ('Rates and other outside facts',
      'The currency rates come from a published rate service (open.er-api.com) and the page says which day they '
      'are from. They are not a bank\'s rate, so a bank or a card will give you a different amount. Weather comes '
-     'from Open-Meteo, news comes from the publishers\' own feeds, and reading a page aloud fetches that page. '
+     'from Open-Meteo, and reading a page aloud fetches that page from its own address. The news page is only a '
+     'list of links to newspapers\' own websites, and what they publish there is theirs. '
      'All of these can be a little out of date, and each page says when its answer was made.'),
     ('When an outside service is unavailable',
-     'The weather, news, page reading, photo description and the voices depend on free outside services. They '
+     'The weather, page reading, photo description and the voices depend on free outside services. They '
      'can be slow, busy or unavailable, and they can stop working without warning. When that happens the page '
      'says so plainly instead of showing an old answer as if it were new.'),
     ('Your photos and your words',
      'A photo you send to the describe page, the story page or the currency page is passed to the vision service '
-     'to make the answer and is not kept by this site. Words you type on a reading or speech page are passed to '
-     'the voice service to make the audio. Nothing you type or photograph is stored by the site after the answer '
-     'is made, apart from the counts of visits and speech that the About page describes.'),
+     'to make the answer and is not kept by this site. Words you type on a speech or translation page are passed '
+     'to that service to make the answer, and a web address you give to the reading page is fetched from its own '
+     'site. Nothing you type or photograph is stored by this site after the answer is made, apart from the '
+     'counts of visits and speech that the About page describes. What the site keeps for you - scratch pad '
+     'notes, a CV draft, saved contacts - is kept in your own browser, not on the server, and the Privacy page '
+     'says what each page sends.'),
     ('The scratch pad',
      'Notes in the scratch pad stay in your own browser on your own device. They are never sent to the server. '
      'Clearing your browser data, or using a private window, will remove them, so keep anything important '
@@ -18728,64 +18297,44 @@ def terms_page(settings):
 # Written from what the code does: every service named here is one this file really calls.
 PRIVACY_UPDATED = '18 December 2026'
 PRIVACY_SECTIONS = (
-    ('No account, no sign-up',
-     'AJ Library has no accounts and no sign-up. You are never asked for a name, an email address or a phone '
-     'number to use a page, and no page asks you to sign in. The only page with a password is the admin '
-     'page, which is for the person who runs the site.'),
-    ('What stays in your own browser',
-     'The scratch pad keeps your notes in this browser on this device, and nothing else can see them. The site '
-     'remembers the same way: a CV you are filling in, including a photo you add to it, the emergency contacts '
-     'you save, how far you got in the quiz and the practice pages, and whether you have already been counted as '
-     'a visitor. None of that leaves the browser by itself. Clearing your browser data, or using a private '
-     'window, removes all of it, so keep anything important somewhere else as well.'),
-    ('Your photos',
-     'A photo you send to the describe page, the story page or the currency page is passed to the outside '
-     'service that reads pictures (Google Gemini) so it can answer. The site does not keep your photo after the '
-     'answer is made, and no photo is written to any file on the server.'),
-    ('A CV you make',
-     'The CV page keeps your draft in this browser. When you press one of its download buttons, the details you '
-     'filled in and the photo you added are sent to this site\'s own server, which makes the PDF, Word or text '
-     'file and sends it straight back to you. Nothing is written to a file on the server and nothing is kept '
-     'after the file is made.'),
-
-    ('Your words',
-     'Text you type on the text to speech page, the translate feature, the reading pages, the weather page or '
-     'the money page is passed to the outside services that make the speech or do the translation. Those '
-     'services make the audio on their own systems. The site does not keep your words after the answer.'),
-    ('The outside services this site uses',
-     'Google, for the Gemini models (the photo descriptions and stories, and some voices), for translation, and '
-     'for the free standard voice. Microsoft, for the Edge voices. Sarvam AI, only for the developer voice if it '
-     'has been switched on. ElevenLabs, only if it has been switched on with its own key. Open-Meteo, for the '
-     'weather and for finding a place. open.er-api.com, for the currency rates. The Internet Archive, for the '
-     'books, songs and PDF books. The radio stations themselves, for their live streams. The newspapers\' own '
-     'feeds, for the headlines. Each of those companies has its own rules about what it keeps, and this site '
-     'cannot see or delete what they hold.'),
-    ('What the site keeps on the server',
-     'The site keeps counts: each visit, each speech made and each download adds one to a number, and the last '
-     'fifty speech attempts are listed with the time, the language, the voice, how many characters were sent and '
-     'whether it worked. Next to those numbers is a short scrambled code made from the visitor\'s address, never '
-     'the address itself, so repeat visits are not counted as new people. That record sits in a temporary file '
-     'on the server and is lost when the server restarts. Your words are never in it.'),
-    ('Server logs',
-     'The company that hosts this site keeps ordinary server logs of the requests it receives, as every web host '
-     'does. Those logs are theirs, not this site\'s, and are used for running and protecting the service.'),
-    ('The visitor number in the header',
-     'The visitor number comes from a free counting service (abacus.jasoncameron.dev). To count you once it sets '
-     'one small cookie of this site\'s own, named aj_users_seen, which lasts a year, and it tells the counting '
-     'service nothing about you beyond the visit itself.'),
-    ('No advertising, no tracking',
-     'There are no advertising cookies, no advertising networks and no tracking pixels on this site. Nothing here '
-     'follows you to other websites, and nothing is sold or shared for advertising.'),
-    ('Getting in touch',
-     'For anything about privacy, or about anything else on the site, use the Suggest a new feature page in the '
-     'footer. It sends a message straight to Ajeesh, and the developer page lists the other ways to reach him.'),
+    ("No account, no sign-up",
+     "AJ Library has no accounts and no sign-up, and there is nothing to sign in to. A few pages have boxes you can fill in yourself - the CV maker, the feedback page, the emergency contacts - and you can leave any of them empty. The only page with a password is the admin page, which is for the person who runs the site."),
+    ("What stays in your own browser",
+     "The scratch pad keeps your notes in this browser on this device, and nothing else can see them. The site remembers the same way: a CV you are filling in, including a photo you add to it, the emergency contacts you save, how far you got in the quiz and the practice pages, and whether you have already been counted as a visitor. None of that leaves the browser by itself. Clearing your browser data, or using a private window, removes all of it, so keep anything important somewhere else as well."),
+    ("What each page sends, and where",
+     (
+         "Speech: the words you type are sent to the voice service to make the audio. If you pick the phone's own voice, nothing is sent over the internet.",
+         "Translation: the text you type is sent to Google's translation service to be translated.",
+         "Read a web page aloud: the address you give is sent to this site's own server, which fetches that page, and the page's text is then sent to the voice service so it can be spoken.",
+         "Weather: the place name is sent to Open-Meteo's place search, and the place's coordinates to its forecast service. Nothing else is sent.",
+         "Money in other countries: this site asks open.er-api.com once an hour for the day's rates. That request carries nothing about you and nothing about your amount; the sum is worked out on your own phone.",
+         "Photos: a photo you send to the describe page, the story page or the currency page is sent to Google Gemini to be read. The site does not keep your photo after the answer is made, and no photo is written to any file on the server.",
+         "News: nothing is sent. The news page is only a list of links to the newspapers' own websites, and this site does not fetch anything from them. When you follow one of those links you are on their site, under their rules.",
+     )),
+    ("A CV you make",
+     "The CV page keeps your draft in this browser. When you press one of its download buttons, the details you filled in and the photo you added are sent to this site's own server, which makes the PDF, Word or text file and sends it straight back to you. Nothing is written to a file on the server and nothing is kept after the file is made."),
+    ("The outside services this site uses",
+     "Google, for the Gemini models (the photo descriptions and stories, and some voices), for translation, and for the free standard voice. Microsoft, for the Edge voices. Sarvam AI, only for the developer voice if it has been switched on. ElevenLabs, only if it has been switched on with its own key. Open-Meteo, for the weather and for finding a place. open.er-api.com, for the currency rates. The Internet Archive, for the books, songs and PDF books. The radio stations themselves, for their live streams. The newspapers, when you follow a link to their own site. Each of those companies has its own rules about what it keeps, and this site cannot see or delete what they hold."),
+    ("What the site keeps on the server",
+     "The site keeps counts: each visit, each speech made and each download adds one to a number, and the last fifty speech attempts are listed with the time, the language, the voice, how many characters were sent and whether it worked. Next to those numbers is a short scrambled code made from the visitor's address, never the address itself, so repeat visits are not counted as new people. That record sits in a temporary file on the server and is lost when the server restarts. Your words are never in it."),
+    ("Server logs",
+     "The company that hosts this site keeps ordinary server logs of the requests it receives, as every web host does. Those logs are theirs, not this site's, and are used for running and protecting the service."),
+    ("The visitor number in the header",
+     "The visitor number comes from a free counting service (abacus.jasoncameron.dev). To count you once it sets one small cookie of this site's own, named aj_users_seen, which lasts a year, and it tells the counting service nothing about you beyond the visit itself."),
+    ("No advertising, no tracking",
+     "There are no advertising cookies, no advertising networks and no tracking pixels on this site. Nothing here follows you to other websites, and nothing is sold or shared for advertising."),
+    ("Getting in touch",
+     "For anything about privacy, or about anything else on the site, use the Suggest a new feature page in the footer. It sends a message straight to Ajeesh, and the developer page lists the other ways to reach him."),
 )
 
 
 def privacy_page(settings):
-    body = ''.join('<section class="aj-card"><h2 class="aj-sec">' + esc(title) + '</h2>'
-                   + '<p>' + esc(text) + '</p></section>'
-                   for title, text in PRIVACY_SECTIONS)
+    body = []
+    for title, text in PRIVACY_SECTIONS:
+        paragraphs = text if isinstance(text, (list, tuple)) else [text]
+        body.append('<section class="aj-card"><h2 class="aj-sec">' + esc(title) + '</h2>'
+                    + ''.join('<p>' + esc(paragraph) + '</p>' for paragraph in paragraphs) + '</section>')
+    body = ''.join(body)
     return (start_page(settings, 'privacy', 'Privacy') + '<h2>Privacy</h2>'
             + '<p class="aj-note">Last updated: ' + esc(PRIVACY_UPDATED) + '. This page says what the site '
             'actually does with what you give it.</p>' + body + finish_page())
@@ -19706,8 +19255,8 @@ def news_api():
     language = (request.args.get('language') or '').strip().lower()
     if language not in [code for code, _name, _voice in NEWS_LANGUAGES]:
         return _json({'ok': False}, 400)
-    items, note = news_items(language)
-    response = _json({'ok': bool(items), 'rows': news_rows(items), 'count': len(items), 'note': note})
+    papers = [{'name': name, 'url': url} for name, url in NEWS_SOURCES.get(language) or []]
+    response = _json({'ok': bool(papers), 'language': language, 'papers': papers, 'count': len(papers)})
     response.headers['Cache-Control'] = 'no-store'
     return response
 

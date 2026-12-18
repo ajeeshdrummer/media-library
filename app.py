@@ -18245,7 +18245,10 @@ def weather_fetch(place):
                      'ml': WEATHER_ML.get(code, 'മാറുന്ന കാലാവസ്ഥ'), 'en': WEATHER_EN.get(code, 'changeable')})
     if not days:
         return None, 'The weather service sent nothing usable. Try again in a minute.'
-    payload = {'place': label, 'days': days, 'at': time.strftime('%H:%M'), 'timezone': data.get('timezone', '')}
+    # Said in Indian time, because that is where this is read, not the server's clock.
+    payload = {'place': label, 'days': days,
+               'at': time.strftime('%H:%M', time.gmtime(time.time() + 5.5 * 3600)),
+               'timezone': data.get('timezone', '')}
     WEATHER_CACHE[label] = {'at': time.time(), 'payload': payload}
     return payload, ''
 

@@ -18730,17 +18730,24 @@ PRIVACY_UPDATED = '18 December 2026'
 PRIVACY_SECTIONS = (
     ('No account, no sign-up',
      'AJ Library has no accounts and no sign-up. You are never asked for a name, an email address or a phone '
-     'number to use a page, and no page sets a login of its own. The only page with a password is the admin '
+     'number to use a page, and no page asks you to sign in. The only page with a password is the admin '
      'page, which is for the person who runs the site.'),
     ('What stays in your own browser',
      'The scratch pad keeps your notes in this browser on this device, and nothing else can see them. The site '
-     'also remembers a few small things in the browser: whether you have already been counted as a visitor, '
-     'and the last answers of the quiz and the practice pages so they do not repeat. Clearing your browser '
-     'data, or using a private window, removes all of it, so keep anything important somewhere else as well.'),
+     'remembers the same way: a CV you are filling in, including a photo you add to it, the emergency contacts '
+     'you save, how far you got in the quiz and the practice pages, and whether you have already been counted as '
+     'a visitor. None of that leaves the browser by itself. Clearing your browser data, or using a private '
+     'window, removes all of it, so keep anything important somewhere else as well.'),
     ('Your photos',
      'A photo you send to the describe page, the story page or the currency page is passed to the outside '
      'service that reads pictures (Google Gemini) so it can answer. The site does not keep your photo after the '
      'answer is made, and no photo is written to any file on the server.'),
+    ('A CV you make',
+     'The CV page keeps your draft in this browser. When you press one of its download buttons, the details you '
+     'filled in and the photo you added are sent to this site\'s own server, which makes the PDF, Word or text '
+     'file and sends it straight back to you. Nothing is written to a file on the server and nothing is kept '
+     'after the file is made.'),
+
     ('Your words',
      'Text you type on the text to speech page, the translate feature, the reading pages, the weather page or '
      'the money page is passed to the outside services that make the speech or do the translation. Those '

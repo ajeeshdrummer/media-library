@@ -8354,6 +8354,7 @@ main label:has(> input[type=checkbox]),main label:has(> input[type=radio]){min-h
 .aj-choices>div{min-width:0}
 .aj-choices select{min-width:0;padding-inline:8px;font-size:1rem}
 .aj-footer{margin-top:24px;border-top:1px solid var(--line);padding-top:12px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 18px}
+.aj-footer-copy{margin:14px 0 0;font-size:.9rem;color:var(--text-muted);line-height:1.5}
 .aj-footer-link{display:inline-flex;align-items:center;min-height:52px;text-underline-offset:4px;padding-inline:6px}
 .aj-wrap input[type=tel]{width:100%;min-height:56px;padding:14px;background:var(--ink);color:var(--text);border:3px solid var(--line-strong);border-radius:var(--radius-lg);font:inherit}
 .aj-switch label{flex:1;min-height:52px;display:flex;align-items:center}
@@ -8894,7 +8895,8 @@ def _head(title, key='', description='', noindex=False):
              '<meta name="mobile-web-app-capable" content="yes">',
              '<meta name="apple-mobile-web-app-title" content="AJ Library">',
              '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
-             '<title>' + esc(title) + '</title>']
+             '<title>' + esc(title) + '</title>',
+             '<meta name="author" content="Ajeesh Vaiji">']
     if description:
         parts.append('<meta name="description" content="' + esc(description) + '">')
     if noindex:
@@ -9558,10 +9560,13 @@ def start_page(settings, here, title):
 
 def finish_page(script=''):
     return ('</div></main><footer class="aj-footer"><a class="aj-footer-link" href="/about">About this site</a>'
+            '<a class="aj-footer-link" href="/terms">Terms and conditions</a>'
+            '<a class="aj-footer-link" href="/privacy">Privacy</a>'
             '<a class="aj-footer-link" href="/feedback">Suggest a new feature</a>'
             + ('<a class="aj-footer-link" href="/projects">My Projects</a>'
                if load_settings().get('show_projects') else '')
-            + '<a class="aj-footer-link" href="/developer">Developer</a></footer>'
+            + '<a class="aj-footer-link" href="/developer">Developer</a>'
+            '<p class="aj-footer-copy">&#169; 2026 AJ Library. Ajeesh Vaiji.</p></footer>'
             '</div>' + ('<script>' + script + '</script>' if script else '') + '</body></html>')
 
 
@@ -18668,6 +18673,117 @@ WEATHER_JS = """
 """
 
 
+# ---------------------------------------------------------------- terms and conditions
+# Every line here was checked against what this site really does. Nothing is copied from a
+# template, and nothing promises more than the code can keep.
+TERMS_UPDATED = '18 December 2026'
+TERMS_SECTIONS = (
+    ('What this site is',
+     'AJ Library is a free personal website built and run by Ajeesh Vaiji. Every page is his own work. '
+     'There is no account, no sign-up and nothing to pay, and no page asks for your name or your email.'),
+    ('The tools are provided as they are',
+     'Every tool here is offered as it is, with no guarantee. It may have mistakes, and it may be changed, '
+     'taken down or broken for a while. For anything that matters - money, a journey, an appointment, a form - '
+     'check the answer somewhere else before you rely on it.'),
+    ('Not professional advice',
+     'Nothing on this site is legal, financial, medical or government advice. The money tools (percentage and '
+     'GST, interest and loans, splitting a bill, how long to save, money in other countries) and the date and '
+     'time tools are arithmetic helpers only. They do the sum you ask for; they do not know your situation.'),
+    ('Rates and other outside facts',
+     'The currency rates come from a published rate service (open.er-api.com) and the page says which day they '
+     'are from. They are not a bank\'s rate, so a bank or a card will give you a different amount. Weather comes '
+     'from Open-Meteo, news comes from the publishers\' own feeds, and reading a page aloud fetches that page. '
+     'All of these can be a little out of date, and each page says when its answer was made.'),
+    ('When an outside service is unavailable',
+     'The weather, news, page reading, photo description and the voices depend on free outside services. They '
+     'can be slow, busy or unavailable, and they can stop working without warning. When that happens the page '
+     'says so plainly instead of showing an old answer as if it were new.'),
+    ('Your photos and your words',
+     'A photo you send to the describe page, the story page or the currency page is passed to the vision service '
+     'to make the answer and is not kept by this site. Words you type on a reading or speech page are passed to '
+     'the voice service to make the audio. Nothing you type or photograph is stored by the site after the answer '
+     'is made, apart from the counts of visits and speech that the About page describes.'),
+    ('The scratch pad',
+     'Notes in the scratch pad stay in your own browser on your own device. They are never sent to the server. '
+     'Clearing your browser data, or using a private window, will remove them, so keep anything important '
+     'somewhere else as well.'),
+    ('Links to other sites',
+     'Some pages link to other websites, such as a newspaper, a radio station or a book archive. A link is not '
+     'an endorsement, and this site does not control what those sites say, show or do with your visit.'),
+    ('Changes',
+     'Any tool, page or feature can be changed or removed at any time, and this page will be updated when what '
+     'the site does changes.'),
+)
+
+
+def terms_page(settings):
+    body = ''.join('<section class="aj-card"><h2 class="aj-sec">' + esc(title) + '</h2>'
+                   + ''.join('<p>' + esc(paragraph) + '</p>' for paragraph in [text]) + '</section>'
+                   for title, text in TERMS_SECTIONS)
+    return (start_page(settings, 'terms', 'Terms and conditions') + '<h2>Terms and conditions</h2>'
+            + '<p class="aj-note">Last updated: ' + esc(TERMS_UPDATED) + '.</p>' + body + finish_page())
+
+
+# ---------------------------------------------------------------- privacy
+# Written from what the code does: every service named here is one this file really calls.
+PRIVACY_UPDATED = '18 December 2026'
+PRIVACY_SECTIONS = (
+    ('No account, no sign-up',
+     'AJ Library has no accounts and no sign-up. You are never asked for a name, an email address or a phone '
+     'number to use a page, and no page sets a login of its own. The only page with a password is the admin '
+     'page, which is for the person who runs the site.'),
+    ('What stays in your own browser',
+     'The scratch pad keeps your notes in this browser on this device, and nothing else can see them. The site '
+     'also remembers a few small things in the browser: whether you have already been counted as a visitor, '
+     'and the last answers of the quiz and the practice pages so they do not repeat. Clearing your browser '
+     'data, or using a private window, removes all of it, so keep anything important somewhere else as well.'),
+    ('Your photos',
+     'A photo you send to the describe page, the story page or the currency page is passed to the outside '
+     'service that reads pictures (Google Gemini) so it can answer. The site does not keep your photo after the '
+     'answer is made, and no photo is written to any file on the server.'),
+    ('Your words',
+     'Text you type on the text to speech page, the translate feature, the reading pages, the weather page or '
+     'the money page is passed to the outside services that make the speech or do the translation. Those '
+     'services make the audio on their own systems. The site does not keep your words after the answer.'),
+    ('The outside services this site uses',
+     'Google, for the Gemini models (the photo descriptions and stories, and some voices), for translation, and '
+     'for the free standard voice. Microsoft, for the Edge voices. Sarvam AI, only for the developer voice if it '
+     'has been switched on. ElevenLabs, only if it has been switched on with its own key. Open-Meteo, for the '
+     'weather and for finding a place. open.er-api.com, for the currency rates. The Internet Archive, for the '
+     'books, songs and PDF books. The radio stations themselves, for their live streams. The newspapers\' own '
+     'feeds, for the headlines. Each of those companies has its own rules about what it keeps, and this site '
+     'cannot see or delete what they hold.'),
+    ('What the site keeps on the server',
+     'The site keeps counts: each visit, each speech made and each download adds one to a number, and the last '
+     'fifty speech attempts are listed with the time, the language, the voice, how many characters were sent and '
+     'whether it worked. Next to those numbers is a short scrambled code made from the visitor\'s address, never '
+     'the address itself, so repeat visits are not counted as new people. That record sits in a temporary file '
+     'on the server and is lost when the server restarts. Your words are never in it.'),
+    ('Server logs',
+     'The company that hosts this site keeps ordinary server logs of the requests it receives, as every web host '
+     'does. Those logs are theirs, not this site\'s, and are used for running and protecting the service.'),
+    ('The visitor number in the header',
+     'The visitor number comes from a free counting service (abacus.jasoncameron.dev). To count you once it sets '
+     'one small cookie of this site\'s own, named aj_users_seen, which lasts a year, and it tells the counting '
+     'service nothing about you beyond the visit itself.'),
+    ('No advertising, no tracking',
+     'There are no advertising cookies, no advertising networks and no tracking pixels on this site. Nothing here '
+     'follows you to other websites, and nothing is sold or shared for advertising.'),
+    ('Getting in touch',
+     'For anything about privacy, or about anything else on the site, use the Suggest a new feature page in the '
+     'footer. It sends a message straight to Ajeesh, and the developer page lists the other ways to reach him.'),
+)
+
+
+def privacy_page(settings):
+    body = ''.join('<section class="aj-card"><h2 class="aj-sec">' + esc(title) + '</h2>'
+                   + '<p>' + esc(text) + '</p></section>'
+                   for title, text in PRIVACY_SECTIONS)
+    return (start_page(settings, 'privacy', 'Privacy') + '<h2>Privacy</h2>'
+            + '<p class="aj-note">Last updated: ' + esc(PRIVACY_UPDATED) + '. This page says what the site '
+            'actually does with what you give it.</p>' + body + finish_page())
+
+
 # ---------------------------------------------------------------- how long to save for it
 def saving_page(settings):
     """How many months of putting money by it takes to reach a price."""
@@ -19309,6 +19425,16 @@ def api_rates():
         return _json({"ok": False, "message": problem}, 200)
     return _json({"ok": True, "rates": payload["rates"], "updated": payload["updated"],
                   "source": payload["source"]})
+
+
+@app.route("/privacy")
+def privacy_route():
+    return view_page(privacy_page)
+
+
+@app.route("/terms")
+def terms_route():
+    return view_page(terms_page)
 
 
 @app.route("/describe")
@@ -23754,7 +23880,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/kannada', '/tools/landing', '/tools/setlist', '/tools/saving', '/tools/ladder', '/read-page', '/weather', '/describe', '/money-convert',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/kannada', '/tools/landing', '/tools/setlist', '/tools/saving', '/tools/ladder', '/read-page', '/weather', '/describe', '/money-convert', '/terms', '/privacy',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

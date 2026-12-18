@@ -8195,8 +8195,12 @@ h3{font-size:1rem;margin:14px 0 0;color:var(--text-muted)}
    as an h3. The level is for the screen reader; the look stays the same. */
 .aj-card h2.aj-sec{font-size:1.05rem;margin:18px 0 8px;color:var(--accent)}
 .aj-text-actions{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 16px}
-.aj-calc-pad{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:0 0 16px}
-.aj-calc-key{min-height:64px;font-size:1.3rem;padding:0}
+.aj-calc{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr);gap:10px;margin:0 0 12px;align-items:start}
+.aj-calc-digits{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.aj-calc-ops{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.aj-calc-key,.aj-calc-key+.aj-calc-key{min-height:64px;font-size:1.3rem;padding:0;margin:0}
+.aj-calc-zero{grid-column:span 2}
+.aj-calc-equals,.aj-calc-key.aj-calc-equals{width:100%;margin:0 0 12px;min-height:64px;font-size:1.2rem}
 .aj-calc-op{background:var(--surface-2);color:var(--text);border:2px solid var(--line-strong)}
 .aj-clock-list{list-style:none;margin:0 0 16px;padding:0}
 .aj-clock-row{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:12px 0;border-bottom:1px solid var(--line)}
@@ -17253,28 +17257,45 @@ NOTES_JS = r"""
 
 
 # ---------------------------------------------------------------- calculator
-CALC_KEYS = (
-    ("7", "7", "seven"), ("8", "8", "eight"), ("9", "9", "nine"), ("/", "÷", "divide"),
-    ("4", "4", "four"), ("5", "5", "five"), ("6", "6", "six"), ("*", "×", "times"),
-    ("1", "1", "one"), ("2", "2", "two"), ("3", "3", "three"), ("-", "−", "minus"),
-    ("0", "0", "zero"), (".", ".", "point"), ("+", "+", "plus"), ("=", "=", "equals"),
+# The digits sit together on the left in the order they are spoken, and the operators
+# stand in their own column on the right, so a screen reader walking the page hears the
+# numbers first and then the operations, which is the order they are used in.
+CALC_DIGITS = (
+    ("1", "1", "one"), ("2", "2", "two"), ("3", "3", "three"),
+    ("4", "4", "four"), ("5", "5", "five"), ("6", "6", "six"),
+    ("7", "7", "seven"), ("8", "8", "eight"), ("9", "9", "nine"),
+    ("0", "0", "zero"), (".", ".", "point"),
 )
+CALC_OPS = (
+    ("/", "÷", "divide"), ("*", "×", "times"), ("-", "−", "minus"), ("+", "+", "plus"),
+)
+CALC_EQUALS = ("=", "=", "equals")
+
+
+def calc_key(value, label, spoken, extra_class=''):
+    return ('<button class="aj-btn aj-calc-key' + extra_class + '" type="button" data-key="' + esc(value)
+            + '" aria-label="' + esc(spoken) + '">' + esc(label) + '</button>')
 
 
 def calculator_page(settings):
-    rows = []
-    for value, label, spoken in CALC_KEYS:
-        rows.append('<button class="aj-btn aj-calc-key' + (" aj-calc-op" if value in "+-*/=" else "")
-                    + '" type="button" data-key="' + esc(value) + '" aria-label="' + esc(spoken) + '">'
-                    + esc(label) + '</button>')
+    digits = []
+    for value, label, spoken in CALC_DIGITS:
+        digits.append(calc_key(value, label, spoken, ' aj-calc-zero' if value == '0' else ''))
+    ops = [calc_key(value, label, spoken, ' aj-calc-op') for value, label, spoken in CALC_OPS]
+    value, label, spoken = CALC_EQUALS
+    rows = ['<div class="aj-calc">',
+            '<div class="aj-calc-digits" role="group" aria-label="Numbers">' + ''.join(digits) + '</div>',
+            '<div class="aj-calc-ops" role="group" aria-label="Operations">' + ''.join(ops) + '</div>',
+            '</div>',
+            calc_key(value, label, spoken, ' aj-calc-op aj-calc-equals')]
     body = ['<h2>Calculator</h2>', tool_tabs(settings, 'calculator'),
             '<section class="aj-card">',
             _status('calc-status'),
             '<p class="aj-tool-readout" id="calc-display" aria-hidden="true">0</p>',
-            '<div class="aj-calc-pad" role="group" aria-label="Calculator keys">' + "".join(rows) + '</div>',
+            ''.join(rows),
             '<div class="aj-two aj-actions">'
-            '<button class="aj-btn" type="button" id="calc-clear">Clear</button>'
-            '<button class="aj-btn" type="button" id="calc-back">Backspace</button></div>',
+            '<button class="aj-btn" type="button" id="calc-clear" aria-label="clear">Clear</button>'
+            '<button class="aj-btn" type="button" id="calc-back" aria-label="backspace">Backspace</button></div>',
             '<p class="aj-hint">The keys work with the keyboard too: the number keys, plus, minus, the star '
             'for times, the slash for divide, Enter for equals, Backspace and Escape to clear. Every answer is '
             'announced.</p>',

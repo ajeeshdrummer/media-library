@@ -17825,6 +17825,7 @@ class _ReadPageText(HTMLParser):
         self.title = ''
         self.skip_stack = []
         self.in_title = False
+        self.title_done = False
 
     def handle_starttag(self, tag, attrs):
         role = ''
@@ -17833,8 +17834,10 @@ class _ReadPageText(HTMLParser):
                 role = str(value).strip().lower()
         if tag in self.SKIP or role in self.SKIP_ROLES:
             self.skip_stack.append(tag)
-        elif tag == 'title':
+        elif tag == 'title' and not self.skip_stack and not self.title_done:
+            # Only the page's own title counts; a picture can carry a title of its own.
             self.in_title = True
+            self.title_done = True
         elif tag in self.BLOCK and not self.skip_stack:
             self.parts.append('\n')
 

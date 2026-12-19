@@ -8214,6 +8214,7 @@ input[type="date"],input[type="time"]{min-height:48px}
 .aj-setlist{margin:0;padding-left:22px;line-height:1.6}
 .aj-setlist li{margin:0 0 8px}
 #ds-photo{display:block;max-width:100%;max-height:40vh;object-fit:contain;border-radius:12px;margin:0 0 12px}
+#rw-photo{display:block;max-width:100%;max-height:40vh;object-fit:contain;border-radius:12px;margin:0 0 12px}
 .aj-tool-name{margin:18px 0 6px;font-size:1.2rem;font-weight:700;color:var(--text)}
 .aj-jump a{display:inline-block;min-height:48px;padding:10px 12px;margin:0 6px 6px 0;border:2px solid var(--line);border-radius:12px;color:var(--text);text-decoration:none;font-size:.95rem;line-height:1.4}
 .aj-jump a:focus-visible{outline:4px solid var(--accent);outline-offset:2px}

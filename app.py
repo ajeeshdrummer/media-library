@@ -18275,6 +18275,12 @@ TALK_CONFIG = ('#config.startWithVideoMuted=true&config.startAudioOnly=true'
                '&config.disableParticipantsPane=true'
                # everyone shows as a small tile, several to a row, instead of one large speaker
                '&config.startWithTileView=true&config.tileView.enabled=true'
+               # speech first: the highest Opus bitrate the room will take, redundancy for lost
+               # packets, mono, and nothing that cuts quiet speech
+               '&config.opusMaxAverageBitrate=510000&config.enableOpusRed=true'
+               '&config.stereo=false&config.enableNoiseSuppression=true'
+               '&config.enableEchoCancellation=true&config.enableNoAudioDetection=false'
+               '&config.enableTalkWhileMuted=true'
                '&config.disableProfileButton=true&config.disableVideoBackground=true'
                '&config.toolbarButtons=%5B%22microphone%22%2C%22audiooutput%22%2C%22hangup%22%5D'
                '&config.overflowMenuButtons=%5B%5D')
@@ -18330,6 +18336,10 @@ TALK_JS = r"""
     +'&config.disableReactions=true&config.disableRemoteMute=true'
     +'&config.disableParticipantsPane=true'
     +'&config.startWithTileView=true&config.tileView.enabled=true'
+    +'&config.opusMaxAverageBitrate=510000&config.enableOpusRed=true'
+    +'&config.stereo=false&config.enableNoiseSuppression=true'
+    +'&config.enableEchoCancellation=true&config.enableNoAudioDetection=false'
+    +'&config.enableTalkWhileMuted=true'
     +'&config.disableProfileButton=true&config.disableVideoBackground=true'
     +'&config.toolbarButtons=%5B%22microphone%22%2C%22audiooutput%22%2C%22hangup%22%5D'
     +'&config.overflowMenuButtons=%5B%5D';

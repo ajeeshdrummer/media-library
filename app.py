@@ -18969,8 +18969,8 @@ TERMS_SECTIONS = (
      'can be slow, busy or unavailable, and they can stop working without warning. When that happens the page '
      'says so plainly instead of showing an old answer as if it were new.'),
     ('Your photos and your words',
-     'A photo you send to the describe page, the story page or the currency page is passed to the vision service '
-     'to make the answer and is not kept by this site. Words you type on a speech or translation page are passed '
+     'A photo you send to one of the photo pages - describe, story, currency, read the words, what colour, is '
+     'the light on - is passed to the vision service to make the answer and is not kept by this site. Words you type on a speech or translation page are passed '
      'to that service to make the answer, and a web address you give to the reading page is fetched from its own '
      'site. Nothing you type or photograph is stored by this site after the answer is made, apart from the '
      'counts of visits and speech that the About page describes. What the site keeps for you - scratch pad '
@@ -19012,13 +19012,13 @@ PRIVACY_SECTIONS = (
          "Read a web page aloud: the address you give is sent to this site's own server, which fetches that page, and the page's text is then sent to the voice service so it can be spoken.",
          "Weather: the place name is sent to Open-Meteo's place search, and the place's coordinates to its forecast service. Nothing else is sent.",
          "Money in other countries: this site asks open.er-api.com once an hour for the day's rates. That request carries nothing about you and nothing about your amount; the sum is worked out on your own phone.",
-         "Photos: a photo you send to the describe page, the story page or the currency page is sent to Google Gemini to be read. The site does not keep your photo after the answer is made, and no photo is written to any file on the server.",
+         "Photos: a photo you send to the describe, story, currency, read the words, what colour or is the light on page is sent to Google Gemini to be read. The site does not keep your photo after the answer is made, and no photo is written to any file on the server.",
          "News: nothing is sent. The news page is only a list of links to the newspapers' own websites, and this site does not fetch anything from them. When you follow one of those links you are on their site, under their rules.",
      )),
     ("A CV you make",
      "The CV page keeps your draft in this browser. When you press one of its download buttons, the details you filled in and the photo you added are sent to this site's own server, which makes the PDF, Word or text file and sends it straight back to you. Nothing is written to a file on the server and nothing is kept after the file is made."),
     ("The outside services this site uses",
-     "Google, for the Gemini models (the photo descriptions and stories, and some voices), for translation, and for the free standard voice. Microsoft, for the Edge voices. Sarvam AI, only for the developer voice if it has been switched on. ElevenLabs, only if it has been switched on with its own key. Open-Meteo, for the weather and for finding a place. open.er-api.com, for the currency rates. The Internet Archive, for the books, songs and PDF books. The radio stations themselves, for their live streams. The newspapers, when you follow a link to their own site. Each of those companies has its own rules about what it keeps, and this site cannot see or delete what they hold."),
+     "Google, for the Gemini models (the photo descriptions and stories, and some voices), for translation, and for the free standard voice. Microsoft, for the Edge voices. Sarvam AI, only for the developer voice if it has been switched on. ElevenLabs, only if it has been switched on with its own key. Open-Meteo, for the weather and for finding a place. open.er-api.com, for the currency rates. The Internet Archive, for the books, songs and PDF books. The radio stations themselves, for their live streams. The newspapers, when you follow a link to their own site. The voice room on the Talk together page is hosted by a free public Jitsi server run by Element (jitsi.riot.im). The room name, the name a person types and their voice all go to that server, and anyone who knows the room name can join, so it is not a private or locked room. Each of those companies has its own rules about what it keeps, and this site cannot see or delete what they hold."),
     ("What the site keeps on the server",
      "The site keeps counts: each visit, each speech made and each download adds one to a number, and the last fifty speech attempts are listed with the time, the language, the voice, how many characters were sent and whether it worked. Next to those numbers is a short scrambled code made from the visitor's address, never the address itself, so repeat visits are not counted as new people. That record sits in a temporary file on the server and is lost when the server restarts. Your words are never in it."),
     ("Server logs",

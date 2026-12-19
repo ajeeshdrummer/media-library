@@ -18267,7 +18267,15 @@ TALK_CONFIG = ('#config.startWithVideoMuted=true&config.startAudioOnly=true'
                '&config.prejoinConfig.enabled=false&config.prejoinPageEnabled=false'
                '&config.disableDeepLinking=true&config.disableWatermark=true'
                '&config.hideConferenceSubject=true&config.disableInviteFunctions=true'
-               '&config.enableWelcomePage=false')
+               '&config.enableWelcomePage=false'
+               # the room speaks English, and only these three buttons are left on the toolbar
+               '&config.defaultLanguage=%22en%22'
+               '&config.disableChat=true&config.disableScreenSharing=true'
+               '&config.disableReactions=true&config.disableRemoteMute=true'
+               '&config.disableTileView=true&config.disableParticipantsPane=true'
+               '&config.disableProfileButton=true&config.disableVideoBackground=true'
+               '&config.toolbarButtons=%5B%22microphone%22%2C%22audiooutput%22%2C%22hangup%22%5D'
+               '&config.overflowMenuButtons=%5B%5D')
 
 
 def talk_page(settings):
@@ -18315,7 +18323,13 @@ TALK_JS = r"""
     +'&config.prejoinConfig.enabled=false&config.prejoinPageEnabled=false'
     +'&config.disableDeepLinking=true&config.disableWatermark=true'
     +'&config.hideConferenceSubject=true&config.disableInviteFunctions=true'
-    +'&config.enableWelcomePage=false';
+    +'&config.enableWelcomePage=false&config.defaultLanguage=%22en%22'
+    +'&config.disableChat=true&config.disableScreenSharing=true'
+    +'&config.disableReactions=true&config.disableRemoteMute=true'
+    +'&config.disableTileView=true&config.disableParticipantsPane=true'
+    +'&config.disableProfileButton=true&config.disableVideoBackground=true'
+    +'&config.toolbarButtons=%5B%22microphone%22%2C%22audiooutput%22%2C%22hangup%22%5D'
+    +'&config.overflowMenuButtons=%5B%5D';
   var timer=0;
   function say(message){ status.textContent=''; window.setTimeout(function(){ status.textContent=message; },40); }
   function roomOf(value){

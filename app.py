@@ -8459,6 +8459,7 @@ main label:has(> input[type=checkbox]),main label:has(> input[type=radio]){min-h
 .aj-news-meta{color:var(--text-muted);font-size:.92rem;margin:6px 0 0}
 .aj-news-sum{color:var(--text);font-size:.98rem;margin:6px 0 0;overflow-wrap:anywhere}
 @media(max-width:350px){.aj-news-top .aj-btn{min-width:62px;font-size:.85rem;padding:8px 8px}}
+.aj-words{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 10px;font-size:1.05rem;line-height:1.5;color:var(--text)}
 .aj-news-links{list-style:none;margin:0;padding:0}
 .aj-news-link-row{margin:0 0 4px}
 .aj-news-link{display:inline-flex;align-items:center;min-height:48px;padding:0 2px;color:var(--link);
@@ -8842,6 +8843,8 @@ PAGE_META = {
     'songs': 'Christian, Hindu and Muslim songs from the Internet Archive in many languages, including '
              'Malayalam, Tamil, Hindi and English. Pick a language and press Play.',
     'radio': 'Live radio stations by language, played in your browser. Pick a language and press Play.',
+    'readwords': 'Photograph a printed paper and hear the exact words on it, read aloud in Malayalam or '
+                 'English, with the words on the screen as well.',
     'news': 'Links to newspapers in Malayalam, English, Tamil, Kannada, Telugu or Hindi. Each one opens the '
             'newspaper\'s own website, where its news is published.',
     'books': 'Free public-domain audiobooks from LibriVox, streamed from the Internet Archive, playing one '
@@ -13860,6 +13863,7 @@ TOOLS_INDEX = [
     ('readpage', '/read-page', 'Read a web page aloud'),
     ('weather', '/weather', 'Weather'),
     ('describe', '/describe', 'Describe a photo'),
+    ('readwords', '/read-the-words', 'Read the words in a photo'),
     ('convert2', '/money-convert', 'Money in other countries'),
     ('ladder', '/tools/ladder', 'Practice ladder'),
     ('password', '/tools/password', 'Password generator'),
@@ -13920,6 +13924,7 @@ TOOL_BLURBS = {
     'readpage': 'Fetches a web page, keeps the words and reads them out, with a download.',
     'weather': 'Today and the next two days: the high, the low and the chance of rain, read out in Malayalam.',
     'describe': 'Says what is in a photo in Malayalam, and says so when it cannot tell.',
+    'readwords': 'Photograph a letter, a notice or a medicine strip and hear the exact words printed on it.',
     'convert2': 'Changes rupees into dollars, dirhams, riyals and more at the day\'s rate, and says the date.',
     'ladder': 'Builds the steps in speed between what you can play now and the speed you want.',
     'password': 'Makes a strong random password you can copy.',
@@ -13951,7 +13956,8 @@ TOOL_GROUPS = (
     ('Money and bills', ('percent', 'money', 'price', 'split', 'saving')),
     ('Everyday helpers', ('calculator', 'notes', 'password', 'pick', 'show', 'convert')),
     ('Photos, sound and files', ('images', 'pdf', 'qr', 'story', 'audiocut', 'denoise', 'recorder', 'decibel', 'tap')),
-    ('Reading and getting around', ('braille', 'contrast', 'currency', 'dictate', 'malayalam', 'kannada', 'ladder')),
+    ('Reading and getting around', ('braille', 'contrast', 'currency', 'dictate', 'malayalam', 'kannada', 'ladder',
+                   'readwords')),
     ('Other tools', ('tempmail', 'sos')),
 )
 
@@ -18030,6 +18036,185 @@ DESCRIBE_JS = r"""
 """
 
 
+# ---------------------------------------------------------------- read the words
+# The describe page says what a photo shows; this page reads what a printed paper says. It uses
+# the same vision model and the same key as the story and describe pages, so the free quota is
+# shared, and it says so plainly when it cannot read the paper instead of inventing words.
+READ_WORDS_PROMPT = """Read every word printed in this photo and give the words back exactly as printed.
+Rules:
+- Copy the words. Do not translate them, do not shorten them, do not explain them and do not add anything.
+- Keep the order the words are printed in, and start a new line where the paper starts a new line.
+- Keep numbers, dates, times, prices, names and medicine names exactly as they are printed.
+- Where a part is too small, too blurred or cut off to read, read the rest and put [not clear] there.
+- If the photo holds no readable words at all, set enough to false and say why in seen.
+The paper is mostly in %s.
+Return JSON only, in this shape: {"enough": true, "seen": "short note in English about what you could read", "words": "the words, exactly as printed"}"""
+READ_WORDS_CANNOT = ('I could not read any words in that photo. Move closer so the paper fills the picture, hold '
+                     'it steady, and take it again where the light is good.')
+READ_WORDS_BUSY = 'The reader is busy right now, so nothing was read. Please try again in a minute.'
+READ_WORDS_FAILED = 'The photo could not be read just now. Please try again.'
+READ_WORDS_BLOCKED = 'The reader would not read this photo. Please try another one.'
+READ_WORDS_NO_KEY = 'The reader is not switched on just now, so nothing was read. Please try again later.'
+READ_WORDS_MAX = 4000          # characters kept, so one long page cannot flood the reading
+
+
+def _read_words_ask(raw, language, trace):
+    """Ask the vision model to read the words. Returns (words, seen, failure, refused)."""
+    name = 'Malayalam' if language == 'ml' else 'English'
+    payload = {
+        "contents": [{"role": "user", "parts": [
+            {"text": READ_WORDS_PROMPT % name},
+            {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(raw).decode("ascii")}},
+        ]}],
+        "generationConfig": {"temperature": 0.1, "response_mime_type": "application/json", "maxOutputTokens": 1200},
+    }
+    failure = ("unknown", 0)
+    for model, wait in ((STORY_VISION_MODEL, STORY_FIRST_TIMEOUT), (STORY_VISION_FALLBACK, STORY_SECOND_TIMEOUT)):
+        if not model:
+            continue
+        url = API_BASE + "/models/" + model + ":generateContent"
+        response, kind, code = _post_json(url, payload, wait, trace, "readwords:" + model)
+        if response is None:
+            failure = (kind, code)
+            if kind == "http" and code in (401, 400):
+                return None, '', failure, False
+            continue
+        try:
+            candidate = response["candidates"][0]
+            if str(candidate.get("finishReason") or "").upper() in ("SAFETY", "PROHIBITED_CONTENT",
+                                                                    "BLOCKLIST", "RECITATION"):
+                return None, '', ("blocked", 0), False
+            answer = json.loads(candidate["content"]["parts"][0]["text"])
+        except Exception:
+            failure = ("shape", 0)
+            continue
+        if not isinstance(answer, dict):
+            failure = ("shape", 0)
+            continue
+        seen = str(answer.get("seen") or "").strip()
+        words = str(answer.get("words") or "").strip()
+        enough = answer.get("enough")
+        if enough is False or str(enough).strip().lower() in ("false", "no", "0"):
+            return None, seen, None, True
+        if words:
+            return words[:READ_WORDS_MAX], seen, None, False
+        failure = ("empty", 0)
+    return None, '', failure, False
+
+
+def read_words_tool(settings):
+    body = ['<h2>Read the words in a photo</h2>', tool_tabs(settings, 'readwords'),
+            '<section class="aj-card">',
+            _status('rw-status'),
+            '<div class="aj-field"><label for="rw-file">The photo of the paper</label>'
+            '<input id="rw-file" type="file" accept="image/*" capture="environment"></div>',
+            '<div class="aj-field"><label for="rw-language">The language on the paper</label>'
+            '<select id="rw-language"><option value="ml" selected>Malayalam</option>'
+            '<option value="en">English</option></select></div>',
+            '<p class="aj-hint">Photograph a letter, a notice, a medicine strip or a form, then press Read the '
+            'words. It reads out the words printed on it, in the language you pick, and shows them on the screen '
+            'as well. Where a word cannot be read it says [not clear] instead of guessing, and when there are no '
+            'readable words it says that.</p>',
+            '<p><button class="aj-btn aj-play" type="button" id="rw-go">Read the words</button></p>',
+            '</section>',
+            '<section class="aj-card" id="rw-card" hidden>',
+            '<h2 class="aj-sec">The words in the photo</h2>',
+            '<img id="rw-photo" alt="The photo you took" hidden>',
+            '<p class="aj-words" id="rw-text"></p>',
+            '<p class="aj-note" id="rw-seen" hidden></p>',
+            '<p><button class="aj-btn aj-play" type="button" id="rw-read">Read it out again</button></p>',
+            '<div id="rw-audio"></div>',
+            '</section>']
+    return (start_page(settings, 'readwords', 'Read the words in a photo') + ''.join(body)
+            + finish_page(READ_WORDS_JS))
+
+
+READ_WORDS_JS = r"""
+(function(){
+  var file=document.getElementById('rw-file'), go=document.getElementById('rw-go');
+  var lang=document.getElementById('rw-language');
+  var status=document.getElementById('rw-status'), card=document.getElementById('rw-card');
+  var text=document.getElementById('rw-text'), seen=document.getElementById('rw-seen');
+  var photo=document.getElementById('rw-photo'), readBtn=document.getElementById('rw-read');
+  var audioBox=document.getElementById('rw-audio');
+  if(!go||!file) return;
+  var spoken='', busy=false;
+  function say(message){ status.textContent=''; window.setTimeout(function(){ status.textContent=message; },40); }
+  function voice(){ return lang && lang.value==='en' ? 'en-IN' : 'ml-IN'; }
+  function voiceName(){ return voice()==='en-IN' ? 'English' : 'Malayalam'; }
+  function shrink(chosen, done){
+    var reader=new FileReader();
+    reader.onload=function(){
+      var img=new Image();
+      img.onload=function(){
+        var width=img.width, height=img.height, scale=Math.min(1, 1600/Math.max(width,height));
+        var canvas=document.createElement('canvas');
+        canvas.width=Math.round(width*scale); canvas.height=Math.round(height*scale);
+        canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+        canvas.toBlob(function(blob){ done(blob||chosen); }, 'image/jpeg', 0.9);
+      };
+      img.onerror=function(){ done(chosen); };
+      img.src=reader.result;
+    };
+    reader.onerror=function(){ done(chosen); };
+    reader.readAsDataURL(chosen);
+  }
+  function show(){
+    var chosen=file.files&&file.files[0];
+    if(!chosen){ say('Choose a photo of the paper first.'); file.focus(); return; }
+    if(busy){ return; }
+    busy=true; go.disabled=true; card.hidden=true; audioBox.innerHTML='';
+    say('Reading the photo.');
+    shrink(chosen, function(blob){
+      var form=new FormData();
+      form.append('photo', blob, 'paper.jpg');
+      form.append('language', lang && lang.value==='en' ? 'en' : 'ml');
+      fetch('/api/read-words',{method:'POST',body:form})
+        .then(function(response){ return response.json(); })
+        .then(function(data){
+          busy=false; go.disabled=false;
+          if(!data.ok){ say(data.message||'The words could not be read.'); return; }
+          text.textContent=data.words;
+          seen.textContent=data.seen||'';
+          seen.hidden=!data.seen;
+          spoken=data.words;
+          try{ photo.src=URL.createObjectURL(chosen); photo.hidden=false; }catch(e){ photo.hidden=true; }
+          card.hidden=false;
+          say('The words are on the page. Reading them now.');
+          read();
+          readBtn.focus();
+        })
+        .catch(function(){
+          busy=false; go.disabled=false;
+          say('The words could not be read. Check the connection and try again.');
+        });
+    });
+  }
+  function read(){
+    if(!spoken){ say('Read a photo of a paper first.'); return; }
+    audioBox.innerHTML='';
+    say('Making the reading.');
+    fetch('/api/speak',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({text:spoken, language:voice(), mode:'play'})})
+      .then(function(r){ return r.json(); })
+      .then(function(data){
+        if(!data.ok){ say(data.message||'The reading could not be made.'); return; }
+        var binary=atob(data.audio), bytes=new Uint8Array(binary.length), i;
+        for(i=0;i<binary.length;i++){ bytes[i]=binary.charCodeAt(i); }
+        var audio=document.createElement('audio');
+        audio.controls=true; audio.src=URL.createObjectURL(new Blob([bytes],{type:data.mime||'audio/mpeg'}));
+        audioBox.appendChild(audio); audio.play();
+        say('Reading the words in '+voiceName()+'.');
+      })
+      .catch(function(){ say('The reading could not be made. Check the connection and try again.'); });
+  }
+  go.addEventListener('click',show);
+  file.addEventListener('change',function(){ say('Photo chosen. Press Read the words.'); });
+  readBtn.addEventListener('click',read);
+})();
+"""
+
+
 # ---------------------------------------------------------------- weather
 # Open-Meteo needs no key and no account, which is why it is used here. The place is looked
 # up once, then the forecast for that spot is read. Both answers are kept for half an hour,
@@ -19029,6 +19214,44 @@ def api_describe():
     if kind == "blocked":
         return _json({"ok": False, "why": "blocked", "message": DESCRIBE_BLOCKED}, 200)
     return _json({"ok": False, "why": kind, "message": DESCRIBE_FAILED}, 200)
+
+
+@app.route("/read-the-words")
+def read_the_words_route():
+    return view_page(read_words_tool)
+
+
+@app.route("/api/read-words", methods=["POST"])
+def api_read_words():
+    settings = load_settings()
+    if not settings.get("site_open", True):
+        return _json({"ok": False, "message": MSG["closed"]}, 503)
+    if not API_KEY:
+        return _json({"ok": False, "why": "key", "message": READ_WORDS_NO_KEY}, 200)
+    request.max_content_length = 12 * 1024 * 1024
+    upload = request.files.get("photo")
+    if upload is None:
+        return _json({"ok": False, "message": "No photo arrived. Press the button and choose one."}, 400)
+    raw = upload.read()
+    if not raw:
+        return _json({"ok": False, "message": "That photo was empty. Please take it again."}, 400)
+    if len(raw) > STORY_MAX_IMAGE:
+        return _json({"ok": False, "message": "That photo is too large. Please take it again."}, 400)
+    language = "en" if str(request.form.get("language") or "").strip().lower().startswith("en") else "ml"
+    trace = []
+    words, seen, failure, refused = _read_words_ask(raw, language, trace)
+    if words:
+        return _json({"ok": True, "words": words, "seen": seen}, 200)
+    if refused:
+        return _json({"ok": False, "seen": seen, "message": READ_WORDS_CANNOT}, 200)
+    kind, code = failure or ("unknown", 0)
+    if kind == "http" and code in (401, 400):
+        return _json({"ok": False, "why": "key", "message": READ_WORDS_NO_KEY}, 200)
+    if kind == "http" and code in (429, 403, 500, 502, 503, 504):
+        return _json({"ok": False, "why": "busy", "busy": True, "message": READ_WORDS_BUSY}, 200)
+    if kind == "blocked":
+        return _json({"ok": False, "why": "blocked", "message": READ_WORDS_BLOCKED}, 200)
+    return _json({"ok": False, "why": kind, "message": READ_WORDS_FAILED}, 200)
 
 
 @app.route("/weather")
@@ -23436,7 +23659,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/kannada', '/tools/landing', '/tools/setlist', '/tools/saving', '/tools/ladder', '/read-page', '/weather', '/describe', '/money-convert', '/terms', '/privacy',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/kannada', '/tools/landing', '/tools/setlist', '/tools/saving', '/tools/ladder', '/read-page', '/weather', '/describe', '/read-the-words', '/money-convert', '/terms', '/privacy',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

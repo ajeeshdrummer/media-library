@@ -18262,9 +18262,13 @@ READ_WORDS_JS = r"""
 # way in and nothing ever reads as an error.
 TALK_ROOM_HOST = 'https://jitsi.riot.im/'
 TALK_BACKUP_URL = 'https://meet.ffmuc.net/'
+# Nothing of the host's branding shows in the room itself; these settings keep it that way and
+# stop Jitsi putting its own watermark, subject line or invite screens in front of a blind user.
 TALK_CONFIG = ('#config.startWithVideoMuted=true&config.startAudioOnly=true'
                '&config.prejoinConfig.enabled=false&config.prejoinPageEnabled=false'
-               '&config.disableDeepLinking=true')
+               '&config.disableDeepLinking=true&config.disableWatermark=true'
+               '&config.hideConferenceSubject=true&config.disableInviteFunctions=true'
+               '&config.enableWelcomePage=false')
 
 
 def talk_page(settings):
@@ -18343,7 +18347,9 @@ TALK_JS = r"""
   var HOST='https://jitsi.riot.im/';
   var CONFIG='#config.startWithVideoMuted=true&config.startAudioOnly=true'
     +'&config.prejoinConfig.enabled=false&config.prejoinPageEnabled=false'
-    +'&config.disableDeepLinking=true';
+    +'&config.disableDeepLinking=true&config.disableWatermark=true'
+    +'&config.hideConferenceSubject=true&config.disableInviteFunctions=true'
+    +'&config.enableWelcomePage=false';
   var timer=0;
   function say(message){ status.textContent=''; window.setTimeout(function(){ status.textContent=message; },40); }
   function roomOf(value){

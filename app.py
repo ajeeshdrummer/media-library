@@ -18261,7 +18261,6 @@ READ_WORDS_JS = r"""
 # The fallback link under the frame is always there, so a blocked or slow frame still leaves a
 # way in and nothing ever reads as an error.
 TALK_ROOM_HOST = 'https://jitsi.riot.im/'
-TALK_BACKUP_URL = 'https://meet.ffmuc.net/'
 # Nothing of the host's branding shows in the room itself; these settings keep it that way and
 # stop Jitsi putting its own watermark, subject line or invite screens in front of a blind user.
 TALK_CONFIG = ('#config.startWithVideoMuted=true&config.startAudioOnly=true'
@@ -18275,18 +18274,8 @@ def talk_page(settings):
     new_tab = ' (opens a new page on another website)'
     return (start_page(settings, 'talk', 'Talk together')
             + '<h2>Talk together</h2>'
-            + '<p class="aj-note">ഒരുമിച്ച് സംസാരിക്കാം</p>'
-            + '<section class="aj-card"><h2 class="aj-sec">What it is</h2>'
-            + '<p>ഇത് സൗജന്യമായ ഒരു ശബ്ദ മുറിയാണ്. ഒരുപാട് പേർക്ക് ഒരുമിച്ച് സംസാരിക്കാം. '
-              'അക്കൗണ്ട് വേണ്ട, ആപ്പ് ഇൻസ്റ്റാൾ ചെയ്യേണ്ട.</p>'
-            + '<p>A free voice room where several people can talk together over the internet, with no '
-              'account and no app to install.</p></section>'
-            + '<section class="aj-card"><h2 class="aj-sec">How to use it</h2>'
-            + '<p>നിങ്ങൾക്ക് ഇഷ്ടമുള്ള ഒരു റൂം പേര് ടൈപ്പ് ചെയ്ത് Join അമർത്തുക. മുറി ഇതേ പേജിൽ '
-              'തുറക്കും. മറ്റുള്ളവരോട് അതേ റൂം പേര് പറയുക; അതേ പേര് ടൈപ്പ് ചെയ്യുന്ന ആരും അതേ '
-              'മുറിയിൽ എത്തും.</p>'
-            + '<p>Type any room name in the box, then press Join. The room opens right here on this page. '
-              'Tell the others the same room name; whoever types it arrives in the same room.</p>'
+            + '<p class="aj-note">ഒരു റൂം പേര് ടൈപ്പ് ചെയ്ത് Join അമർത്തുക. A free voice room: type a '
+              'room name, press Join, and tell the others the same name.</p>'
             + '<div class="aj-field"><label for="talk-name">Room name</label>'
               '<input id="talk-name" type="text" autocomplete="off" autocapitalize="off" '
               'spellcheck="false" placeholder="Sunday talk"></div>'
@@ -18304,34 +18293,11 @@ def talk_page(settings):
               'referrerpolicy="no-referrer"></iframe></div>'
             + '<p class="aj-hint" id="talk-slow" hidden>The room is taking a long time to appear. If it '
               'does not come, use the link just below to open it in a new tab.</p>'
-            + '<p id="talk-fallback" hidden><a class="aj-talk-backup" id="talk-fallback-link" href="#" '
-              'target="_blank" rel="noopener">Open this room in a new tab'
-              '<span class="aj-visually-hidden">' + html_escape(new_tab) + '</span></a></p>'
-            + '</section>'
-            + '<section class="aj-card"><h2 class="aj-sec">What to expect</h2>'
-            + '<p>ഇത് ഫോണിന്റെ ബ്രൗസറിൽ തന്നെ പ്രവർത്തിക്കും. ഫോൺ മൈക്രോഫോൺ ചോദിക്കുമ്പോൾ '
-              'അനുവദിക്കുക. ഇത് ശബ്ദം മാത്രമാണ്, വീഡിയോ ഓഫ് ആണ്. റൂം പേര് അറിയുന്ന ആർക്കും കയറാം, '
-              'അതിനാൽ സ്വകാര്യമായ കാര്യങ്ങൾക്ക് ഇത് ഉപയോഗിക്കരുത്.</p>'
-            + '<p>It works in the phone\'s browser. Allow the microphone when the phone asks. It is voice '
-              'only, and the video is off. Anyone who knows the room name can join, so do not use it for '
-              'anything private.</p>'
-            + '</section>'
-            + '<section class="aj-card"><h2 class="aj-sec">Where the talking happens</h2>'
-            + '<p>സംസാരം നടക്കുന്നത് ഈ വെബ്സൈറ്റിലല്ല. Element എന്ന കമ്പനിയുടെ സൗജന്യ പൊതു Jitsi '
-              'സെർവറിലാണ്. അതിനാൽ ചിലപ്പോൾ ഇത് ലഭ്യമല്ലാതിരിക്കാം; അങ്ങനെ വന്നാൽ താഴെയുള്ള '
-              'ലിങ്ക് ഉപയോഗിക്കുക.</p>'
-            + '<p>The room is hosted by a free public Jitsi server run by Element (jitsi.riot.im), not by '
-              'this website, so it may be unavailable sometimes. If the room does not appear, use the link '
-              'below it.</p>'
-            + '<p class="aj-hint">ഒന്നും പ്രവർത്തിക്കാത്ത ദിവസം ഇത് ഉപയോഗിക്കാം: '
-              '<a class="aj-talk-backup" href="' + html_escape(TALK_BACKUP_URL) + '" target="_blank" '
-              'rel="noopener">meet.ffmuc.net<span class="aj-visually-hidden">' + html_escape(new_tab)
-              + '</span></a> — ഇവിടെ അക്കൗണ്ട് വേണ്ട.</p>'
-            + '<p class="aj-hint">If neither works, the second backup is '
-              '<a class="aj-talk-backup" href="' + html_escape(TALK_BACKUP_URL) + '" target="_blank" '
-              'rel="noopener">meet.ffmuc.net<span class="aj-visually-hidden">' + html_escape(new_tab)
-              + '</span></a>, a free public server run by volunteers, with no account needed.</p>'
-            + '</section>'
+            + '<p class="aj-hint" id="talk-fallback" hidden>The talking happens on a free public server '
+              '(Element\'s jitsi.riot.im) and it may be unavailable sometimes. '
+              '<a class="aj-talk-backup" id="talk-fallback-link" href="#" target="_blank" rel="noopener">'
+              'Open this room in a new tab<span class="aj-visually-hidden">' + html_escape(new_tab)
+              + '</span></a></p>'
             + finish_page(TALK_JS))
 
 

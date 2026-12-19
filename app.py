@@ -18272,7 +18272,9 @@ TALK_CONFIG = ('#config.startWithVideoMuted=true&config.startAudioOnly=true'
                '&config.defaultLanguage=%22en%22'
                '&config.disableChat=true&config.disableScreenSharing=true'
                '&config.disableReactions=true&config.disableRemoteMute=true'
-               '&config.disableTileView=true&config.disableParticipantsPane=true'
+               '&config.disableParticipantsPane=true'
+               # everyone shows as a small tile, several to a row, instead of one large speaker
+               '&config.startWithTileView=true&config.tileView.enabled=true'
                '&config.disableProfileButton=true&config.disableVideoBackground=true'
                '&config.toolbarButtons=%5B%22microphone%22%2C%22audiooutput%22%2C%22hangup%22%5D'
                '&config.overflowMenuButtons=%5B%5D')
@@ -18326,7 +18328,8 @@ TALK_JS = r"""
     +'&config.enableWelcomePage=false&config.defaultLanguage=%22en%22'
     +'&config.disableChat=true&config.disableScreenSharing=true'
     +'&config.disableReactions=true&config.disableRemoteMute=true'
-    +'&config.disableTileView=true&config.disableParticipantsPane=true'
+    +'&config.disableParticipantsPane=true'
+    +'&config.startWithTileView=true&config.tileView.enabled=true'
     +'&config.disableProfileButton=true&config.disableVideoBackground=true'
     +'&config.toolbarButtons=%5B%22microphone%22%2C%22audiooutput%22%2C%22hangup%22%5D'
     +'&config.overflowMenuButtons=%5B%5D';

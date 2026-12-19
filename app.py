@@ -8472,6 +8472,7 @@ main label:has(> input[type=checkbox]),main label:has(> input[type=radio]){min-h
 .aj-call:hover,.aj-call:focus{filter:brightness(1.08)}
 .aj-emergency-card{margin:18px 0}
 .aj-emergency{background:var(--action)!important;color:var(--action-ink)!important}
+.aj-talk-open{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:12px 20px;font-size:1.1rem}
 .aj-news-links{list-style:none;margin:0;padding:0}
 .aj-news-link-row{margin:0 0 4px}
 .aj-news-link{display:inline-flex;align-items:center;min-height:48px;padding:0 2px;color:var(--link);
@@ -8860,6 +8861,8 @@ PAGE_META = {
     'colour': 'Photograph a cloth or a thing and hear its main colour in Malayalam and English, and a second '
               'colour when there is one.',
     'light': 'Photograph a room and hear whether it is bright, dim or dark, in Malayalam and English.',
+    'talk': 'A free voice room where several people can talk together with no account and no app, '
+            'opened on a volunteer-run public server.',
     'emergency': 'The emergency numbers for Kerala - 112, police, ambulance, fire, women\'s helpline, '
                  'disaster control and crime stopper - each a button that opens the phone\'s dialer.',
     'news': 'Links to newspapers in Malayalam, English, Tamil, Kannada, Telugu or Hindi. Each one opens the '
@@ -13888,6 +13891,7 @@ TOOLS_INDEX = [
     ('colour', '/what-colour', 'What colour is this'),
     ('light', '/is-the-light-on', 'Is the light on'),
     ('emergency', '/emergency-numbers', 'Emergency numbers'),
+    ('talk', '/talk-together', 'Talk together'),
     ('convert2', '/money-convert', 'Money in other countries'),
     ('ladder', '/tools/ladder', 'Practice ladder'),
     ('password', '/tools/password', 'Password generator'),
@@ -13952,6 +13956,8 @@ TOOL_BLURBS = {
     'colour': 'Photograph a cloth or a thing and hear its colour in Malayalam and English.',
     'light': 'Photograph a room and hear whether it is bright, dim or dark, before you leave it.',
     'emergency': 'The Government of Kerala\'s emergency numbers, each a button that opens your dialer.',
+    'talk': 'A free voice room for several people, with no account and no app. The button opens it on a '
+            'volunteer-run public server.',
     'convert2': 'Changes rupees into dollars, dirhams, riyals and more at the day\'s rate, and says the date.',
     'ladder': 'Builds the steps in speed between what you can play now and the speed you want.',
     'password': 'Makes a strong random password you can copy.',
@@ -13981,7 +13987,7 @@ TOOL_GROUPS = (
     ('Time and dates', ('timer', 'clock', 'dates', 'landing', 'setlist', 'readpage', 'weather', 'describe', 'convert2')),
     ('Words and numbers', ('words', 'numbers', 'spell', 'text', 'roman')),
     ('Money and bills', ('percent', 'money', 'price', 'split', 'saving')),
-    ('Everyday helpers', ('calculator', 'notes', 'password', 'pick', 'show', 'convert')),
+    ('Everyday helpers', ('calculator', 'notes', 'password', 'pick', 'show', 'convert', 'talk')),
     ('Photos, sound and files', ('images', 'pdf', 'qr', 'story', 'audiocut', 'denoise', 'recorder', 'decibel', 'tap')),
     ('Reading and getting around', ('braille', 'contrast', 'currency', 'dictate', 'malayalam', 'kannada', 'ladder',
                    'readwords', 'colour', 'light')),
@@ -18243,6 +18249,59 @@ READ_WORDS_JS = r"""
 """
 
 
+# ---------------------------------------------------------------- talk together
+# A link out, not an embed: meet.ffmuc.net refuses to be framed and limits camera and microphone
+# to itself, so the talking has to happen on their page. Both addresses were opened and joined
+# without an account on 19 December 2026; the backup is named with its two catches.
+TALK_ROOM_URL = 'https://meet.ffmuc.net/'
+TALK_BACKUP_URL = 'https://meet.jit.si/'
+
+
+def talk_page(settings):
+    new_tab = ' (opens a new page on another website)'
+    return (start_page(settings, 'talk', 'Talk together')
+            + '<h2>Talk together</h2>'
+            + '<p class="aj-note">ഒരുമിച്ച് സംസാരിക്കാം</p>'
+            + '<section class="aj-card"><h2 class="aj-sec">What it is</h2>'
+            + '<p>ഇത് സൗജന്യമായ ഒരു ശബ്ദ മുറിയാണ്. ഒരുപാട് പേർക്ക് ഒരുമിച്ച് സംസാരിക്കാം. '
+              'അക്കൗണ്ട് വേണ്ട, ആപ്പ് ഇൻസ്റ്റാൾ ചെയ്യേണ്ട.</p>'
+            + '<p>A free voice room where several people can talk together over the internet, with no '
+              'account and no app to install.</p></section>'
+            + '<section class="aj-card"><h2 class="aj-sec">How to use it</h2>'
+            + '<p>ബട്ടൺ അമർത്തുക. തുറന്നു വരുന്ന പേജിൽ നിങ്ങൾക്ക് ഇഷ്ടമുള്ള ഒരു റൂം പേരും സ്വന്തം പേരും '
+              'ടൈപ്പ് ചെയ്ത് Join അമർത്തുക. മറ്റുള്ളവരോട് അതേ റൂം പേര് പറയുക; അതേ പേര് ടൈപ്പ് ചെയ്യുന്ന '
+              'ആരും അതേ മുറിയിൽ എത്തും.</p>'
+            + '<p>Press the button. On the page that opens, type any room name you like and your own name, '
+              'then press Join. Tell the others the same room name; whoever types it arrives in the same '
+              'room.</p>'
+            + '<p><a class="aj-btn aj-play aj-talk-open" href="' + html_escape(TALK_ROOM_URL) + '"'
+              ' target="_blank" rel="noopener"'
+              ' aria-label="Open the free voice room on meet.ffmuc.net, opens a new page on another website">'
+              'Open the voice room<span class="aj-visually-hidden">' + html_escape(new_tab) + '</span></a></p>'
+            + '</section>'
+            + '<section class="aj-card"><h2 class="aj-sec">What to expect</h2>'
+            + '<p>ഇത് ഫോണിന്റെ ബ്രൗസറിൽ തന്നെ പ്രവർത്തിക്കും. ഫോൺ മൈക്രോഫോൺ ചോദിക്കുമ്പോൾ '
+              'അനുവദിക്കുക. ഇത് ശബ്ദം മാത്രമാണ്, വീഡിയോ ഇല്ല. റൂം പേര് അറിയുന്ന ആർക്കും കയറാം, '
+              'അതിനാൽ സ്വകാര്യമായ കാര്യങ്ങൾക്ക് ഇത് ഉപയോഗിക്കരുത്.</p>'
+            + '<p>It works in the phone\'s browser. Allow the microphone when the phone asks. It is voice '
+              'only. Anyone who knows the room name can join, so do not use it for anything private.</p>'
+            + '</section>'
+            + '<section class="aj-card"><h2 class="aj-sec">Where the talking happens</h2>'
+            + '<p>സംസാരം നടക്കുന്നത് ഈ വെബ്സൈറ്റിലല്ല. Freifunk München എന്ന വൊളന്റിയർ കൂട്ടായ്മ '
+              'നടത്തുന്ന സൗജന്യ പൊതു സെർവറിലാണ്. അതിനാൽ ചിലപ്പോൾ ഇത് ലഭ്യമല്ലാതിരിക്കാം.</p>'
+            + '<p>The talking happens on a free public server run by a volunteer group (Freifunk München), '
+              'not on this website, and it may be unavailable sometimes.</p>'
+            + '<p class="aj-hint">ആ സെർവർ പ്രവർത്തിക്കാത്ത ദിവസം ഇത് ഉപയോഗിക്കാം: '
+              '<a href="' + html_escape(TALK_BACKUP_URL) + '" target="_blank" rel="noopener">meet.jit.si</a>. '
+              'ഇതിൽ മുറി തുടങ്ങുന്ന ആൾ Google അക്കൗണ്ടിൽ ലോഗിൻ ചെയ്യണം, കൂടാതെ 95 മിനിറ്റ് '
+              'കഴിഞ്ഞാൽ നിന്നു പോകും.</p>'
+            + '<p class="aj-hint">If that server is down, the backup is '
+              '<a href="' + html_escape(TALK_BACKUP_URL) + '" target="_blank" rel="noopener">meet.jit.si</a>, '
+              'which asks whoever starts the room to log in with a Google account and stops after 95 '
+              'minutes.</p></section>'
+            + finish_page())
+
+
 # ---------------------------------------------------------------- emergency numbers
 # The Government of Kerala's published numbers, given by Ajeesh on 19 December 2026, and only
 # those. Every one is a tel: link, so the phone's own dialer opens; this page never places a
@@ -19620,6 +19679,11 @@ def api_describe():
     if kind == "blocked":
         return _json({"ok": False, "why": "blocked", "message": DESCRIBE_BLOCKED}, 200)
     return _json({"ok": False, "why": kind, "message": DESCRIBE_FAILED}, 200)
+
+
+@app.route("/talk-together")
+def talk_together_route():
+    return view_page(talk_page)
 
 
 @app.route("/emergency-numbers")
@@ -24153,7 +24217,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/kannada', '/tools/landing', '/tools/setlist', '/tools/saving', '/tools/ladder', '/read-page', '/weather', '/describe', '/read-the-words', '/what-colour', '/is-the-light-on', '/emergency-numbers', '/money-convert', '/terms', '/privacy',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/kannada', '/tools/landing', '/tools/setlist', '/tools/saving', '/tools/ladder', '/read-page', '/weather', '/describe', '/read-the-words', '/what-colour', '/is-the-light-on', '/emergency-numbers', '/talk-together', '/money-convert', '/terms', '/privacy',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

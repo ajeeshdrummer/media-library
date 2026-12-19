@@ -8473,6 +8473,9 @@ main label:has(> input[type=checkbox]),main label:has(> input[type=radio]){min-h
 .aj-emergency-card{margin:18px 0}
 .aj-emergency{background:var(--action)!important;color:var(--action-ink)!important}
 .aj-talk-open{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:12px 20px;font-size:1.1rem}
+.aj-talk-backup{display:inline-flex;align-items:center;min-height:48px;padding:10px 16px;border-radius:12px;
+  border:1px solid var(--accent);color:var(--text);text-decoration:underline;text-underline-offset:3px;font-size:1rem}
+.aj-talk-backup:hover,.aj-talk-backup:focus{color:var(--link-hover);border-color:var(--link)}
 .aj-news-links{list-style:none;margin:0;padding:0}
 .aj-news-link-row{margin:0 0 4px}
 .aj-news-link{display:inline-flex;align-items:center;min-height:48px;padding:0 2px;color:var(--link);
@@ -18291,14 +18294,16 @@ def talk_page(settings):
               'നടത്തുന്ന സൗജന്യ പൊതു സെർവറിലാണ്. അതിനാൽ ചിലപ്പോൾ ഇത് ലഭ്യമല്ലാതിരിക്കാം.</p>'
             + '<p>The talking happens on a free public server run by a volunteer group (Freifunk München), '
               'not on this website, and it may be unavailable sometimes.</p>'
-            + '<p class="aj-hint">ആ സെർവർ പ്രവർത്തിക്കാത്ത ദിവസം ഇത് ഉപയോഗിക്കാം: '
-              '<a href="' + html_escape(TALK_BACKUP_URL) + '" target="_blank" rel="noopener">meet.jit.si</a>. '
-              'ഇതിൽ മുറി തുടങ്ങുന്ന ആൾ Google അക്കൗണ്ടിൽ ലോഗിൻ ചെയ്യണം, കൂടാതെ 95 മിനിറ്റ് '
+            + '<p class="aj-hint">ആ സെർവർ പ്രവർത്തിക്കാത്ത ദിവസം താഴെയുള്ള കരുതൽ ലിങ്ക് ഉപയോഗിക്കാം. '
+              'അതിൽ മുറി തുടങ്ങുന്ന ആൾ Google അക്കൗണ്ടിൽ ലോഗിൻ ചെയ്യണം, കൂടാതെ 95 മിനിറ്റ് '
               'കഴിഞ്ഞാൽ നിന്നു പോകും.</p>'
-            + '<p class="aj-hint">If that server is down, the backup is '
-              '<a href="' + html_escape(TALK_BACKUP_URL) + '" target="_blank" rel="noopener">meet.jit.si</a>, '
-              'which asks whoever starts the room to log in with a Google account and stops after 95 '
-              'minutes.</p></section>'
+            + '<p class="aj-hint">If that server is down, use the backup below. It asks whoever starts the '
+              'room to log in with a Google account, and it stops after 95 minutes.</p>'
+            + '<p><a class="aj-talk-backup" href="' + html_escape(TALK_BACKUP_URL) + '"'
+              ' target="_blank" rel="noopener"'
+              ' aria-label="Open the backup voice room on meet.jit.si, opens a new page on another website">'
+              'Open the backup room on meet.jit.si'
+              '<span class="aj-visually-hidden"> (opens a new page on another website)</span></a></p></section>'
             + finish_page())
 
 

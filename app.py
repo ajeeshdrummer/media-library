@@ -10511,7 +10511,7 @@ malayalam|19|192|MP3|India|Shahimsha Online radio|https://radio.shahimsha.com/li
 malayalam|15|128|MP3|India|Ahalia FM|https://cast1.my-control-panel.com/proxy/ahaliafm/stream
 malayalam|4|128|MP3|India|Shaiva Lahari|https://radio.shaivam.org/listen/shaiva-lahari/radio.mp3
 malayalam|3|192|MP3|Australia|Oye Radio|https://stream.oye.radio/listen/oye_radio/radio.mp3
-malayalam|1|192|MP3|India|News Radio Malayalam (ന്യൂസ് റേഡിയോ മലയാളം)|https://a1.asurahosting.com/listen/news_radio_malayalam/radio.mp3
+malayalam|1|192|MP3|India|News Radio Malayalam|https://a1.asurahosting.com/listen/news_radio_malayalam/radio.mp3
 malayalam|1|128|MP3|Kuwait|Translation of the Quran in Malayalam|https://serverkw.quran-uni.com:8060/;
 hindi|33513|128|MP3|India|MY RADIO DJ|https://stream.zeno.fm/84h97t3ewg0uv
 hindi|16382|128|MP3|India|Hits Of Lata Mangeshkar|https://stream.zeno.fm/g95zm67prfhvv
@@ -18282,8 +18282,8 @@ def talk_page(settings):
     new_tab = ' (opens a new page on another website)'
     return (start_page(settings, 'talk', 'Talk together')
             + '<h2>Talk together</h2>'
-            + '<p class="aj-note">ഒരു റൂം പേര് ടൈപ്പ് ചെയ്ത് Join അമർത്തുക. A free voice room: type a '
-              'room name, press Join, and tell the others the same name.</p>'
+            + '<p class="aj-note">A free voice room: type a room name, press Join, and tell the others '
+              'the same name.</p>'
             + '<div class="aj-field"><label for="talk-name">Room name</label>'
               '<input id="talk-name" type="text" autocomplete="off" autocapitalize="off" '
               'spellcheck="false" placeholder="Sunday talk"></div>'
@@ -18363,25 +18363,23 @@ TALK_JS = r"""
 # those. Every one is a tel: link, so the phone's own dialer opens; this page never places a
 # call itself and needs no internet to be useful once it is open.
 EMERGENCY_NUMBERS = (
-    ('112', 'അടിയന്തിര സഹായം, എല്ലാം', 'All emergencies',
-     'Police, fire and ambulance together, anywhere in India.'),
-    ('100', 'പോലീസ്', 'Police', 'The police control room.'),
-    ('108', 'ആംബുലൻസ്', 'Ambulance', 'An ambulance, free of cost in Kerala.'),
-    ('101', 'അഗ്നിശമന സേന', 'Fire', 'The fire and rescue service.'),
-    ('1091', 'വനിതാ ഹെൽപ് ലൈൻ', 'Women\'s helpline', 'Help for women in trouble or in danger.'),
-    ('1078', 'ദുരന്ത നിവാരണ കൺട്രോൾ റൂം', 'Disaster control', 'The district disaster control room.'),
-    ('1090', 'ക്രൈം സ്റ്റോപ്പർ', 'Crime stopper', 'To report a crime without giving your name.'),
+    ('112', 'All emergencies', 'Police, fire and ambulance together, anywhere in India.'),
+    ('100', 'Police', 'The police control room.'),
+    ('108', 'Ambulance', 'An ambulance, free of cost in Kerala.'),
+    ('101', 'Fire', 'The fire and rescue service.'),
+    ('1091', 'Women\'s helpline', 'Help for women in trouble or in danger.'),
+    ('1078', 'Disaster control', 'The district disaster control room.'),
+    ('1090', 'Crime stopper', 'To report a crime without giving your name.'),
 )
 
 
 def emergency_page(settings):
     rows = []
-    for number, malayalam, english, about in EMERGENCY_NUMBERS:
+    for number, english, about in EMERGENCY_NUMBERS:
         rows.append('<li class="aj-call-row">'
                     '<a class="aj-call" href="tel:' + html_escape(number) + '"'
-                    ' aria-label="' + html_escape(number + ', ' + malayalam + ', ' + english) + '">'
+                    ' aria-label="' + html_escape(number + ', ' + english) + '">'
                     '<span class="aj-call-num">' + html_escape(number) + '</span>'
-                    '<span class="aj-call-name">' + html_escape(malayalam) + '</span>'
                     '<span class="aj-call-name">' + html_escape(english) + '</span>'
                     '</a>'
                     '<p class="aj-hint">' + html_escape(about) + '</p></li>')
@@ -18892,7 +18890,7 @@ WEATHER_JS = """
           block.className='aj-card';
           var h=document.createElement('h3');
           h.className='aj-tool-name';
-          h.textContent=dayName(index)+' - '+day.ml;
+          h.textContent=dayName(index)+' - '+day.en;
           var big=document.createElement('p');
           big.className='aj-tool-readout';
           big.textContent=Math.round(day.high)+'° / '+Math.round(day.low)+'°';
@@ -19348,7 +19346,7 @@ def malayalam_page(settings):
             '<section class="aj-card">',
             _status('ml-status'),
             '<div class="aj-field"><label for="ml-text">The Malayalam text</label>'
-            '<textarea id="ml-text" rows="4" aria-describedby="ml-help" placeholder="മലയാളം"></textarea></div>',
+            '<textarea id="ml-text" rows="4" aria-describedby="ml-help" placeholder="Malayalam"></textarea></div>',
             '<p class="aj-hint" id="ml-help">Paste or type Malayalam and it shows the same words in English letters, '
             'the way they sound. It is a reading aid, not a translation: the words stay Malayalam. Nothing is sent '
             'anywhere.</p>',
@@ -19773,11 +19771,11 @@ def api_colour():
     if main:
         malayalam = COLOUR_ML[main]
         english = COLOUR_EN[main]
-        text = 'ഇത് ' + malayalam + ' നിറമാണ്. This is ' + english + '.'
-        spoken = text
+        text = 'This is ' + english + '.'
+        spoken = 'ഇത് ' + malayalam + ' നിറമാണ്. This is ' + english + '.'
         if second:
-            text += ' ഇതിൽ ' + COLOUR_ML[second] + ' നിറവും ഉണ്ട്. There is ' + COLOUR_EN[second] + ' too.'
-            spoken = text
+            text += ' There is ' + COLOUR_EN[second] + ' too.'
+            spoken += ' ഇതിൽ ' + COLOUR_ML[second] + ' നിറവും ഉണ്ട്. There is ' + COLOUR_EN[second] + ' too.'
         return _json({"ok": True, "main": main, "second": second, "text": text, "spoken": spoken,
                       "seen": seen}, 200)
     if refused:
@@ -19816,8 +19814,9 @@ def api_light():
     trace = []
     level, seen, failure, refused = _light_ask(raw, trace)
     if level:
-        text = LIGHT_ML[level] + ' ' + LIGHT_EN[level]
-        return _json({"ok": True, "level": level, "text": text, "spoken": text, "seen": seen}, 200)
+        text = LIGHT_EN[level]
+        spoken = LIGHT_ML[level] + ' ' + LIGHT_EN[level]
+        return _json({"ok": True, "level": level, "text": text, "spoken": spoken, "seen": seen}, 200)
     if refused:
         return _json({"ok": False, "seen": seen, "message": LIGHT_CANNOT}, 200)
     kind, code = failure or ("unknown", 0)

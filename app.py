@@ -18263,7 +18263,8 @@ READ_WORDS_JS = r"""
 TALK_ROOM_HOST = 'https://jitsi.riot.im/'
 TALK_BACKUP_URL = 'https://meet.ffmuc.net/'
 TALK_CONFIG = ('#config.startWithVideoMuted=true&config.startAudioOnly=true'
-               '&config.prejoinPageEnabled=false&config.disableDeepLinking=true')
+               '&config.prejoinConfig.enabled=false&config.prejoinPageEnabled=false'
+               '&config.disableDeepLinking=true')
 
 
 def talk_page(settings):
@@ -18285,6 +18286,10 @@ def talk_page(settings):
             + '<div class="aj-field"><label for="talk-name">Room name</label>'
               '<input id="talk-name" type="text" autocomplete="off" autocapitalize="off" '
               'spellcheck="false" placeholder="Sunday talk"></div>'
+            + '<div class="aj-field"><label for="talk-who">Your name, so the others know who is '
+              'speaking</label>'
+              '<input id="talk-who" type="text" autocomplete="off" spellcheck="false" '
+              'placeholder="Your name"></div>'
             + _status('talk-status')
             + '<p><button class="aj-btn aj-play aj-talk-join" type="button" id="talk-join">Join the '
               'room</button></p>'
@@ -18334,8 +18339,11 @@ TALK_JS = r"""
   var fallback=document.getElementById('talk-fallback'), link=document.getElementById('talk-fallback-link');
   var slow=document.getElementById('talk-slow');
   if(!join||!frame) return;
+  var who=document.getElementById('talk-who');
   var HOST='https://jitsi.riot.im/';
-  var CONFIG='#config.startWithVideoMuted=true&config.startAudioOnly=true&config.prejoinPageEnabled=false';
+  var CONFIG='#config.startWithVideoMuted=true&config.startAudioOnly=true'
+    +'&config.prejoinConfig.enabled=false&config.prejoinPageEnabled=false'
+    +'&config.disableDeepLinking=true';
   var timer=0;
   function say(message){ status.textContent=''; window.setTimeout(function(){ status.textContent=message; },40); }
   function roomOf(value){
@@ -18346,8 +18354,8 @@ TALK_JS = r"""
   function open(){
     var room=roomOf(nameEl.value);
     if(!room){ say('Type a room name first, then press Join.'); nameEl.focus(); return; }
-    var url=HOST+encodeURIComponent(room)
-      +'#config.startWithVideoMuted=true&config.startAudioOnly=true&config.prejoinPageEnabled=false';
+    var person=String((who&&who.value)||'').trim().slice(0,40) || 'Guest';
+    var url=HOST+encodeURIComponent(room)+CONFIG+'&userInfo.displayName=%22'+encodeURIComponent(person)+'%22';
     window.clearTimeout(timer);
     wrap.hidden=false; fallback.hidden=false; slow.hidden=true;
     link.href=url;

@@ -8215,6 +8215,7 @@ input[type="date"],input[type="time"]{min-height:48px}
 .aj-setlist li{margin:0 0 8px}
 #ds-photo{display:block;max-width:100%;max-height:40vh;object-fit:contain;border-radius:12px;margin:0 0 12px}
 #rw-photo{display:block;max-width:100%;max-height:40vh;object-fit:contain;border-radius:12px;margin:0 0 12px}
+#cl-photo,#lt-photo{display:block;max-width:100%;max-height:40vh;object-fit:contain;border-radius:12px;margin:0 0 12px}
 .aj-tool-name{margin:18px 0 6px;font-size:1.2rem;font-weight:700;color:var(--text)}
 .aj-jump a{display:inline-block;min-height:48px;padding:10px 12px;margin:0 6px 6px 0;border:2px solid var(--line);border-radius:12px;color:var(--text);text-decoration:none;font-size:.95rem;line-height:1.4}
 .aj-jump a:focus-visible{outline:4px solid var(--accent);outline-offset:2px}
@@ -8461,6 +8462,16 @@ main label:has(> input[type=checkbox]),main label:has(> input[type=radio]){min-h
 .aj-news-sum{color:var(--text);font-size:.98rem;margin:6px 0 0;overflow-wrap:anywhere}
 @media(max-width:350px){.aj-news-top .aj-btn{min-width:62px;font-size:.85rem;padding:8px 8px}}
 .aj-words{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 10px;font-size:1.05rem;line-height:1.5;color:var(--text)}
+.aj-call-list{list-style:none;margin:0;padding:0}
+.aj-call-row{padding:0 0 14px;margin:0 0 14px;border-bottom:1px solid var(--line)}
+.aj-call-row:last-child{border-bottom:0;margin-bottom:0}
+.aj-call{display:flex;flex-direction:column;justify-content:center;gap:2px;min-height:72px;padding:12px 16px;
+  background:var(--action);color:var(--action-ink);border-radius:14px;text-decoration:none;font-weight:700}
+.aj-call-num{font-size:1.6rem;line-height:1.1;letter-spacing:.02em}
+.aj-call-name{font-size:1.05rem;line-height:1.3}
+.aj-call:hover,.aj-call:focus{filter:brightness(1.08)}
+.aj-emergency-card{margin:18px 0}
+.aj-emergency{background:var(--action)!important;color:var(--action-ink)!important}
 .aj-news-links{list-style:none;margin:0;padding:0}
 .aj-news-link-row{margin:0 0 4px}
 .aj-news-link{display:inline-flex;align-items:center;min-height:48px;padding:0 2px;color:var(--link);
@@ -8846,6 +8857,11 @@ PAGE_META = {
     'radio': 'Live radio stations by language, played in your browser. Pick a language and press Play.',
     'readwords': 'Photograph a printed paper and hear the exact words on it, read aloud in Malayalam or '
                  'English, with the words on the screen as well.',
+    'colour': 'Photograph a cloth or a thing and hear its main colour in Malayalam and English, and a second '
+              'colour when there is one.',
+    'light': 'Photograph a room and hear whether it is bright, dim or dark, in Malayalam and English.',
+    'emergency': 'The emergency numbers for Kerala - 112, police, ambulance, fire, women\'s helpline, '
+                 'disaster control and crime stopper - each a button that opens the phone\'s dialer.',
     'news': 'Links to newspapers in Malayalam, English, Tamil, Kannada, Telugu or Hindi. Each one opens the '
             'newspaper\'s own website, where its news is published.',
     'books': 'Free public-domain audiobooks from LibriVox, streamed from the Internet Archive, playing one '
@@ -9737,6 +9753,10 @@ def home_page(settings):
              '<p>' + esc(HOME_INTRO_INVITE) + '</p></div>')
     return (start_page(settings, 'home', 'Home')
             + '<h1 class="aj-visually-hidden">AJ Library home</h1>' + intro + home_request_button(settings)
+            + '<section class="aj-card aj-emergency-card"><h2 class="aj-sec">Emergency numbers</h2>'
+            + '<p><a class="aj-btn aj-emergency" href="/emergency-numbers">Open the emergency numbers</a></p>'
+            + '<p class="aj-hint">112, police, ambulance, fire and the helplines, each one a button that '
+              'opens your dialer.</p></section>'
             + home_cards_html(settings)
             + '<div class="aj-home-copy">' + built + '</div>'
             + '<ul class="aj-feature-list" role="list" aria-label="What this site has">'
@@ -13865,6 +13885,9 @@ TOOLS_INDEX = [
     ('weather', '/weather', 'Weather'),
     ('describe', '/describe', 'Describe a photo'),
     ('readwords', '/read-the-words', 'Read the words in a photo'),
+    ('colour', '/what-colour', 'What colour is this'),
+    ('light', '/is-the-light-on', 'Is the light on'),
+    ('emergency', '/emergency-numbers', 'Emergency numbers'),
     ('convert2', '/money-convert', 'Money in other countries'),
     ('ladder', '/tools/ladder', 'Practice ladder'),
     ('password', '/tools/password', 'Password generator'),
@@ -13926,6 +13949,9 @@ TOOL_BLURBS = {
     'weather': 'Today and the next two days: the high, the low and the chance of rain, read out in Malayalam.',
     'describe': 'Says what is in a photo in Malayalam, and says so when it cannot tell.',
     'readwords': 'Photograph a letter, a notice or a medicine strip and hear the exact words printed on it.',
+    'colour': 'Photograph a cloth or a thing and hear its colour in Malayalam and English.',
+    'light': 'Photograph a room and hear whether it is bright, dim or dark, before you leave it.',
+    'emergency': 'The Government of Kerala\'s emergency numbers, each a button that opens your dialer.',
     'convert2': 'Changes rupees into dollars, dirhams, riyals and more at the day\'s rate, and says the date.',
     'ladder': 'Builds the steps in speed between what you can play now and the speed you want.',
     'password': 'Makes a strong random password you can copy.',
@@ -13958,8 +13984,9 @@ TOOL_GROUPS = (
     ('Everyday helpers', ('calculator', 'notes', 'password', 'pick', 'show', 'convert')),
     ('Photos, sound and files', ('images', 'pdf', 'qr', 'story', 'audiocut', 'denoise', 'recorder', 'decibel', 'tap')),
     ('Reading and getting around', ('braille', 'contrast', 'currency', 'dictate', 'malayalam', 'kannada', 'ladder',
-                   'readwords')),
-    ('Other tools', ('tempmail', 'sos')),
+                   'readwords', 'colour', 'light')),
+    ('Emergency', ('emergency', 'sos')),
+    ('Other tools', ('tempmail',)),
 )
 
 
@@ -18216,6 +18243,384 @@ READ_WORDS_JS = r"""
 """
 
 
+# ---------------------------------------------------------------- emergency numbers
+# The Government of Kerala's published numbers, given by Ajeesh on 19 December 2026, and only
+# those. Every one is a tel: link, so the phone's own dialer opens; this page never places a
+# call itself and needs no internet to be useful once it is open.
+EMERGENCY_NUMBERS = (
+    ('112', 'അടിയന്തിര സഹായം, എല്ലാം', 'All emergencies',
+     'Police, fire and ambulance together, anywhere in India.'),
+    ('100', 'പോലീസ്', 'Police', 'The police control room.'),
+    ('108', 'ആംബുലൻസ്', 'Ambulance', 'An ambulance, free of cost in Kerala.'),
+    ('101', 'അഗ്നിശമന സേന', 'Fire', 'The fire and rescue service.'),
+    ('1091', 'വനിതാ ഹെൽപ് ലൈൻ', 'Women\'s helpline', 'Help for women in trouble or in danger.'),
+    ('1078', 'ദുരന്ത നിവാരണ കൺട്രോൾ റൂം', 'Disaster control', 'The district disaster control room.'),
+    ('1090', 'ക്രൈം സ്റ്റോപ്പർ', 'Crime stopper', 'To report a crime without giving your name.'),
+)
+
+
+def emergency_page(settings):
+    rows = []
+    for number, malayalam, english, about in EMERGENCY_NUMBERS:
+        rows.append('<li class="aj-call-row">'
+                    '<a class="aj-call" href="tel:' + html_escape(number) + '"'
+                    ' aria-label="' + html_escape(number + ', ' + malayalam + ', ' + english) + '">'
+                    '<span class="aj-call-num">' + html_escape(number) + '</span>'
+                    '<span class="aj-call-name">' + html_escape(malayalam) + '</span>'
+                    '<span class="aj-call-name">' + html_escape(english) + '</span>'
+                    '</a>'
+                    '<p class="aj-hint">' + html_escape(about) + '</p></li>')
+    return (start_page(settings, 'emergency', 'Emergency numbers')
+            + '<h2>Emergency numbers</h2>'
+            + '<p class="aj-note">Each button opens your phone\'s own dialer with the number in it, and these '
+              'work without internet.</p>'
+            + '<ul class="aj-call-list" role="list" aria-label="Emergency numbers">' + ''.join(rows) + '</ul>'
+            + '<p class="aj-hint">These are the numbers the Government of Kerala publishes. Nothing is dialled '
+              'until you press call in your own dialer.</p>'
+            + finish_page())
+
+
+# ---------------------------------------------------------------- what colour is this
+# Same vision model and key as the other photo pages. The model picks a colour from this fixed
+# list and nothing else, so the name it gives is one of these words and never an invented shade.
+COLOUR_WORDS = (
+    ('black', 'കറുപ്പ്'), ('white', 'വെളുപ്പ്'), ('grey', 'ചാരനിറം'), ('red', 'ചുവപ്പ്'),
+    ('orange', 'ഓറഞ്ച്'), ('yellow', 'മഞ്ഞ'), ('green', 'പച്ച'), ('blue', 'നീല'),
+    ('purple', 'വയലറ്റ്'), ('pink', 'പിങ്ക്'), ('brown', 'തവിട്ട്'), ('beige', 'ബീജ്'),
+    ('gold', 'സ്വർണ്ണനിറം'), ('silver', 'വെള്ളി നിറം'), ('navy', 'കടുംനീല'), ('maroon', 'കടുംചുവപ്പ്'),
+)
+COLOUR_ML = dict(COLOUR_WORDS)
+COLOUR_EN = {key: key.replace('grey', 'grey').replace('navy', 'navy blue') for key, _ml in COLOUR_WORDS}
+COLOUR_PROMPT = """Look at the main thing in this photo and name its colour.
+Choose the main colour from this list only: %s.
+If there is clearly a second colour in the same thing, choose one more from the same list; otherwise leave second empty.
+If the photo is too dark, too blurred or too empty to tell a colour honestly, set enough to false.
+Return JSON only, in this shape: {"enough": true, "main": "one word from the list", "second": "one word from the list or empty", "seen": "short note in English about what you looked at"}"""
+COLOUR_CANNOT = ('I could not tell a colour from that photo. Move closer to the cloth or the thing you want to '
+                 'check, and take it again where the light is good.')
+COLOUR_BUSY = 'The colour checker is busy right now, so nothing was said. Please try again in a minute.'
+COLOUR_FAILED = 'The colour could not be checked just now. Please try again.'
+COLOUR_BLOCKED = 'The colour checker would not answer for this photo. Please try another one.'
+COLOUR_NO_KEY = 'The colour checker is not switched on just now, so nothing was said. Please try again later.'
+
+
+def _colour_ask(raw, trace):
+    """Ask the vision model for the colour. Returns (main, second, seen, failure, refused)."""
+    keys = ', '.join(key for key, _ml in COLOUR_WORDS)
+    payload = {
+        "contents": [{"role": "user", "parts": [
+            {"text": COLOUR_PROMPT % keys},
+            {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(raw).decode("ascii")}},
+        ]}],
+        "generationConfig": {"temperature": 0.1, "response_mime_type": "application/json", "maxOutputTokens": 300},
+    }
+    failure = ("unknown", 0)
+    for model, wait in ((STORY_VISION_MODEL, STORY_FIRST_TIMEOUT), (STORY_VISION_FALLBACK, STORY_SECOND_TIMEOUT)):
+        if not model:
+            continue
+        url = API_BASE + "/models/" + model + ":generateContent"
+        response, kind, code = _post_json(url, payload, wait, trace, "colour:" + model)
+        if response is None:
+            failure = (kind, code)
+            if kind == "http" and code in (401, 400):
+                return None, '', '', failure, False
+            continue
+        try:
+            candidate = response["candidates"][0]
+            if str(candidate.get("finishReason") or "").upper() in ("SAFETY", "PROHIBITED_CONTENT",
+                                                                    "BLOCKLIST", "RECITATION"):
+                return None, '', '', ("blocked", 0), False
+            answer = json.loads(candidate["content"]["parts"][0]["text"])
+        except Exception:
+            failure = ("shape", 0)
+            continue
+        if not isinstance(answer, dict):
+            failure = ("shape", 0)
+            continue
+        seen = str(answer.get("seen") or "").strip()
+        enough = answer.get("enough")
+        if enough is False or str(enough).strip().lower() in ("false", "no", "0"):
+            return None, '', seen, None, True
+        main = str(answer.get("main") or '').strip().lower()
+        second = str(answer.get("second") or '').strip().lower()
+        if main not in COLOUR_ML:
+            failure = ("shape", 0)
+            continue
+        return main, (second if second in COLOUR_ML and second != main else ''), seen, None, False
+    return None, '', '', failure, False
+
+
+def colour_tool(settings):
+    body = ['<h2>What colour is this</h2>', tool_tabs(settings, 'colour'),
+            '<section class="aj-card">',
+            _status('cl-status'),
+            '<div class="aj-field"><label for="cl-file">The photo</label>'
+            '<input id="cl-file" type="file" accept="image/*" capture="environment"></div>',
+            '<p class="aj-hint">Photograph the cloth or the thing you are checking, then press What colour. It '
+            'says the main colour in Malayalam and in English, and a second colour when there is clearly one, '
+            'and reads the answer out. If the photo is too dark or too blurred to tell, it says so.</p>',
+            '<p><button class="aj-btn aj-play" type="button" id="cl-go">What colour</button></p>',
+            '</section>',
+            '<section class="aj-card" id="cl-card" hidden>',
+            '<h2 class="aj-sec">The colour</h2>',
+            '<img id="cl-photo" alt="The photo you took" hidden>',
+            '<p class="aj-words" id="cl-text"></p>',
+            '<p class="aj-note" id="cl-seen" hidden></p>',
+            '<p><button class="aj-btn aj-play" type="button" id="cl-read">Read it out again</button></p>',
+            '<div id="cl-audio"></div>',
+            '</section>']
+    return start_page(settings, 'colour', 'What colour is this') + ''.join(body) + finish_page(COLOUR_JS)
+
+
+COLOUR_JS = r"""
+(function(){
+  var file=document.getElementById('cl-file'), go=document.getElementById('cl-go');
+  var status=document.getElementById('cl-status'), card=document.getElementById('cl-card');
+  var text=document.getElementById('cl-text'), seen=document.getElementById('cl-seen');
+  var photo=document.getElementById('cl-photo'), readBtn=document.getElementById('cl-read');
+  var audioBox=document.getElementById('cl-audio');
+  if(!go||!file) return;
+  var spoken='', busy=false;
+  function say(message){ status.textContent=''; window.setTimeout(function(){ status.textContent=message; },40); }
+  function shrink(chosen, done){
+    var reader=new FileReader();
+    reader.onload=function(){
+      var img=new Image();
+      img.onload=function(){
+        var width=img.width, height=img.height, scale=Math.min(1, 1024/Math.max(width,height));
+        var canvas=document.createElement('canvas');
+        canvas.width=Math.round(width*scale); canvas.height=Math.round(height*scale);
+        canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+        canvas.toBlob(function(blob){ done(blob||chosen); }, 'image/jpeg', 0.9);
+      };
+      img.onerror=function(){ done(chosen); };
+      img.src=reader.result;
+    };
+    reader.onerror=function(){ done(chosen); };
+    reader.readAsDataURL(chosen);
+  }
+  function show(){
+    var chosen=file.files&&file.files[0];
+    if(!chosen){ say('Choose a photo first.'); file.focus(); return; }
+    if(busy){ return; }
+    busy=true; go.disabled=true; card.hidden=true; audioBox.innerHTML='';
+    say('Looking at the colour.');
+    shrink(chosen, function(blob){
+      var form=new FormData();
+      form.append('photo', blob, 'colour.jpg');
+      fetch('/api/colour',{method:'POST',body:form})
+        .then(function(response){ return response.json(); })
+        .then(function(data){
+          busy=false; go.disabled=false;
+          if(!data.ok){ say(data.message||'The colour could not be checked.'); return; }
+          text.textContent=data.text;
+          seen.textContent=data.seen||'';
+          seen.hidden=!data.seen;
+          spoken=data.spoken||data.text;
+          try{ photo.src=URL.createObjectURL(chosen); photo.hidden=false; }catch(e){ photo.hidden=true; }
+          card.hidden=false;
+          say(data.text);
+          read();
+          readBtn.focus();
+        })
+        .catch(function(){
+          busy=false; go.disabled=false;
+          say('The colour could not be checked. Check the connection and try again.');
+        });
+    });
+  }
+  function read(){
+    if(!spoken){ say('Take a photo first.'); return; }
+    audioBox.innerHTML='';
+    say('Making the reading.');
+    fetch('/api/speak',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({text:spoken, language:'ml-IN', mode:'play'})})
+      .then(function(r){ return r.json(); })
+      .then(function(data){
+        if(!data.ok){ say(data.message||'The reading could not be made.'); return; }
+        var binary=atob(data.audio), bytes=new Uint8Array(binary.length), i;
+        for(i=0;i<binary.length;i++){ bytes[i]=binary.charCodeAt(i); }
+        var audio=document.createElement('audio');
+        audio.controls=true; audio.src=URL.createObjectURL(new Blob([bytes],{type:data.mime||'audio/mpeg'}));
+        audioBox.appendChild(audio); audio.play();
+        say('Reading the colour in Malayalam and English.');
+      })
+      .catch(function(){ say('The reading could not be made. Check the connection and try again.'); });
+  }
+  go.addEventListener('click',show);
+  file.addEventListener('change',function(){ say('Photo chosen. Press What colour.'); });
+  readBtn.addEventListener('click',read);
+})();
+"""
+
+
+# ---------------------------------------------------------------- is the light on
+# Same model again. The model answers only bright, dim or dark; the sentences are fixed here,
+# so the answer can never be a made-up description of the room.
+LIGHT_LEVELS = ('bright', 'dim', 'dark')
+LIGHT_ML = {'bright': 'ഇവിടെ തെളിച്ചമുണ്ട്.', 'dim': 'വെളിച്ചം കുറവാണ്.', 'dark': 'ഇവിടെ ഇരുട്ടാണ്.'}
+LIGHT_EN = {'bright': 'It is bright here.', 'dim': 'It is dim here, the light is low.',
+            'dark': 'It is dark here.'}
+LIGHT_PROMPT = """Look at the light in this photo and decide how bright the place is.
+Choose one of these three words only: bright, dim, dark.
+bright means there is good light to see by. dim means there is some light but it is low. dark means the place is unlit.
+If the photo shows nothing usable, set enough to false.
+Return JSON only, in this shape: {"enough": true, "level": "bright", "seen": "short note in English about the light you saw"}"""
+LIGHT_CANNOT = ('I could not tell the light from that photo. Point the camera at the room or at the lamp, and '
+                'take it again.')
+LIGHT_BUSY = 'The light check is busy right now, so nothing was said. Please try again in a minute.'
+LIGHT_FAILED = 'The light could not be checked just now. Please try again.'
+LIGHT_BLOCKED = 'The light check would not answer for this photo. Please try another one.'
+LIGHT_NO_KEY = 'The light check is not switched on just now, so nothing was said. Please try again later.'
+
+
+def _light_ask(raw, trace):
+    """Ask the vision model how bright it is. Returns (level, seen, failure, refused)."""
+    payload = {
+        "contents": [{"role": "user", "parts": [
+            {"text": LIGHT_PROMPT},
+            {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(raw).decode("ascii")}},
+        ]}],
+        "generationConfig": {"temperature": 0.1, "response_mime_type": "application/json", "maxOutputTokens": 200},
+    }
+    failure = ("unknown", 0)
+    for model, wait in ((STORY_VISION_MODEL, STORY_FIRST_TIMEOUT), (STORY_VISION_FALLBACK, STORY_SECOND_TIMEOUT)):
+        if not model:
+            continue
+        url = API_BASE + "/models/" + model + ":generateContent"
+        response, kind, code = _post_json(url, payload, wait, trace, "light:" + model)
+        if response is None:
+            failure = (kind, code)
+            if kind == "http" and code in (401, 400):
+                return None, '', failure, False
+            continue
+        try:
+            candidate = response["candidates"][0]
+            if str(candidate.get("finishReason") or "").upper() in ("SAFETY", "PROHIBITED_CONTENT",
+                                                                    "BLOCKLIST", "RECITATION"):
+                return None, '', ("blocked", 0), False
+            answer = json.loads(candidate["content"]["parts"][0]["text"])
+        except Exception:
+            failure = ("shape", 0)
+            continue
+        if not isinstance(answer, dict):
+            failure = ("shape", 0)
+            continue
+        seen = str(answer.get("seen") or "").strip()
+        enough = answer.get("enough")
+        if enough is False or str(enough).strip().lower() in ("false", "no", "0"):
+            return None, seen, None, True
+        level = str(answer.get("level") or '').strip().lower()
+        if level in LIGHT_LEVELS:
+            return level, seen, None, False
+        failure = ("shape", 0)
+    return None, '', failure, False
+
+
+def light_tool(settings):
+    body = ['<h2>Is the light on</h2>', tool_tabs(settings, 'light'),
+            '<section class="aj-card">',
+            _status('lt-status'),
+            '<div class="aj-field"><label for="lt-file">The photo of the room</label>'
+            '<input id="lt-file" type="file" accept="image/*" capture="environment"></div>',
+            '<p class="aj-hint">Point the camera at the room, the lamp or the fan, take the photo, then press Check '
+            'the light. It says whether it is bright, dim or dark, in Malayalam and in English, and reads the '
+            'answer out. If the photo shows nothing usable it says so.</p>',
+            '<p><button class="aj-btn aj-play" type="button" id="lt-go">Check the light</button></p>',
+            '</section>',
+            '<section class="aj-card" id="lt-card" hidden>',
+            '<h2 class="aj-sec">The light</h2>',
+            '<img id="lt-photo" alt="The photo you took" hidden>',
+            '<p class="aj-words" id="lt-text"></p>',
+            '<p class="aj-note" id="lt-seen" hidden></p>',
+            '<p><button class="aj-btn aj-play" type="button" id="lt-read">Read it out again</button></p>',
+            '<div id="lt-audio"></div>',
+            '</section>']
+    return start_page(settings, 'light', 'Is the light on') + ''.join(body) + finish_page(LIGHT_JS)
+
+
+LIGHT_JS = r"""
+(function(){
+  var file=document.getElementById('lt-file'), go=document.getElementById('lt-go');
+  var status=document.getElementById('lt-status'), card=document.getElementById('lt-card');
+  var text=document.getElementById('lt-text'), seen=document.getElementById('lt-seen');
+  var photo=document.getElementById('lt-photo'), readBtn=document.getElementById('lt-read');
+  var audioBox=document.getElementById('lt-audio');
+  if(!go||!file) return;
+  var spoken='', busy=false;
+  function say(message){ status.textContent=''; window.setTimeout(function(){ status.textContent=message; },40); }
+  function shrink(chosen, done){
+    var reader=new FileReader();
+    reader.onload=function(){
+      var img=new Image();
+      img.onload=function(){
+        var width=img.width, height=img.height, scale=Math.min(1, 900/Math.max(width,height));
+        var canvas=document.createElement('canvas');
+        canvas.width=Math.round(width*scale); canvas.height=Math.round(height*scale);
+        canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+        canvas.toBlob(function(blob){ done(blob||chosen); }, 'image/jpeg', 0.85);
+      };
+      img.onerror=function(){ done(chosen); };
+      img.src=reader.result;
+    };
+    reader.onerror=function(){ done(chosen); };
+    reader.readAsDataURL(chosen);
+  }
+  function show(){
+    var chosen=file.files&&file.files[0];
+    if(!chosen){ say('Take a photo first.'); file.focus(); return; }
+    if(busy){ return; }
+    busy=true; go.disabled=true; card.hidden=true; audioBox.innerHTML='';
+    say('Checking the light.');
+    shrink(chosen, function(blob){
+      var form=new FormData();
+      form.append('photo', blob, 'room.jpg');
+      fetch('/api/light',{method:'POST',body:form})
+        .then(function(response){ return response.json(); })
+        .then(function(data){
+          busy=false; go.disabled=false;
+          if(!data.ok){ say(data.message||'The light could not be checked.'); return; }
+          text.textContent=data.text;
+          seen.textContent=data.seen||'';
+          seen.hidden=!data.seen;
+          spoken=data.spoken||data.text;
+          try{ photo.src=URL.createObjectURL(chosen); photo.hidden=false; }catch(e){ photo.hidden=true; }
+          card.hidden=false;
+          say(data.text);
+          read();
+          readBtn.focus();
+        })
+        .catch(function(){
+          busy=false; go.disabled=false;
+          say('The light could not be checked. Check the connection and try again.');
+        });
+    });
+  }
+  function read(){
+    if(!spoken){ say('Take a photo first.'); return; }
+    audioBox.innerHTML='';
+    say('Making the reading.');
+    fetch('/api/speak',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({text:spoken, language:'ml-IN', mode:'play'})})
+      .then(function(r){ return r.json(); })
+      .then(function(data){
+        if(!data.ok){ say(data.message||'The reading could not be made.'); return; }
+        var binary=atob(data.audio), bytes=new Uint8Array(binary.length), i;
+        for(i=0;i<binary.length;i++){ bytes[i]=binary.charCodeAt(i); }
+        var audio=document.createElement('audio');
+        audio.controls=true; audio.src=URL.createObjectURL(new Blob([bytes],{type:data.mime||'audio/mpeg'}));
+        audioBox.appendChild(audio); audio.play();
+        say('Reading the answer in Malayalam and English.');
+      })
+      .catch(function(){ say('The reading could not be made. Check the connection and try again.'); });
+  }
+  go.addEventListener('click',show);
+  file.addEventListener('change',function(){ say('Photo taken. Press Check the light.'); });
+  readBtn.addEventListener('click',read);
+})();
+"""
+
+
 # ---------------------------------------------------------------- weather
 # Open-Meteo needs no key and no account, which is why it is used here. The place is looked
 # up once, then the forecast for that spot is read. Both answers are kept for half an hour,
@@ -19215,6 +19620,94 @@ def api_describe():
     if kind == "blocked":
         return _json({"ok": False, "why": "blocked", "message": DESCRIBE_BLOCKED}, 200)
     return _json({"ok": False, "why": kind, "message": DESCRIBE_FAILED}, 200)
+
+
+@app.route("/emergency-numbers")
+def emergency_numbers_route():
+    return view_page(emergency_page)
+
+
+@app.route("/what-colour")
+def what_colour_route():
+    return view_page(colour_tool)
+
+
+@app.route("/api/colour", methods=["POST"])
+def api_colour():
+    settings = load_settings()
+    if not settings.get("site_open", True):
+        return _json({"ok": False, "message": MSG["closed"]}, 503)
+    if not API_KEY:
+        return _json({"ok": False, "why": "key", "message": COLOUR_NO_KEY}, 200)
+    request.max_content_length = 12 * 1024 * 1024
+    upload = request.files.get("photo")
+    if upload is None:
+        return _json({"ok": False, "message": "No photo arrived. Press the button and choose one."}, 400)
+    raw = upload.read()
+    if not raw:
+        return _json({"ok": False, "message": "That photo was empty. Please take it again."}, 400)
+    if len(raw) > STORY_MAX_IMAGE:
+        return _json({"ok": False, "message": "That photo is too large. Please take it again."}, 400)
+    trace = []
+    main, second, seen, failure, refused = _colour_ask(raw, trace)
+    if main:
+        malayalam = COLOUR_ML[main]
+        english = COLOUR_EN[main]
+        text = 'ഇത് ' + malayalam + ' നിറമാണ്. This is ' + english + '.'
+        spoken = text
+        if second:
+            text += ' ഇതിൽ ' + COLOUR_ML[second] + ' നിറവും ഉണ്ട്. There is ' + COLOUR_EN[second] + ' too.'
+            spoken = text
+        return _json({"ok": True, "main": main, "second": second, "text": text, "spoken": spoken,
+                      "seen": seen}, 200)
+    if refused:
+        return _json({"ok": False, "seen": seen, "message": COLOUR_CANNOT}, 200)
+    kind, code = failure or ("unknown", 0)
+    if kind == "http" and code in (401, 400):
+        return _json({"ok": False, "why": "key", "message": COLOUR_NO_KEY}, 200)
+    if kind == "http" and code in (429, 403, 500, 502, 503, 504):
+        return _json({"ok": False, "why": "busy", "busy": True, "message": COLOUR_BUSY}, 200)
+    if kind == "blocked":
+        return _json({"ok": False, "why": "blocked", "message": COLOUR_BLOCKED}, 200)
+    return _json({"ok": False, "why": kind, "message": COLOUR_FAILED}, 200)
+
+
+@app.route("/is-the-light-on")
+def is_the_light_on_route():
+    return view_page(light_tool)
+
+
+@app.route("/api/light", methods=["POST"])
+def api_light():
+    settings = load_settings()
+    if not settings.get("site_open", True):
+        return _json({"ok": False, "message": MSG["closed"]}, 503)
+    if not API_KEY:
+        return _json({"ok": False, "why": "key", "message": LIGHT_NO_KEY}, 200)
+    request.max_content_length = 12 * 1024 * 1024
+    upload = request.files.get("photo")
+    if upload is None:
+        return _json({"ok": False, "message": "No photo arrived. Press the button and choose one."}, 400)
+    raw = upload.read()
+    if not raw:
+        return _json({"ok": False, "message": "That photo was empty. Please take it again."}, 400)
+    if len(raw) > STORY_MAX_IMAGE:
+        return _json({"ok": False, "message": "That photo is too large. Please take it again."}, 400)
+    trace = []
+    level, seen, failure, refused = _light_ask(raw, trace)
+    if level:
+        text = LIGHT_ML[level] + ' ' + LIGHT_EN[level]
+        return _json({"ok": True, "level": level, "text": text, "spoken": text, "seen": seen}, 200)
+    if refused:
+        return _json({"ok": False, "seen": seen, "message": LIGHT_CANNOT}, 200)
+    kind, code = failure or ("unknown", 0)
+    if kind == "http" and code in (401, 400):
+        return _json({"ok": False, "why": "key", "message": LIGHT_NO_KEY}, 200)
+    if kind == "http" and code in (429, 403, 500, 502, 503, 504):
+        return _json({"ok": False, "why": "busy", "busy": True, "message": LIGHT_BUSY}, 200)
+    if kind == "blocked":
+        return _json({"ok": False, "why": "blocked", "message": LIGHT_BLOCKED}, 200)
+    return _json({"ok": False, "why": kind, "message": LIGHT_FAILED}, 200)
 
 
 @app.route("/read-the-words")
@@ -23660,7 +24153,7 @@ SITEMAP_PAGES = [
     '/', '/tts', '/tracks', '/music', '/songs', '/radio', '/news', '/books', '/pdf-books', '/kids', '/download', '/tools',
     '/tools/images', '/ai', '/ai/photo', '/ai/video',
     '/metronome', '/tone', '/tools/tuner', '/tools/tap', '/tools/decibel', '/tools/recorder',
-    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/kannada', '/tools/landing', '/tools/setlist', '/tools/saving', '/tools/ladder', '/read-page', '/weather', '/describe', '/read-the-words', '/money-convert', '/terms', '/privacy',
+    '/tools/timer', '/tools/words', '/tools/numbers', '/tools/dates', '/tools/spell', '/tools/text', '/tools/percent', '/tools/money', '/tools/notes', '/tools/calculator', '/tools/clock', '/tools/price', '/tools/roman', '/tools/show', '/tools/split', '/tools/pick', '/tools/malayalam', '/tools/kannada', '/tools/landing', '/tools/setlist', '/tools/saving', '/tools/ladder', '/read-page', '/weather', '/describe', '/read-the-words', '/what-colour', '/is-the-light-on', '/emergency-numbers', '/money-convert', '/terms', '/privacy',
     '/tools/password', '/tools/qr', '/tools/converter',
     '/tools/contrast', '/tools/currency', '/tools/story', '/tools/braille', '/tools/audio-cut', '/tools/noise', '/instrument-tones', '/rhythm-tracks', '/tools/temp-mail', '/create-cv', '/pdf-to-audio', '/voice-to-text', '/quiz', '/sos', '/about', '/developer', '/projects', '/feedback',
 ]

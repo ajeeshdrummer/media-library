@@ -8473,6 +8473,8 @@ main label:has(> input[type=checkbox]),main label:has(> input[type=radio]){min-h
 .aj-emergency-card{margin:18px 0}
 .aj-emergency{background:var(--action)!important;color:var(--action-ink)!important}
 .aj-talk-open{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:12px 20px;font-size:1.1rem}
+.aj-talk-frame-wrap{margin:14px 0 0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#000}
+.aj-talk-frame{display:block;width:100%;height:min(70vh,560px);min-height:380px;border:0;background:#000}
 .aj-talk-backup{display:inline-flex;align-items:center;min-height:48px;padding:10px 16px;border-radius:12px;
   border:1px solid var(--accent);color:var(--text);text-decoration:underline;text-underline-offset:3px;font-size:1rem}
 .aj-talk-backup:hover,.aj-talk-backup:focus{color:var(--link-hover);border-color:var(--link)}
@@ -18253,11 +18255,15 @@ READ_WORDS_JS = r"""
 
 
 # ---------------------------------------------------------------- talk together
-# A link out, not an embed: meet.ffmuc.net refuses to be framed and limits camera and microphone
-# to itself, so the talking has to happen on their page. Both addresses were opened and joined
-# without an account on 19 December 2026; the backup is named with its two catches.
-TALK_ROOM_URL = 'https://meet.ffmuc.net/'
-TALK_BACKUP_URL = 'https://meet.jit.si/'
+# The room opens inside this page, in a frame on jitsi.riot.im, which is the one public Jitsi
+# server I found that lets an anonymous person create a room and allows framing (tested
+# 19 December 2026). The room name the visitor types becomes the room, so any name works.
+# The fallback link under the frame is always there, so a blocked or slow frame still leaves a
+# way in and nothing ever reads as an error.
+TALK_ROOM_HOST = 'https://jitsi.riot.im/'
+TALK_BACKUP_URL = 'https://meet.ffmuc.net/'
+TALK_CONFIG = ('#config.startWithVideoMuted=true&config.startAudioOnly=true'
+               '&config.prejoinPageEnabled=false&config.disableDeepLinking=true')
 
 
 def talk_page(settings):
@@ -18271,40 +18277,91 @@ def talk_page(settings):
             + '<p>A free voice room where several people can talk together over the internet, with no '
               'account and no app to install.</p></section>'
             + '<section class="aj-card"><h2 class="aj-sec">How to use it</h2>'
-            + '<p>ബട്ടൺ അമർത്തുക. തുറന്നു വരുന്ന പേജിൽ നിങ്ങൾക്ക് ഇഷ്ടമുള്ള ഒരു റൂം പേരും സ്വന്തം പേരും '
-              'ടൈപ്പ് ചെയ്ത് Join അമർത്തുക. മറ്റുള്ളവരോട് അതേ റൂം പേര് പറയുക; അതേ പേര് ടൈപ്പ് ചെയ്യുന്ന '
-              'ആരും അതേ മുറിയിൽ എത്തും.</p>'
-            + '<p>Press the button. On the page that opens, type any room name you like and your own name, '
-              'then press Join. Tell the others the same room name; whoever types it arrives in the same '
-              'room.</p>'
-            + '<p><a class="aj-btn aj-play aj-talk-open" href="' + html_escape(TALK_ROOM_URL) + '"'
-              ' target="_blank" rel="noopener"'
-              ' aria-label="Open the free voice room on meet.ffmuc.net, opens a new page on another website">'
-              'Open the voice room<span class="aj-visually-hidden">' + html_escape(new_tab) + '</span></a></p>'
+            + '<p>നിങ്ങൾക്ക് ഇഷ്ടമുള്ള ഒരു റൂം പേര് ടൈപ്പ് ചെയ്ത് Join അമർത്തുക. മുറി ഇതേ പേജിൽ '
+              'തുറക്കും. മറ്റുള്ളവരോട് അതേ റൂം പേര് പറയുക; അതേ പേര് ടൈപ്പ് ചെയ്യുന്ന ആരും അതേ '
+              'മുറിയിൽ എത്തും.</p>'
+            + '<p>Type any room name in the box, then press Join. The room opens right here on this page. '
+              'Tell the others the same room name; whoever types it arrives in the same room.</p>'
+            + '<div class="aj-field"><label for="talk-name">Room name</label>'
+              '<input id="talk-name" type="text" autocomplete="off" autocapitalize="off" '
+              'spellcheck="false" placeholder="Sunday talk"></div>'
+            + _status('talk-status')
+            + '<p><button class="aj-btn aj-play aj-talk-join" type="button" id="talk-join">Join the '
+              'room</button></p>'
+            + '<p class="aj-hint" id="talk-shown" hidden></p>'
+            + '<div class="aj-talk-frame-wrap" id="talk-wrap" hidden>'
+              '<iframe id="talk-frame" class="aj-talk-frame" title="The voice room" '
+              'allow="microphone; camera; fullscreen; display-capture" allowfullscreen '
+              'referrerpolicy="no-referrer"></iframe></div>'
+            + '<p class="aj-hint" id="talk-slow" hidden>The room is taking a long time to appear. If it '
+              'does not come, use the link just below to open it in a new tab.</p>'
+            + '<p id="talk-fallback" hidden><a class="aj-talk-backup" id="talk-fallback-link" href="#" '
+              'target="_blank" rel="noopener">Open this room in a new tab'
+              '<span class="aj-visually-hidden">' + html_escape(new_tab) + '</span></a></p>'
             + '</section>'
             + '<section class="aj-card"><h2 class="aj-sec">What to expect</h2>'
             + '<p>ഇത് ഫോണിന്റെ ബ്രൗസറിൽ തന്നെ പ്രവർത്തിക്കും. ഫോൺ മൈക്രോഫോൺ ചോദിക്കുമ്പോൾ '
-              'അനുവദിക്കുക. ഇത് ശബ്ദം മാത്രമാണ്, വീഡിയോ ഇല്ല. റൂം പേര് അറിയുന്ന ആർക്കും കയറാം, '
+              'അനുവദിക്കുക. ഇത് ശബ്ദം മാത്രമാണ്, വീഡിയോ ഓഫ് ആണ്. റൂം പേര് അറിയുന്ന ആർക്കും കയറാം, '
               'അതിനാൽ സ്വകാര്യമായ കാര്യങ്ങൾക്ക് ഇത് ഉപയോഗിക്കരുത്.</p>'
             + '<p>It works in the phone\'s browser. Allow the microphone when the phone asks. It is voice '
-              'only. Anyone who knows the room name can join, so do not use it for anything private.</p>'
+              'only, and the video is off. Anyone who knows the room name can join, so do not use it for '
+              'anything private.</p>'
             + '</section>'
             + '<section class="aj-card"><h2 class="aj-sec">Where the talking happens</h2>'
-            + '<p>സംസാരം നടക്കുന്നത് ഈ വെബ്സൈറ്റിലല്ല. Freifunk München എന്ന വൊളന്റിയർ കൂട്ടായ്മ '
-              'നടത്തുന്ന സൗജന്യ പൊതു സെർവറിലാണ്. അതിനാൽ ചിലപ്പോൾ ഇത് ലഭ്യമല്ലാതിരിക്കാം.</p>'
-            + '<p>The talking happens on a free public server run by a volunteer group (Freifunk München), '
-              'not on this website, and it may be unavailable sometimes.</p>'
-            + '<p class="aj-hint">ആ സെർവർ പ്രവർത്തിക്കാത്ത ദിവസം താഴെയുള്ള കരുതൽ ലിങ്ക് ഉപയോഗിക്കാം. '
-              'അതിൽ മുറി തുടങ്ങുന്ന ആൾ Google അക്കൗണ്ടിൽ ലോഗിൻ ചെയ്യണം, കൂടാതെ 95 മിനിറ്റ് '
-              'കഴിഞ്ഞാൽ നിന്നു പോകും.</p>'
-            + '<p class="aj-hint">If that server is down, use the backup below. It asks whoever starts the '
-              'room to log in with a Google account, and it stops after 95 minutes.</p>'
-            + '<p><a class="aj-talk-backup" href="' + html_escape(TALK_BACKUP_URL) + '"'
-              ' target="_blank" rel="noopener"'
-              ' aria-label="Open the backup voice room on meet.jit.si, opens a new page on another website">'
-              'Open the backup room on meet.jit.si'
-              '<span class="aj-visually-hidden"> (opens a new page on another website)</span></a></p></section>'
-            + finish_page())
+            + '<p>സംസാരം നടക്കുന്നത് ഈ വെബ്സൈറ്റിലല്ല. Element എന്ന കമ്പനിയുടെ സൗജന്യ പൊതു Jitsi '
+              'സെർവറിലാണ്. അതിനാൽ ചിലപ്പോൾ ഇത് ലഭ്യമല്ലാതിരിക്കാം; അങ്ങനെ വന്നാൽ താഴെയുള്ള '
+              'ലിങ്ക് ഉപയോഗിക്കുക.</p>'
+            + '<p>The room is hosted by a free public Jitsi server run by Element (jitsi.riot.im), not by '
+              'this website, so it may be unavailable sometimes. If the room does not appear, use the link '
+              'below it.</p>'
+            + '<p class="aj-hint">ഒന്നും പ്രവർത്തിക്കാത്ത ദിവസം ഇത് ഉപയോഗിക്കാം: '
+              '<a class="aj-talk-backup" href="' + html_escape(TALK_BACKUP_URL) + '" target="_blank" '
+              'rel="noopener">meet.ffmuc.net<span class="aj-visually-hidden">' + html_escape(new_tab)
+              + '</span></a> — ഇവിടെ അക്കൗണ്ട് വേണ്ട.</p>'
+            + '<p class="aj-hint">If neither works, the second backup is '
+              '<a class="aj-talk-backup" href="' + html_escape(TALK_BACKUP_URL) + '" target="_blank" '
+              'rel="noopener">meet.ffmuc.net<span class="aj-visually-hidden">' + html_escape(new_tab)
+              + '</span></a>, a free public server run by volunteers, with no account needed.</p>'
+            + '</section>'
+            + finish_page(TALK_JS))
+
+
+TALK_JS = r"""
+(function(){
+  var nameEl=document.getElementById('talk-name'), join=document.getElementById('talk-join');
+  var status=document.getElementById('talk-status'), wrap=document.getElementById('talk-wrap');
+  var frame=document.getElementById('talk-frame'), shown=document.getElementById('talk-shown');
+  var fallback=document.getElementById('talk-fallback'), link=document.getElementById('talk-fallback-link');
+  var slow=document.getElementById('talk-slow');
+  if(!join||!frame) return;
+  var HOST='https://jitsi.riot.im/';
+  var CONFIG='#config.startWithVideoMuted=true&config.startAudioOnly=true&config.prejoinPageEnabled=false';
+  var timer=0;
+  function say(message){ status.textContent=''; window.setTimeout(function(){ status.textContent=message; },40); }
+  function roomOf(value){
+    var s=String(value||'').trim().slice(0,60);
+    s=s.replace(/[\/?#&%\s]+/g,'-').replace(/^-+|-+$/g,'');
+    return s;
+  }
+  function open(){
+    var room=roomOf(nameEl.value);
+    if(!room){ say('Type a room name first, then press Join.'); nameEl.focus(); return; }
+    var url=HOST+encodeURIComponent(room)
+      +'#config.startWithVideoMuted=true&config.startAudioOnly=true&config.prejoinPageEnabled=false';
+    window.clearTimeout(timer);
+    wrap.hidden=false; fallback.hidden=false; slow.hidden=true;
+    link.href=url;
+    shown.textContent='The room is called '+room+'. Tell the others this name.';
+    shown.hidden=false;
+    frame.src=url;
+    say('Opening the room '+room+'. Allow the microphone when the phone asks.');
+    timer=window.setTimeout(function(){ slow.hidden=false; }, 14000);
+  }
+  join.addEventListener('click',open);
+  nameEl.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); open(); } });
+  frame.addEventListener('load',function(){ if(frame.src && frame.src!=='about:blank'){ slow.hidden=true; } });
+})();
+"""
 
 
 # ---------------------------------------------------------------- emergency numbers
